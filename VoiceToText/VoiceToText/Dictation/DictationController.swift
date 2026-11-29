@@ -3933,7 +3933,9 @@ final class DictationController {
             return
         }
 
-        report.eventsCreated = KeystrokeOutput.type(text)
+        let pasted = KeystrokeOutput.type(text)
+        report.eventsCreated = pasted
+        if pasted { StarPrompt.shared.recordDelivery() }
         AppLog.dictation.notice("\(report.description, privacy: .public)")
         // Guarded rather than assigned: nothing reachable from `.delivering`
         // can move the state today, but if something ever does, it owns it.

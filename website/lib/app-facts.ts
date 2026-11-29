@@ -558,6 +558,8 @@ export const DICTATION_HUD_SIZES: readonly { size: HudSize; isDefault: boolean; 
 export const CONVERSATION_HUD_SETTINGS = ["Off", "Small", "Medium", "Large"] as const;
 export const CONVERSATION_HUD_DEFAULT: (typeof CONVERSATION_HUD_SETTINGS)[number] = "Small";
 
+export { APP_LABELS } from "./app-labels";
+
 export const localModels = (): ModelFact[] => MODEL_CATALOG.filter((m) => m.isLocal);
 export const cloudModels = (): ModelFact[] => MODEL_CATALOG.filter((m) => !m.isLocal);
 export const liveModels = (): ModelFact[] => MODEL_CATALOG.filter((m) => m.live);
@@ -590,6 +592,8 @@ export const IPHONE_APP = {
   languages: IPHONE_MODEL.languagesInApp,
   approxDownloadMB: IPHONE_MODEL.approxDownloadMB!,
   playbackRange: "0.5× to 5×",
+  /** First Mac release with Settings → iPhone (the Tailscale remote). */
+  macRemoteMinVersion: "v0.3.11",
 } as const;
 /** "A, B or C". */
 export function joinNamesOr(names: readonly string[]): string {

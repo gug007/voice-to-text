@@ -3,7 +3,7 @@ import Script from "next/script";
 
 import { AnalyticsEvents } from "@/components/analytics-events";
 import { IconSprite } from "@/components/icon-sprite";
-import { AUTHOR_URL, GA_MEASUREMENT_ID, SITE_URL } from "@/lib/constants";
+import { APP_STORE_ID, AUTHOR_URL, GA_MEASUREMENT_ID, SITE_URL } from "@/lib/constants";
 import { themeInitScript } from "@/lib/seo";
 
 import "./globals.css";
@@ -36,6 +36,8 @@ export const metadata: Metadata = {
     apple: { url: "/app-icon.png", sizes: "512x512", type: "image/png" },
   },
   formatDetection: { telephone: false },
+  // Safari on iPhone shows the App Store banner for the iPhone app on every page.
+  itunes: { appId: APP_STORE_ID },
 };
 
 export const viewport: Viewport = {

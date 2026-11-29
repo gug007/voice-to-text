@@ -73,8 +73,14 @@ struct SettingsSidebar: View {
             }
             .accessibilityLabel("Settings sections")
 
+            if StarPrompt.shared.isAsking {
+                SidebarStarCard()
+                    .transition(.opacity)
+            }
+
             SidebarStatusChip()
         }
+        .animation(motion.layout, value: StarPrompt.shared.isAsking)
         .background(Palette.sidebar.ignoresSafeArea())
         .focusable()
         .focusEffectDisabled()
@@ -149,6 +155,42 @@ private struct SidebarRow: View {
         }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .help(section.title)
+    }
+}
+
+// MARK: - Footer: star prompt
+
+private struct SidebarStarCard: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+        VStack(alignment: .leading, spacing: Space.s1) {
+            HStack(alignment: .center, spacing: Space.s2) {
+                Text("Enjoying VoiceToText?")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                IconButton("xmark", label: "Don't show again") {
+                    StarPrompt.shared.markAnswered()
+                }
+            }
+            Text("A star on GitHub helps other people find it.")
+                .typo(.caption)
+                .foregroundStyle(Palette.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            StarOnGitHubLink(font: Typo.captionMedium)
+        }
+        .padding(.leading, Space.s4)
+        .padding(.trailing, Space.s2)
+        .padding(.top, Space.s2)
+        .padding(.bottom, Space.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(Palette.wellFill))
+        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.5))
+        .padding(.horizontal, Space.s3)
+        .padding(.top, Space.s2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Star VoiceToText on GitHub")
     }
 }
 

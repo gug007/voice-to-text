@@ -56,6 +56,10 @@
   font-size: 13.5px;
   color: var(--text-muted);
 }
+.more {
+  margin-top: 14px;
+  font-size: 15px;
+}
 .note {
   margin-top: 16px;
   padding-left: 12px;
@@ -103,7 +107,7 @@
   .rig { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .copy { display: contents; }
   .rig :global(.sec-head) { order: -2; }
-  .stage { order: -1; margin-bottom: 36px; }
+  .rig .stage { order: -1; margin-bottom: 36px; }
   .phone { width: clamp(120px, 26vw, 190px); }
   .front { width: clamp(140px, 31vw, 225px); }
 }

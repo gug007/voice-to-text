@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 
 import { ExternalLink } from "@/components/ui/external-link";
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
@@ -86,35 +87,56 @@ export function IPhone() {
             </ul>
 
             <div className={s.cta}>
-              <ExternalLink
-                className="btn btn--primary btn--lg"
-                href={APP_STORE_URL}
-                data-analytics-event="app_store_outbound"
-                data-analytics-placement="home_iphone"
-              >
-                <PhoneIcon />
-                <span>Get it on the App Store</span>
-              </ExternalLink>
+              <AppStoreButton placement="home_iphone" />
               <p className={s.meta}>Free &middot; no account &middot; {IPHONE_APP.short}</p>
             </div>
+            <p className={s.more}>
+              <Link className="link" href="/iphone">More about the iPhone app&nbsp;&rarr;</Link>
+            </p>
             <p className={s.note}>
               It doesn&rsquo;t type into other iPhone apps. Dictating with <HotkeyCombo /> is on the Mac only.
             </p>
           </div>
 
-          <div className={s.stage}>
-            {SHOTS.map(({ src, alt, front }) => {
-              const width = front ? FRONT_WIDTH : SIDE_WIDTH;
-              return (
-                <figure key={src} className={front ? `${s.phone} ${s.front}` : s.phone}>
-                  <Image src={src} alt={alt} width={width} height={heightFor(width)} />
-                </figure>
-              );
-            })}
-          </div>
+          <PhoneStage />
         </div>
       </div>
     </section>
+  );
+}
+
+export function PhoneStage({ eagerFront = false }: { eagerFront?: boolean }) {
+  return (
+    <div className={s.stage}>
+      {SHOTS.map(({ src, alt, front }) => {
+        const width = front ? FRONT_WIDTH : SIDE_WIDTH;
+        return (
+          <figure key={src} className={front ? `${s.phone} ${s.front}` : s.phone}>
+            <Image
+              src={src}
+              alt={alt}
+              width={width}
+              height={heightFor(width)}
+              loading={front && eagerFront ? "eager" : undefined}
+            />
+          </figure>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AppStoreButton({ placement }: { placement: string }) {
+  return (
+    <ExternalLink
+      className="btn btn--primary btn--lg"
+      href={APP_STORE_URL}
+      data-analytics-event="app_store_outbound"
+      data-analytics-placement={placement}
+    >
+      <PhoneIcon />
+      <span>Get it on the App Store</span>
+    </ExternalLink>
   );
 }
 

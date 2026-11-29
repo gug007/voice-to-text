@@ -87,7 +87,7 @@ export const softwareApplicationJsonLd = {
   "@id": SOFTWARE_ID,
   name: "VoiceToText",
   alternateName: "VoiceToText for Mac",
-  description: `Free voice to text and speech to text app for Mac, with source available on GitHub. Press Option+Space in any app, speak, check the text, and it is pasted at your cursor. Record meetings and calls (microphone plus system audio) or import an audio or video file, and keep every transcript in a searchable local history. Transcription runs on your Mac with ${lower(LOCAL.length)} local models after a one-time download, or with ${lower(CLOUD.length)} optional ${CLOUD_PROVIDERS_AND} cloud models under your own API key. Optional AI actions, summaries, and action items use your own OpenAI key.`,
+  description: `Free, open-source voice to text and speech to text app for Mac. Press Option+Space in any app, speak, check the text, and it is pasted at your cursor. Record meetings and calls (microphone plus system audio) or import an audio or video file, and keep every transcript in a searchable local history. Transcription runs on your Mac with ${lower(LOCAL.length)} local models after a one-time download, or with ${lower(CLOUD.length)} optional ${CLOUD_PROVIDERS_AND} cloud models under your own API key. Optional AI actions, summaries, and action items use your own OpenAI key.`,
   keywords:
     "voice to text mac, speech to text mac, mac dictation, dictation app for mac, offline speech recognition mac, free voice to text, meeting transcription mac, whisper mac app",
   url: `${SITE_URL}/`,
@@ -142,7 +142,7 @@ export const iphoneAppJsonLd = {
   name: IPHONE_APP.storeName,
   alternateName: "VoiceToText for iPhone",
   description: "Free iPhone app that records or imports audio and transcribes it offline on the phone, and doubles as a remote for VoiceToText on a Mac.",
-  url: `${SITE_URL}/#iphone`,
+  url: `${SITE_URL}/iphone`,
   sameAs: APP_STORE_URL,
   installUrl: APP_STORE_URL,
   applicationCategory: "UtilitiesApplication",

@@ -19,9 +19,9 @@ const SPACER: CSSProperties = {
   background: "var(--bg-deep)",
 };
 
-/* A page's own closing download block. While one is on screen the bar would
- * only repeat the button right above it. */
-const FINAL_CTA = "#download, [data-final-cta]";
+/* A page's own download block (`data-download-cta`), closing or inline. While
+ * one is on screen the bar would only repeat the button right above it. */
+const FINAL_CTA = "[data-download-cta]";
 const DISMISS_KEY = "vtt-sticky-cta-dismissed";
 
 function readDismissed(): boolean {

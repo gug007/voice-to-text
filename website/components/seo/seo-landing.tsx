@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Fragment } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { JsonLd } from "@/components/json-ld";
@@ -22,14 +23,37 @@ export type ContentCard = {
   body: ReactNode;
 };
 
+/** A short source excerpt, shown as plain monospace text (no highlighting). */
+export type CodeSample = {
+  caption: string;
+  /** Shown as the block's label, e.g. "Swift". */
+  language: string;
+  source: string;
+  /** The full file, e.g. on GitHub. Adds a "View on GitHub ↗" link. */
+  href?: string;
+};
+
 export type ContentSection = {
   id: string;
   eyebrow: string;
   title: string;
   intro?: ReactNode;
   paragraphs?: ReactNode[];
+  /** Rendered after the paragraphs, before any cards. */
+  code?: CodeSample[];
   cards?: ContentCard[];
   note?: ReactNode;
+};
+
+/** The quiet download strip after the second content section. */
+export type MidCta = {
+  title: string;
+  body: string;
+};
+
+const DEFAULT_MID_CTA: MidCta = {
+  title: "Try it while you read.",
+  body: "VoiceToText is free and open source, with no account. Dictation and meeting transcripts are made on your Mac by default.",
 };
 
 export type ComparisonTable = {
@@ -52,6 +76,8 @@ export type SourceLink = {
   detail: string;
 };
 
+export type Crumb = { name: string; path: PagePath };
+
 export type RelatedLink = {
   href: PagePath;
   title: string;
@@ -71,7 +97,7 @@ export type SeoLandingConfig = {
    * Optional middle breadcrumb (e.g. the /compare hub), rendered as a link and
    * emitted as the second BreadcrumbList item. The URL itself does not change.
    */
-  parent?: { name: string; path: PagePath };
+  parent?: Crumb;
   title: string;
   description: string;
   breadcrumb: string;
@@ -93,6 +119,11 @@ export type SeoLandingConfig = {
   related: RelatedLink[];
   /** Publisher disclosure shown under the byline, e.g. on pages comparing VoiceToText with a competitor. */
   disclosure?: ReactNode;
+  /**
+   * The download strip after the second content section, on pages with three or
+   * more sections. Undefined uses the default copy; false leaves it out.
+   */
+  midCta?: MidCta | false;
   ctaTitle: string;
   ctaBody: string;
   analyticsPlacement: string;
@@ -124,20 +155,41 @@ export function landingMetadata(
   };
 }
 
-function schemas(config: SeoLandingConfig) {
-  const url = pageUrl(config.path);
-  const { published, modified } = page(config.path);
-
-  const breadcrumb = {
+export function breadcrumbJsonLd(path: PagePath, name: string, parent?: Crumb) {
+  const url = pageUrl(path);
+  return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     "@id": `${url}#breadcrumb`,
     itemListElement: [
       { name: "Home", item: `${SITE_URL}/` },
-      ...(config.parent ? [{ name: config.parent.name, item: pageUrl(config.parent.path) }] : []),
-      { name: config.breadcrumb, item: url },
+      ...(parent ? [{ name: parent.name, item: pageUrl(parent.path) }] : []),
+      { name, item: url },
     ].map((crumb, index) => ({ "@type": "ListItem", position: index + 1, ...crumb })),
   };
+}
+
+export function faqPageJsonLd(path: PagePath, faq: readonly LandingFaqEntry[]) {
+  const url = pageUrl(path);
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "@id": `${url}#faq`,
+    url,
+    isPartOf: { "@id": `${url}#webpage` },
+    mainEntity: faq.map(({ question, answer }) => ({
+      "@type": "Question",
+      name: question,
+      acceptedAnswer: { "@type": "Answer", text: answer },
+    })),
+  };
+}
+
+function schemas(config: SeoLandingConfig) {
+  const url = pageUrl(config.path);
+  const { published, modified } = page(config.path);
+
+  const breadcrumb = breadcrumbJsonLd(config.path, config.breadcrumb, config.parent);
 
   const article = {
     "@context": "https://schema.org",
@@ -180,25 +232,111 @@ function schemas(config: SeoLandingConfig) {
     mainEntity: { "@id": `${url}#article` },
   };
 
-  const faqPage = config.faq?.length
-    ? {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "@id": `${url}#faq`,
-        url,
-        isPartOf: { "@id": `${url}#webpage` },
-        mainEntity: config.faq.map(({ question, answer }) => ({
-          "@type": "Question",
-          name: question,
-          acceptedAnswer: { "@type": "Answer", text: answer },
-        })),
-      }
-    : null;
+  const faqPage = config.faq?.length ? faqPageJsonLd(config.path, config.faq) : null;
 
   return { article, webPage, breadcrumb, faqPage };
 }
 
-function ComparisonTableView({
+export function Breadcrumbs({ current, parent }: { current: string; parent?: Crumb }) {
+  return (
+    <nav className="breadcrumb" aria-label="Breadcrumb">
+      <ol role="list">
+        <li><Link href="/">Home</Link></li>
+        {parent ? (
+          <li><Link href={parent.path}>{parent.name}</Link></li>
+        ) : null}
+        <li aria-current="page">{current}</li>
+      </ol>
+    </nav>
+  );
+}
+
+export function Byline({ path }: { path: PagePath }) {
+  const { published, modified } = page(path);
+  return (
+    <p className={styles.byline}>
+      Written by{" "}
+      <a href={AUTHOR_URL} rel="author">Gurgen Abagyan</a>
+      {modified !== published ? (
+        <>
+          {" "}· Updated <time dateTime={modified}>{formatDisplayDate(modified)}</time>
+          {" "}· First published <time dateTime={published}>{formatDisplayDate(published)}</time>
+        </>
+      ) : (
+        <> · Published <time dateTime={published}>{formatDisplayDate(published)}</time></>
+      )}
+    </p>
+  );
+}
+
+/** The title gets `${id}-title`, the id its section's aria-labelledby points at. */
+export function ChapterHeader({
+  id,
+  label,
+  title,
+  intro,
+}: {
+  id: string;
+  label: string;
+  title: string;
+  intro?: ReactNode;
+}) {
+  return (
+    <header className={styles.chapterHeader}>
+      <p className={styles.sectionLabel}>{label}</p>
+      <h2 className={styles.sectionTitle} id={`${id}-title`}>{title}</h2>
+      {intro ? <div className={styles.sectionIntro}>{intro}</div> : null}
+    </header>
+  );
+}
+
+export function CardGrid({ cards }: { cards: readonly ContentCard[] }) {
+  return (
+    <div className={styles.cards}>
+      {cards.map((card, index) => (
+        <article className={styles.card} key={card.title}>
+          <span className={styles.cardIndex} aria-hidden="true">
+            {String(index + 1).padStart(2, "0")}
+          </span>
+          <h3>{card.title}</h3>
+          <p>{card.body}</p>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function FaqList({ faq }: { faq: readonly LandingFaqEntry[] }) {
+  return (
+    <div className={`faq__list ${styles.faqList}`}>
+      {faq.map(({ question, answer }) => (
+        <details key={question} className="faq-item">
+          <summary className="faq-item__q">
+            <span>{question}</span>
+            <Icon name="chevron-down" className="faq-item__chevron" />
+          </summary>
+          <p className="faq-item__a">{answer}</p>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+export function RelatedGrid({ related }: { related: readonly RelatedLink[] }) {
+  return (
+    <div className={styles.relatedGrid}>
+      {related.map((link) => (
+        <Link className={styles.relatedCard} href={link.href} key={link.href}>
+          <h3>{link.title}</h3>
+          <p>{link.description}</p>
+          <span className={styles.relatedArrow}>Read the guide →</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export function ComparisonTableView({
   table,
   labelledBy,
   compact = false,
@@ -247,6 +385,48 @@ function ComparisonTableView({
   );
 }
 
+function CodeSampleView({ sample }: { sample: CodeSample }) {
+  return (
+    <figure className={styles.codeFigure}>
+      <figcaption className={styles.codeCaption}>
+        <span className={styles.codeCaptionText}>{sample.caption}</span>
+        <span className={styles.codeMeta}>
+          <span className={styles.codeLanguage}>{sample.language}</span>
+          {sample.href ? (
+            <ExternalLink className={styles.codeLink} href={sample.href}>
+              View on GitHub{"\u00a0"}↗
+            </ExternalLink>
+          ) : null}
+        </span>
+      </figcaption>
+      <pre
+        className={styles.codeBlock}
+        tabIndex={0}
+        role="region"
+        aria-label={`${sample.language} code: ${sample.caption}`}
+      >
+        <code>{sample.source.replace(/^\n+|\s+$/g, "")}</code>
+      </pre>
+    </figure>
+  );
+}
+
+function MidCtaStrip({ cta, placement }: { cta: MidCta; placement: string }) {
+  return (
+    <div className={styles.midCtaWrap} data-download-cta>
+      <div className="container">
+        <aside className={styles.midCta} aria-label="Download VoiceToText">
+          <div className={styles.midCtaText}>
+            <p className={styles.midCtaTitle}>{cta.title}</p>
+            <p className={styles.midCtaBody}>{cta.body}</p>
+          </div>
+          <DownloadButton placement={placement} size="md" className={styles.midCtaButton} />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 function PageSection({ section, index }: { section: ContentSection; index: number }) {
   const paragraphs = section.paragraphs?.length ? (
     <div className={styles.paragraphs}>
@@ -266,13 +446,7 @@ function PageSection({ section, index }: { section: ContentSection; index: numbe
       aria-labelledby={`${section.id}-title`}
     >
       <div className={`container ${styles.content}`}>
-        <header className={styles.chapterHeader}>
-          <p className={styles.sectionLabel}>{section.eyebrow}</p>
-          <h2 className={styles.sectionTitle} id={`${section.id}-title`}>
-            {section.title}
-          </h2>
-          {section.intro ? <div className={styles.sectionIntro}>{section.intro}</div> : null}
-        </header>
+        <ChapterHeader id={section.id} label={section.eyebrow} title={section.title} intro={section.intro} />
 
         {proseWithNote ? (
           <div className={styles.prose}>
@@ -283,19 +457,15 @@ function PageSection({ section, index }: { section: ContentSection; index: numbe
           paragraphs
         )}
 
-        {section.cards?.length ? (
-          <div className={styles.cards}>
-            {section.cards.map((card, cardIndex) => (
-              <article className={styles.card} key={card.title}>
-                <span className={styles.cardIndex} aria-hidden="true">
-                  {String(cardIndex + 1).padStart(2, "0")}
-                </span>
-                <h3>{card.title}</h3>
-                <p>{card.body}</p>
-              </article>
+        {section.code?.length ? (
+          <div className={styles.codeList}>
+            {section.code.map((sample, sampleIndex) => (
+              <CodeSampleView sample={sample} key={sampleIndex} />
             ))}
           </div>
         ) : null}
+
+        {section.cards?.length ? <CardGrid cards={section.cards} /> : null}
 
         {proseWithNote ? null : note}
       </div>
@@ -305,7 +475,7 @@ function PageSection({ section, index }: { section: ContentSection; index: numbe
 
 export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
   const { article, webPage, breadcrumb, faqPage } = schemas(config);
-  const { published, modified, sourcesReviewed } = page(config.path);
+  const { sourcesReviewed } = page(config.path);
 
   // The optional blocks after the content sections keep the sections'
   // alternating band going, whichever of them a page includes.
@@ -318,6 +488,9 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
   const tailStartsBanded = config.sections.length % 2 === 1;
   const band = (block: string) =>
     (tail.indexOf(block) % 2 === 0) === tailStartsBanded ? ` ${styles.chapterAlt}` : "";
+  // Not a section: it sits outside the band count, after the always-banded second section.
+  const midCta =
+    config.midCta === false || config.sections.length < 3 ? null : (config.midCta ?? DEFAULT_MID_CTA);
 
   return (
     <>
@@ -332,15 +505,7 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
         <article className={styles.article}>
           <header className={styles.hero} id="top" aria-labelledby="page-title">
             <div className={`container ${styles.heroInner}`}>
-              <nav className="breadcrumb" aria-label="Breadcrumb">
-                <ol role="list">
-                  <li><Link href="/">Home</Link></li>
-                  {config.parent ? (
-                    <li><Link href={config.parent.path}>{config.parent.name}</Link></li>
-                  ) : null}
-                  <li aria-current="page">{config.breadcrumb}</li>
-                </ol>
-              </nav>
+              <Breadcrumbs current={config.breadcrumb} parent={config.parent} />
               <p className={styles.eyebrow}>
                 <span className={styles.eyebrowDot} aria-hidden="true" />
                 {config.eyebrow} · {config.readingTime}
@@ -355,18 +520,7 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
                   <Icon name="arrow-right" />
                 </a>
               </div>
-              <p className={styles.byline}>
-                Written by{" "}
-                <a href={AUTHOR_URL} rel="author">Gurgen Abagyan</a>
-                {modified !== published ? (
-                  <>
-                    {" "}· Updated <time dateTime={modified}>{formatDisplayDate(modified)}</time>
-                    {" "}· First published <time dateTime={published}>{formatDisplayDate(published)}</time>
-                  </>
-                ) : (
-                  <> · Published <time dateTime={published}>{formatDisplayDate(published)}</time></>
-                )}
-              </p>
+              <Byline path={config.path} />
               {config.disclosure ? (
                 <aside className={styles.disclosure} aria-label="Publisher disclosure">
                   <strong>Publisher disclosure.</strong> {config.disclosure}
@@ -403,18 +557,22 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
           ) : null}
 
           {config.sections.map((section, index) => (
-            <PageSection section={section} index={index} key={section.id} />
+            <Fragment key={section.id}>
+              <PageSection section={section} index={index} />
+              {index === 1 && midCta ? (
+                <MidCtaStrip cta={midCta} placement={`${config.analyticsPlacement}_mid`} />
+              ) : null}
+            </Fragment>
           ))}
 
           {config.comparison ? (
             <section className={`${styles.chapter}${band("comparison")}`} id="comparison" aria-labelledby="comparison-title">
               <div className={`container ${styles.content}`}>
-                <header className={styles.chapterHeader}>
-                  <p className={styles.sectionLabel}>Side-by-side</p>
-                  <h2 className={styles.sectionTitle} id="comparison-title">
-                    {config.comparison.title ?? "Compare the practical differences."}
-                  </h2>
-                </header>
+                <ChapterHeader
+                  id="comparison"
+                  label="Side-by-side"
+                  title={config.comparison.title ?? "Compare the practical differences."}
+                />
                 <ComparisonTableView table={config.comparison} labelledBy="comparison-title" />
               </div>
             </section>
@@ -423,23 +581,8 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
           {config.faq?.length ? (
             <section className={`${styles.chapter}${band("faq")}`} id="faq" aria-labelledby="faq-title">
               <div className={`container ${styles.content}`}>
-                <header className={styles.chapterHeader}>
-                  <p className={styles.sectionLabel}>FAQ</p>
-                  <h2 className={styles.sectionTitle} id="faq-title">
-                    {config.faqTitle ?? "Common questions."}
-                  </h2>
-                </header>
-                <div className={`faq__list ${styles.faqList}`}>
-                  {config.faq.map(({ question, answer }) => (
-                    <details key={question} className="faq-item">
-                      <summary className="faq-item__q">
-                        <span>{question}</span>
-                        <Icon name="chevron-down" className="faq-item__chevron" />
-                      </summary>
-                      <p className="faq-item__a">{answer}</p>
-                    </details>
-                  ))}
-                </div>
+                <ChapterHeader id="faq" label="FAQ" title={config.faqTitle ?? "Common questions."} />
+                <FaqList faq={config.faq} />
               </div>
             </section>
           ) : null}
@@ -447,16 +590,19 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
           {config.sources?.length ? (
             <section className={`${styles.chapter}${band("sources")}`} id="sources" aria-labelledby="sources-title">
               <div className={`container ${styles.content}`}>
-                <header className={styles.chapterHeader}>
-                  <p className={styles.sectionLabel}>Primary sources</p>
-                  <h2 className={styles.sectionTitle} id="sources-title">Check the claims at the source.</h2>
-                  {sourcesReviewed ? (
-                    <p className={styles.sectionIntro}>
-                      Product behavior changes. These official pages were reviewed on{" "}
-                      <time dateTime={sourcesReviewed}>{formatDisplayDate(sourcesReviewed)}</time>.
-                    </p>
-                  ) : null}
-                </header>
+                <ChapterHeader
+                  id="sources"
+                  label="Primary sources"
+                  title="Check the claims at the source."
+                  intro={
+                    sourcesReviewed ? (
+                      <>
+                        Product behavior changes. These official pages were reviewed on{" "}
+                        <time dateTime={sourcesReviewed}>{formatDisplayDate(sourcesReviewed)}</time>.
+                      </>
+                    ) : null
+                  }
+                />
                 <ul className={styles.sourceList} role="list">
                   {config.sources.map((source) => (
                     <li className={styles.sourceItem} key={source.href}>
@@ -471,23 +617,12 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
 
           <section className={`${styles.chapter}${band("related")}`} aria-labelledby="related-title">
             <div className={`container ${styles.content}`}>
-              <header className={styles.chapterHeader}>
-                <p className={styles.sectionLabel}>Keep exploring</p>
-                <h2 className={styles.sectionTitle} id="related-title">Related Mac voice-to-text guides.</h2>
-              </header>
-              <div className={styles.relatedGrid}>
-                {config.related.map((related) => (
-                  <Link className={styles.relatedCard} href={related.href} key={related.href}>
-                    <h3>{related.title}</h3>
-                    <p>{related.description}</p>
-                    <span className={styles.relatedArrow}>Read the guide →</span>
-                  </Link>
-                ))}
-              </div>
+              <ChapterHeader id="related" label="Keep exploring" title="Related Mac voice-to-text guides." />
+              <RelatedGrid related={config.related} />
             </div>
           </section>
 
-          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-final-cta>
+          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-download-cta>
             <div className="container">
               <h2 id="final-cta-title">{config.ctaTitle}</h2>
               <p>{config.ctaBody}</p>

@@ -2,7 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 
 import {
-  APP_STORE_URL,
   AUTHOR_URL,
   GUIDE_PATH,
   INTEGRATION_URL,
@@ -34,7 +33,7 @@ const COLUMNS: FooterColumn[] = [
       { kind: "hash", href: "#features", label: "Privacy & features" },
       { kind: "hash", href: "#models", label: "Local models" },
       { kind: "route", href: "/meeting-recording", label: "Meeting recorder for Mac" },
-      { kind: "external", href: APP_STORE_URL, label: "iPhone app" },
+      { kind: "route", href: "/iphone", label: "iPhone app" },
       { kind: "hash", href: "#faq", label: "FAQ" },
       { kind: "hash", href: "#download", label: "Download the app" },
     ],
@@ -46,8 +45,10 @@ const COLUMNS: FooterColumn[] = [
       { kind: "route", href: GUIDE_PATH, label: "Mac voice-to-text setup" },
       { kind: "route", href: "/record-meetings-without-a-bot-mac", label: "Record meetings without a bot" },
       { kind: "route", href: "/free-meeting-recorder-mac", label: "Free meeting recorder" },
+      { kind: "route", href: "/transcription-app-mac", label: "Transcription app for Mac" },
       { kind: "route", href: "/offline-speech-to-text-mac", label: "Offline speech to text" },
       { kind: "route", href: "/voice-to-text-for-coding", label: "Voice to text for coding" },
+      { kind: "route", href: "/macos-meeting-recording-sdk", label: "Developer guide: meeting audio" },
       { kind: "route", href: "/apple-dictation-alternative", label: "Apple Dictation alternative" },
       { kind: "route", href: "/dragon-for-mac-alternative", label: "Dragon for Mac alternative" },
       { kind: "route", href: "/whisper-vs-parakeet-mac", label: "Whisper vs. Parakeet" },

@@ -19,7 +19,6 @@ const onBar = <T extends object>(links: readonly T[]) => links.filter((link) => 
 const HASH_LINKS = [
   { href: "#how-it-works", label: "How it works" },
   { href: "#demo", label: "Demo" },
-  { href: "#iphone", label: "iPhone app", drawerOnly: true },
   { href: "#features", label: "Privacy" },
   { href: "#models", label: "Models" },
 ] as const;
@@ -27,6 +26,7 @@ const HASH_LINKS = [
 /* One label set for both navs — MobileNav renders these same arrays, so the
  * desktop bar and the mobile drawer cannot drift into two site maps. */
 const ROUTE_LINKS = [
+  { href: "/iphone", label: "iPhone app", drawerOnly: true },
   { href: GUIDE_PATH, label: "Guide" },
   { href: "/offline-speech-to-text-mac", label: "Offline" },
   { href: "/meeting-recording", label: "Meetings" },
@@ -54,7 +54,7 @@ export function Nav({ linkPrefix = "", current }: NavProps) {
           <span>VoiceToText</span>
         </a>
         <nav className="nav__links nav__primary" aria-label="Sections">
-          {onBar(HASH_LINKS).map(({ href, label }) => (
+          {HASH_LINKS.map(({ href, label }) => (
             <a key={href} href={`${linkPrefix}${href}`}>{label}</a>
           ))}
           {onBar(ROUTE_LINKS).map(({ href, label }) => (

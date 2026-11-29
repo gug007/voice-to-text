@@ -76,6 +76,16 @@ const TOPIC_GUIDES: readonly ReadNextLink[] = [
     title: "Record and transcribe meetings",
     body: "Capture your microphone and the call’s audio together with no bot in the meeting, transcribe on your Mac by default, and add summaries with your own OpenAI key.",
   },
+  {
+    href: "/record-meetings-without-a-bot-mac",
+    title: "Record Zoom, Meet and Teams without a bot",
+    body: "How on-Mac capture works in each call app, whether you host or join, and what the other participants see.",
+  },
+  {
+    href: "/transcription-app-mac",
+    title: "Transcribe audio and video files",
+    body: "Drop in an interview, lecture or voice memo and get a searchable transcript, on your Mac by default.",
+  },
 ];
 
 // In-content links into the comparison cluster. Each line only restates what

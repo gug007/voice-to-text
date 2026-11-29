@@ -7,8 +7,8 @@ export const contentType = "image/png";
 export default function OpengraphImage() {
   return renderOgImage({
     eyebrow: "2026 Mac comparison · open methodology",
-    title: "The best dictation app",
-    titleMuted: "depends on the job.",
+    title: "Best dictation apps for Mac",
+    titleMuted: "picked by job, 2026.",
     chips: ["Apple", "Wispr", "Superwhisper", "MacWhisper", "Aqua", "VoiceInk", "VoiceToText"],
   });
 }

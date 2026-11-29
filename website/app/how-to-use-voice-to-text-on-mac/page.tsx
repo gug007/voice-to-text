@@ -880,12 +880,12 @@ export default function VoiceToTextGuidePage() {
             </div>
           </section>
 
-          <section className="section download" id="download" aria-labelledby="guide-download-title">
+          <section className="section download" id="download" aria-labelledby="guide-download-title" data-download-cta>
             <div className="container download__inner">
               <p className="section__eyebrow">Ready to speak</p>
               <h2 id="guide-download-title" className="section__title">Try voice to text in the app you already use.</h2>
               <p className="section__deck">
-                Free, local by default, and source available on GitHub. Download the DMG and dictate your first sentence in a few minutes.
+                Free, local by default, and open source on GitHub. Download the DMG and dictate your first sentence in a few minutes.
               </p>
               <div className="download__ctas">
                 <DownloadButton placement="guide_footer" />

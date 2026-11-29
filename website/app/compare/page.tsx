@@ -102,6 +102,12 @@ const GROUPS: ComparisonGroup[] = [
         verdict:
           "What VoiceToText gives you free (recording, local transcripts, search) and what bills your own key, set against the usual minute caps and seats.",
       },
+      {
+        path: "/transcription-app-mac",
+        title: "Transcribing audio and video files on Mac",
+        verdict:
+          "Drop in an interview, lecture or call recording and get a transcript on your Mac. For subtitles and batch runs, MacWhisper is the deeper tool.",
+      },
     ],
   },
   {
@@ -326,7 +332,7 @@ export default function ComparePage() {
             </div>
           </section>
 
-          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-final-cta>
+          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-download-cta>
             <div className="container">
               <h2 id="final-cta-title">The fastest comparison is your own.</h2>
               <p>

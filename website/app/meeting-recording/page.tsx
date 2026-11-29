@@ -14,7 +14,7 @@ import { FeatureCard } from "@/components/ui/feature-card";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { TrafficLights } from "@/components/ui/traffic-lights";
 import { WaveBars } from "@/components/ui/wave-bars";
-import { AI_TEXT_MODEL, APP_REQUIREMENTS } from "@/lib/app-facts";
+import { AI_TEXT_MODEL, APP_LABELS, APP_REQUIREMENTS } from "@/lib/app-facts";
 import { AUTHOR_URL, RELEASES_URL } from "@/lib/constants";
 import { formatDisplayDate } from "@/lib/pages";
 import {
@@ -106,10 +106,10 @@ const STEPS: Step[] = [
         <p>Start whichever way is closest:</p>
         <ul className={styles.ways} role="list">
           <li>
-            <strong>Start Recording</strong> in the Conversations pane.
+            <strong>{APP_LABELS.startConversation}</strong> in the Conversations pane.
           </li>
           <li>
-            <strong>Start Conversation Recording</strong> from the menu bar, which then shows a running clock.
+            <strong>{APP_LABELS.startConversation}</strong> from the menu bar, which then shows a running clock.
           </li>
           <li>
             Your <strong>Conversation shortcut</strong>, from any app. It has no default key; set one in
@@ -184,12 +184,12 @@ const CAPABILITIES: Capability[] = [
   {
     icon: "box",
     title: "Import a file",
-    body: "Click Upload File… or drag one audio or video file onto Conversations. MP3, M4A, WAV, AIFF, FLAC, MP4, and MOV work; MKV, WebM, and AVI don’t. The audio is extracted and transcribed like a live recording.",
+    body: `Click ${APP_LABELS.transcribeFile} or drag one audio or video file onto Conversations. MP3, M4A, WAV, AIFF, FLAC, MP4, and MOV work; MKV, WebM, and AVI don’t. The audio is extracted and transcribed like a live recording.`,
   },
   {
     icon: "download",
     title: "Crash-safe capture",
-    body: "Audio is written to disk as you record. After a crash, force quit, or power loss, the recording is repaired and filed in History on the next launch. It arrives without a transcript: choose Regenerate to transcribe it.",
+    body: `Audio is written to disk as you record. After a crash, force quit, or power loss, the recording is repaired and filed in History on the next launch. It arrives without a transcript: choose ${APP_LABELS.transcribeUntranscribed} on its History row to transcribe it.`,
   },
   {
     icon: "bolt",
@@ -736,7 +736,7 @@ export default function MeetingRecordingPage() {
         </section>
 
         {/* Download */}
-        <section className="section download" id="download" aria-labelledby="mr-download-title">
+        <section className="section download" id="download" aria-labelledby="mr-download-title" data-download-cta>
           <div className="container download__inner">
             <p className="section__eyebrow">Ready to record</p>
             <h2 id="mr-download-title" className="section__title">

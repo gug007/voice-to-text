@@ -4,6 +4,7 @@ import type { KeyboardEvent } from "react";
 import { useId, useRef, useState } from "react";
 
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
+import { APP_LABELS } from "@/lib/app-labels";
 import s from "@/components/sections/conversations.module.css";
 
 /*
@@ -119,11 +120,11 @@ export function ConversationMockup() {
                 <div className={s.sessionBtns}>
                   <span className={`${s.capsule} ${s.capsulePrimary}`}>
                     <Glyph name="record" className={s.recGlyph} />
-                    Start Recording
+                    {APP_LABELS.startConversation}
                   </span>
                   <span className={s.capsule}>
                     <Glyph name="upload" />
-                    Upload File…
+                    {APP_LABELS.transcribeFile}
                   </span>
                 </div>
               </div>

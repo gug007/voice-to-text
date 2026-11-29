@@ -55,11 +55,12 @@ Do not create renamed copies in GA4. Event names are case-sensitive.
 - Home: `home_hero`, `home_download` (the install section; formerly `home_footer`)
 - Guide and meetings: `guide_hero`, `guide_footer`, `meeting_hero`, `meeting_footer`
 - Compare hub and ranking: `compare_hub_hero`, `compare_hub_bottom`, `best_dictation_apps_bottom`
-- Landing pages, as `<prefix>_hero` and `<prefix>_bottom`: `offline_speech`, `coding_voice`, `apple_alternative`, `model_comparison`, `superwhisper_alternative`, `wispr_alternative`, `granola_alternative`, `macwhisper_alternative`, `dragon_alternative`, `no_bot_meeting`, `free_meeting_recorder`
+- Landing pages, as `<prefix>_hero`, `<prefix>_mid` and `<prefix>_bottom`: `offline_speech`, `coding_voice`, `apple_alternative`, `model_comparison`, `superwhisper_alternative`, `wispr_alternative`, `granola_alternative`, `macwhisper_alternative`, `dragon_alternative`, `no_bot_meeting`, `free_meeting_recorder`, `transcription_app`, `dev_meeting_sdk`
+- `<prefix>_mid` is the inline prompt after a landing page's second content section (added 2026-11-29; pages with fewer than three sections don't have it). Compare it with `<prefix>_hero` and `<prefix>_bottom` before deciding whether it earns its place.
 
-`github_outbound` placements: `desktop_nav`, `mobile_nav`, `home_hero_release`, `home_download`, `home_download_release`, `privacy`, `everywhere_automation`, `contributors`, `meeting_footer`, `compare_hub_bottom`, `best_dictation_apps_bottom`, and each landing page's `<prefix>_bottom`.
+`github_outbound` placements: `desktop_nav`, `mobile_nav`, `home_hero_release`, `home_download`, `home_download_release`, `privacy`, `everywhere_automation`, `contributors`, `meeting_footer`, `compare_hub_bottom`, `best_dictation_apps_bottom`, and each landing page's `<prefix>_bottom`, and `iphone_page_requirements` on `/iphone`.
 
-`app_store_outbound` placements: `home_iphone` (the iPhone section) and `home_download`.
+`app_store_outbound` placements: `home_iphone` (the iPhone section), `home_download`, and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
 
 ### `send_to_mac`
 

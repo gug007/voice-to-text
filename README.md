@@ -1,31 +1,43 @@
 # VoiceToText — Free Offline Dictation App for macOS
 
-**Free speech-to-text for Mac, with source available on GitHub.** Press a global shortcut, speak, and paste the transcript into any app — Claude Code, Codex, Cursor, Slack, Notes, VS Code, Chrome, and more. Local transcription is the default: the Parakeet model runs on your Mac and works offline once it has been downloaded. OpenAI, ElevenLabs, and Groq models are optional: they're used only when you select one and add your own API key.
+[![Latest release](https://img.shields.io/github/v/release/gug007/voice-to-text)](https://github.com/gug007/voice-to-text/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/gug007/voice-to-text/total)](https://github.com/gug007/voice-to-text/releases)
+[![License: MIT](https://img.shields.io/github/license/gug007/voice-to-text)](LICENSE)
+![macOS 15+](https://img.shields.io/badge/macOS-15%2B-black)
+
+**Free, open-source speech-to-text for Mac.** Press `⌥ Space`, speak, and the transcript is pasted into the app you're in — Claude Code, Codex, Cursor, Slack, Notes, VS Code, Chrome, and more. Local transcription is the default: the Parakeet model runs on your Mac and works offline once it has been downloaded. OpenAI, ElevenLabs, and Groq models are optional: they're used only when you select one and add your own API key.
 
 A free alternative to Wispr Flow, Superwhisper, MacWhisper, and Apple Dictation.
 
-**Website:** [voicetotext.cc](https://voicetotext.cc)
+[**Download for Mac**](https://github.com/gug007/voice-to-text/releases/latest/download/VoiceToText.dmg) · [iPhone app](https://apps.apple.com/us/app/voice-to-text-offline-ai/id6835456541) · [voicetotext.cc](https://voicetotext.cc)
 
 ![VoiceToText demo](assets/demo.gif)
 
+If VoiceToText is useful to you, a ⭐ on this repo helps other people find it.
+
 ## Features
 
-- **Free, source available** — no paid tier, no VoiceToText account, and no analytics or telemetry in the app; the source is on GitHub
-- **Local by default** — the default model, Parakeet TDT v3, downloads once on first launch and then runs on your Mac; five local Whisper models are available too
-- **Offline after setup** — with a local model, Parakeet (the default) or Whisper, dictation and transcription need no network once the model is downloaded
+- **Local by default, offline after setup** — Parakeet TDT v3 downloads once on first launch and then runs on your Mac; five local Whisper models are available too
+- **Built for prompting AI agents** — review the transcript, record another take at the cursor, or run an AI action before anything is pasted into Claude Code, Codex, Cursor, or any other app
+- **Learns your terms** — fix a misheard name once, click Remember, and the same fix is made in every later transcript
+- **Meeting recorder without a bot** — Conversations records your microphone and the call's system audio together, or takes an audio or video file
+- **17 speech models** — 6 local and 11 cloud (OpenAI, ElevenLabs, and Groq) on your own API key, including four live models
+- **Free, MIT licensed, native** — no paid tier, no account, no analytics or telemetry in the app; SwiftUI/AppKit, not Electron
+
+<details>
+<summary>All features</summary>
+
 - **Global shortcut** — `⌥ Space` toggles dictation by default; switch to hold-to-record, or bind any key with a modifier, a lone F1–F20, or Right Control
-- **Review before pasting** — edit the transcript, record another take at the cursor, or run an AI action before anything reaches the other app (on by default; turn it off for instant paste)
-- **Learns your terms** — fix a misheard name or term once in the review panel, click Remember, and the same fix is made in every later transcript; the list is in Settings → Corrections
+- **Review before pasting** — on by default; turn it off for instant paste
+- **Corrections list** — every remembered fix is in Settings → Corrections
 - **Pastes into any app** — the text goes in with ⌘V and your previous clipboard is restored afterwards, so it works anywhere you can paste text
-- **Conversations** — record your microphone and the other people on a call (system audio) together, or drop in an audio or video file; transcribed when you stop
 - **Speaker labels** — optional, through OpenAI's GPT-4o Transcribe Diarize; rename "Speaker 1" to real names
 - **AI insights** — Summary, Action Items, and your own prompts on any recording, with your OpenAI key
 - **Searchable History** — every conversation and your latest 200 dictations stay on your Mac with their audio; search, favorite, replay, copy, and re-transcribe with another model
 - **iPhone app** — [free on the App Store](https://apps.apple.com/us/app/voice-to-text-offline-ai/id6835456541): record or import audio and transcribe it on the phone, and start, stop, read, and listen in on your Mac's conversations
-- **17 speech models** — 6 local and 11 cloud (OpenAI, ElevenLabs, and Groq), including four live models
-- **Built for AI agents** — speak prompts into Claude Code, Codex, Cursor, Copilot Chat, ChatGPT, and other LLM tools
 - **Scriptable** — a `voicetotext://` URL scheme for Raycast, Shortcuts, Stream Deck, and scripts, and a local app API so other apps can show their own recorder
-- **Native** — a SwiftUI/AppKit Mac app, not Electron
+
+</details>
 
 ## Download
 
@@ -189,6 +201,29 @@ For a language outside Parakeet's 25, choose a Whisper model or a cloud model. O
 - **No VoiceToText servers,** no account, and no analytics or telemetry in the app. (The website, voicetotext.cc, uses Google Analytics.)
 - **History is saved locally,** including dictation audio by default — see [History](#history).
 
-## Keywords
+## Build from source
 
-Free macOS dictation, offline speech-to-text Mac, voice-to-text Mac, Whisper Mac app, Parakeet Mac, local speech recognition, push-to-talk dictation, meeting transcription Mac, system audio recorder, voice prompting for Claude Code, Codex CLI voice input, Cursor voice dictation, talk to AI coding agents, source-available Wispr Flow alternative, Superwhisper alternative, MacWhisper alternative.
+You need Xcode with the macOS and iOS SDKs, and Go (`brew install go`) for the bundled Tailscale library.
+
+```
+git clone https://github.com/gug007/voice-to-text.git
+cd voice-to-text
+./scripts/build-tailscale.sh
+open VoiceToText/VoiceToText.xcodeproj
+```
+
+In Xcode, choose your own team under Signing & Capabilities, then run the **VoiceToText** scheme. Swift packages resolve on the first build.
+
+- `build-tailscale.sh` has to run once before Xcode opens the project; it skips itself when its output is current.
+- A build that includes Intel (`x86_64`) also needs `./scripts/build-transcribe-cpp.sh` first. A Debug build on an Apple Silicon Mac doesn't.
+- `scripts/dev.sh` and `scripts/install.sh` are the maintainer's build-and-install shortcuts and sign with the maintainer's Developer ID.
+- The logic tests are standalone harnesses: `./Tests/run-hotkey-harnesses.sh`.
+- The iPhone app's build notes are in [Mobile/README.md](Mobile/README.md).
+
+## Contributing
+
+Bug reports, feature requests, and pull requests are welcome — open an [issue](https://github.com/gug007/voice-to-text/issues) or start a [discussion](https://github.com/gug007/voice-to-text/discussions).
+
+## License
+
+[MIT](LICENSE). VoiceToText builds on [FluidAudio](https://github.com/FluidInference/FluidAudio), [WhisperKit](https://github.com/argmaxinc/WhisperKit), [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and [libtailscale](https://github.com/tailscale/libtailscale), each under its own license.

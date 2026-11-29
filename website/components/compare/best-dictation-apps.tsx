@@ -8,7 +8,7 @@ import { StickyCta } from "@/components/sticky-cta";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Icon } from "@/components/ui/icon";
-import { products, sourceGroups, type Product } from "@/lib/best-dictation-apps-data";
+import { priceText, products, sourceGroups, type Product } from "@/lib/best-dictation-apps-data";
 import { AUTHOR_URL, REPO_URL, SITE_URL } from "@/lib/constants";
 import { formatDisplayDate, page, pageUrl } from "@/lib/pages";
 import { PERSON_ID, SOFTWARE_ID, WEBSITE_ID, personJsonLd } from "@/lib/seo";
@@ -28,7 +28,9 @@ const DESCRIPTION =
 const rowReviewed = (product: Product) => product.reviewed ?? SOURCES_REVIEWED;
 const RECHECKED = products.filter((product) => product.reviewed && product.reviewed !== SOURCES_REVIEWED);
 
-const dimensions: Array<{ key: keyof Product; label: string }> = [
+type Dimension = "dictation" | "files" | "meetings" | "correction" | "privacy" | "languages" | "price";
+
+const dimensions: Array<{ key: Dimension; label: string }> = [
   { key: "dictation", label: "Dictation" },
   { key: "files", label: "File transcription" },
   { key: "meetings", label: "Meetings" },
@@ -166,7 +168,7 @@ function PickCard({ product, index }: { product: Product; index: number }) {
           </Link>
         ) : null}
         <ExternalLink className={styles.vendorLink} href={product.sourceHref}>
-          {product.id === "voicetotext" ? "Read the source on GitHub ↗" : "Check the official source ↗"}
+          {product.id === "voicetotext" ? "Read the MIT-licensed source on GitHub ↗" : "Check the official source ↗"}
         </ExternalLink>
         <p className={styles.pickChecked}>
           Checked <time dateTime={rowReviewed(product)}>{formatDisplayDate(rowReviewed(product))}</time>
@@ -204,12 +206,12 @@ export function BestDictationAppsPage() {
                 Seven apps · seven decision points · 10 min
               </p>
               <h1 className={styles.title} id="page-title">
-                The best Mac dictation app depends on what happens after you speak.
+                {HEADLINE}
               </h1>
               <p className={styles.lead}>
-                We compared VoiceToText, Apple Dictation, Wispr Flow, Superwhisper, MacWhisper,
-                Aqua Voice, and VoiceInk across live dictation, files, meetings, correction workflow,
-                privacy path, languages, and price.
+                Which one is best depends on what happens after you speak. We compared VoiceToText, Apple
+                Dictation, Wispr Flow, Superwhisper, MacWhisper, Aqua Voice, and VoiceInk across live
+                dictation, files, meetings, correction workflow, privacy path, languages, and price.
               </p>
               <div className={styles.heroActions}>
                 <a className="btn btn--primary btn--lg" href="#picks">See the category picks</a>
@@ -234,21 +236,50 @@ export function BestDictationAppsPage() {
           <section className={styles.section} aria-labelledby="short-answer-title">
             <div className={`container ${styles.content}`}>
               <div className={styles.answer}>
-                <div>
+                <div className={styles.answerHead}>
                   <p className={styles.sectionLabel}>The short answer</p>
-                  <h2 id="short-answer-title">There is no honest universal winner.</h2>
+                  <h2 id="short-answer-title">The best dictation app for Mac, by what you need.</h2>
+                  <p>
+                    Pick the row that matches your main job, then read that app&apos;s card below for what you
+                    give up. These are fit picks from documented features, not an accuracy ranking.
+                  </p>
+                </div>
+                <div
+                  className={`${styles.tableWrap} ${styles.quickWrap}`}
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby="quick-picks-caption"
+                >
+                  <table className={styles.quickPicks}>
+                    <caption className="sr-only" id="quick-picks-caption">
+                      Quick picks: the best Mac dictation app for each job, with price and where speech is transcribed.
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Best for</th>
+                        <th scope="col">App</th>
+                        <th scope="col">Price</th>
+                        <th scope="col">Where speech is transcribed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {products.map((product) => (
+                        <tr key={product.id}>
+                          <th scope="row">{product.bestFor}</th>
+                          <td><a href={`#pick-${product.id}`}>{product.name}</a></td>
+                          <td>{product.price.headline}</td>
+                          <td>{product.transcribes}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
                 <div className={styles.answerCopy}>
                   <p>
-                    Try <strong>Apple Dictation</strong> first for zero setup. Choose <strong>MacWhisper</strong>{" "}
-                    for production file work, <strong>Wispr Flow</strong> for managed cloud dictation and meeting
-                    intelligence, <strong>Aqua Voice</strong> for voice-driven edits, <strong>Superwhisper</strong>{" "}
-                    for model choice, and <strong>VoiceInk</strong> for GPL-licensed local control.
-                  </p>
-                  <p>
                     VoiceToText is our pick only for the narrower combination it actually wins: free local
                     dictation with review-before-paste, plus bot-free meeting recording, file import and a
-                    searchable history on your Mac, with AI summaries if you bring your own OpenAI key.
+                    searchable history on your Mac, with AI summaries if you bring your own OpenAI key. It is
+                    open source under the MIT license.
                   </p>
                   <p>
                     Want one matchup in depth? Read{" "}
@@ -337,7 +368,9 @@ export function BestDictationAppsPage() {
                           <span>{product.label}</span>
                         </th>
                         {dimensions.map((dimension) => (
-                          <td key={dimension.key}>{product[dimension.key]}</td>
+                          <td key={dimension.key}>
+                            {dimension.key === "price" ? priceText(product.price) : product[dimension.key]}
+                          </td>
                         ))}
                       </tr>
                     ))}
@@ -466,7 +499,7 @@ export function BestDictationAppsPage() {
             </div>
           </section>
 
-          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-final-cta>
+          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-download-cta>
             <div className="container">
               <p className={styles.sectionLabel}>Our stake in the comparison</p>
               <h2 id="final-cta-title">Test VoiceToText. Keep the competitor that beats it for your work.</h2>
@@ -478,7 +511,7 @@ export function BestDictationAppsPage() {
                 <DownloadButton placement="best_dictation_apps_bottom" label="Download VoiceToText — free" />
                 <ExternalLink className="btn btn--secondary btn--lg" href={REPO_URL} data-analytics-event="github_outbound" data-analytics-placement="best_dictation_apps_bottom">
                   <Icon name="github" />
-                  <span>Inspect the source</span>
+                  <span>Inspect the open source code</span>
                 </ExternalLink>
               </div>
             </div>

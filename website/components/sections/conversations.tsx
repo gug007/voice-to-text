@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { ConversationMockup } from "@/components/ui/conversation-mockup";
+import { APP_LABELS } from "@/lib/app-facts";
 import { MEETING_PATH } from "@/lib/seo";
 import { REGENERATE_MODEL_COUNT } from "@/lib/seo-meeting";
 
@@ -18,7 +19,7 @@ const STEPS: Step[] = [
     title: "Start it however you like.",
     body: (
       <>
-        Press <em>Start Recording</em> in Conversations, use the menu bar, or set an optional Conversation
+        Press <em>{APP_LABELS.startConversation}</em> in Conversations, use the menu bar, or set an optional Conversation
         shortcut that works from any app. VoiceToText records your microphone and the call audio your Mac plays,
         so it works with Zoom, Google Meet, Teams, FaceTime, Webex or Discord. No bot joins the call.
       </>
@@ -29,7 +30,7 @@ const STEPS: Step[] = [
     title: "Or drop in a file.",
     body: (
       <>
-        Choose <em>Upload File…</em> or drag one audio or video file onto the pane — MP3, M4A, WAV, AIFF, MP4, MOV
+        Choose <em>{APP_LABELS.transcribeFile}</em> or drag one audio or video file onto the pane — MP3, M4A, WAV, AIFF, MP4, MOV
         and the other formats macOS can read.
       </>
     ),

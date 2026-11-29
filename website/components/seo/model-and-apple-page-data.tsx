@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import {
+  APP_LABELS,
+  APP_REQUIREMENTS,
   CATALOG_SNAPSHOT,
   CLOUD_PROVIDERS_AND,
   CLOUD_PROVIDERS_OR,
@@ -365,7 +367,11 @@ export const appleDictationAlternativeConfig: SeoLandingConfig = {
 // OpenAI's Whisper README: 1550 M for large, 809 M for turbo, "an optimized
 // version of large-v3"), and the speed wording from the app's own model notes
 // in ModelRegistry.swift ("Fastest on your Mac", "Noticeably slower than Turbo").
-// The Apple answer follows Apple's Mac User Guide for macOS 27.
+// The Apple answer follows Apple's Mac User Guide for macOS 27. The engine facts
+// were checked 2026-11-29: ModelRegistry.swift picks WhisperKitEngine and
+// FluidAudioEngine on arm64 and TranscribeCppEngine on x86_64, the app never
+// imports Speech, and SpeechAnalyzer/SpeechTranscriber are `anyAppleOS 26` in
+// the macOS 27.2 SDK's Speech.swiftinterface.
 
 function werCell(model: ModelFact, benchmark: WerBenchmark): string {
   const figure = model.wer.find((wer) => wer.benchmark === benchmark);
@@ -408,7 +414,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
   eyebrow: "Local model guide",
   readingTime: "9 min",
   h1: "Parakeet vs Whisper on Mac: Parakeet TDT v3 compared with Whisper Large v3 and Turbo.",
-  lead: `Parakeet TDT v3 is the faster, smaller choice for ${PARAKEET.languagesInApp}. Whisper Large v3 and Large v3 Turbo cover ${LARGE_V3.languagesInApp} and lead one of the two public benchmarks. VoiceToText runs all three on your Mac, offline after a one-time download.`,
+  lead: `Parakeet TDT v3 (NVIDIA’s Parakeet TDT 0.6B v3) is the faster, smaller choice for ${PARAKEET.languagesInApp}. Whisper Large v3 and Large v3 Turbo cover ${LARGE_V3.languagesInApp} and lead one of the two public benchmarks. VoiceToText runs all three on your Mac, offline after a one-time download, and ${APP_LABELS.transcribeAgain} in History reruns one saved recording through each, so you can compare them on your own voice.`,
   heroPoints: [
     "Two public WER benchmarks",
     `${languageCount(PARAKEET)} vs ${languageCount(LARGE_V3)} languages`,
@@ -495,6 +501,38 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         },
       ],
       note: `Turbo or Large v3? Turbo scores ${formatQuality(TURBO)} in the app against ${formatQuality(LARGE_V3)} for Large v3 and is the quicker of the two, so it is the easier Whisper to live with. Move to Large v3 when Turbo misses words that matter.`,
+    },
+    {
+      id: "engines",
+      eyebrow: "Engines, not models",
+      title: "WhisperKit vs Parakeet, and where Apple’s SpeechAnalyzer fits.",
+      intro: (
+        <>
+          Some of these names are models and some are the software that runs them. Comparing them properly
+          means knowing which is which.
+        </>
+      ),
+      cards: [
+        {
+          title: "WhisperKit is a runtime, not a model",
+          body:
+            "WhisperKit, from Argmax, runs OpenAI’s Whisper models on Apple hardware through Core ML. So “WhisperKit vs Parakeet” is really Whisper running in WhisperKit against Parakeet running in its own engine. The model comparison on this page is the one that decides accuracy and languages.",
+        },
+        {
+          title: "What runs where in VoiceToText",
+          body:
+            "On Apple Silicon, Whisper runs through WhisperKit and Parakeet TDT 0.6B v3 through FluidAudio, each from a Core ML conversion of the model. On an Intel Mac, both run on transcribe.cpp from quantized GGUF builds instead, in a separate worker process that uses the GPU through Metal where that works and the CPU otherwise, and they are much slower there.",
+        },
+        {
+          title: "Apple SpeechAnalyzer is a third engine",
+          body:
+            "SpeechAnalyzer is the speech-to-text API in Apple’s Speech framework, available to apps on macOS 26 and later. An app creates a transcriber for one locale, and macOS downloads and manages the speech model for it. It is not a Parakeet or Whisper runtime; it runs Apple’s own model.",
+        },
+        {
+          title: "VoiceToText doesn’t use SpeechAnalyzer",
+          body: `The app supports ${APP_REQUIREMENTS.os}, and its local models are Parakeet and Whisper, which detect the language themselves instead of being set up per locale. This page has no accuracy figures for Apple’s engine, so the fair test is the same one: dictate the same paragraph with an app that uses it and with Parakeet, and keep the one you correct less.`,
+        },
+      ],
     },
     {
       id: "parakeet",
@@ -584,18 +622,18 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         <>
           Whisper is OpenAI’s open speech-recognition and speech-translation model family. Its official model
           card documents multiple sizes, multilingual models, and translation into English. VoiceToText ships
-          five local sizes through WhisperKit: Tiny, Base, Small, Large v3 and Large v3 Turbo. That gives you an
+          five local sizes, through WhisperKit on Apple Silicon: Tiny, Base, Small, Large v3 and Large v3 Turbo. That gives you an
           explicit storage, memory and accuracy tradeoff.
         </>,
         <>
           Parakeet is NVIDIA’s family of speech-recognition models built on a FastConformer encoder with CTC,
-          RNN-T or TDT decoders. VoiceToText runs Parakeet TDT v3 (0.6B parameters) through FluidAudio.
+          RNN-T or TDT decoders. VoiceToText runs Parakeet TDT 0.6B v3 through FluidAudio on Apple Silicon.
           NVIDIA’s model card lists transcription with punctuation, capitalization and timestamps in 25
           European languages, with the language detected automatically.
         </>,
         <>
-          The app wrapper matters too. VoiceToText runs converted, Apple-optimized versions, not the reference
-          PyTorch or NeMo code from the upstream repositories. A benchmark run on other hardware with other
+          The app wrapper matters too. VoiceToText runs converted versions, Core ML on Apple Silicon and
+          quantized GGUF on Intel, not the reference PyTorch or NeMo code from the upstream repositories. A benchmark run on other hardware with other
           decoding settings doesn’t transfer directly to one Mac app.
         </>,
       ],
@@ -639,7 +677,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         {
           title: "Use the same recording",
           body:
-            "Record 60–90 seconds once, then open it in History and use Regenerate with each model. Every version stays side by side, so you compare the same audio rather than a new take.",
+            `Record 60–90 seconds once, then open it in History and choose ${APP_LABELS.transcribeAgain} for each model. Every version stays side by side, so you compare the same audio rather than a new take.`,
         },
         {
           title: "Include your hard words",
@@ -701,7 +739,10 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       },
       {
         label: "Local implementation",
-        cells: ["FluidAudio on Apple hardware.", "WhisperKit on Apple hardware."],
+        cells: [
+          "FluidAudio (Core ML) on Apple Silicon; transcribe.cpp on Intel.",
+          "WhisperKit (Core ML) on Apple Silicon; transcribe.cpp on Intel.",
+        ],
       },
       {
         label: "With the network off",
@@ -721,7 +762,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         label: "Best test",
         cells: [
           "Compare correction time on frequent, short dictations.",
-          "Regenerate one saved recording with each relevant size.",
+          "Transcribe one saved recording again with each relevant size.",
         ],
       },
     ],
@@ -730,8 +771,12 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
   },
   faq: [
     {
-      question: "Is Parakeet TDT v3 more accurate than Whisper Large v3?",
-      answer: `It depends on the benchmark. On the Open ASR Leaderboard, Parakeet TDT v3 (${openAsr(PARAKEET)}) beats Whisper Large v3 (${openAsr(LARGE_V3)}). On Artificial Analysis AA-WER, Whisper Large v3 (${aaWer(LARGE_V3)}) beats Parakeet's estimated ${PARAKEET_AA}%. Test both on your own audio.`,
+      question: "Is Parakeet TDT 0.6B v3 more accurate than Whisper Large v3 or Large v3 Turbo?",
+      answer: `It depends on the benchmark. On the Open ASR Leaderboard, Parakeet TDT 0.6B v3 (${openAsr(PARAKEET)}) beats Whisper Large v3 (${openAsr(LARGE_V3)}) and Large v3 Turbo (${openAsr(TURBO)}). On Artificial Analysis AA-WER, Large v3 (${aaWer(LARGE_V3)}) and Turbo (${aaWer(TURBO)}) beat Parakeet's estimated ${PARAKEET_AA}%, a figure carried over from v2. Parakeet is the faster model in VoiceToText; Whisper covers ${LARGE_V3.languagesInApp} to Parakeet's ${languageCount(PARAKEET)}. Test both on your own audio.`,
+    },
+    {
+      question: "WhisperKit vs Parakeet: which should I use?",
+      answer: `WhisperKit isn't a model: it is Argmax's Core ML runtime for OpenAI's Whisper models. The real choice is Whisper or Parakeet. In VoiceToText on Apple Silicon, Whisper runs through WhisperKit and Parakeet TDT 0.6B v3 through FluidAudio; on Intel Macs both run on transcribe.cpp. Start with Parakeet for speed in its ${PARAKEET.languagesInApp}, and switch to Whisper for other languages or when it handles your audio better.`,
     },
     {
       question: "Should I use Whisper Large v3 or Large v3 Turbo?",
@@ -743,9 +788,9 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         "VoiceToText publishes no speed numbers. The app describes Parakeet TDT v3 as the fastest model on your Mac and Whisper Large v3 as noticeably slower than Large v3 Turbo. Time a few dictations on your own Mac to be sure.",
     },
     {
-      question: "Apple speech vs Parakeet: which should I use on a Mac?",
+      question: "Apple speech (SpeechAnalyzer) vs Parakeet: which should I use on a Mac?",
       answer:
-        "Apple's speech recognition is what built-in Mac Dictation uses: there is nothing to install, it enters text at the insertion point, and it takes spoken punctuation. Apple says Keyboard settings show whether general text Dictation is processed on your Mac rather than sent to Siri servers, and in macOS 27 Apple Intelligence adds an on-device model that improves spelling, punctuation and capitalization in English on Macs with M3 or later and at least 12 GB of memory. VoiceToText doesn't use Apple's engine, including the SpeechAnalyzer API apps can call on macOS 26 and later; its local models are Parakeet TDT v3 and Whisper, which run on your Mac after a one-time download. This page has no benchmark figure for Apple's engine, so dictate the same paragraph with both and keep the one you correct less.",
+        "Apple's speech recognition is what built-in Mac Dictation uses: there is nothing to install, it enters text at the insertion point, and it takes spoken punctuation. Apple says Keyboard settings show whether general text Dictation is processed on your Mac rather than sent to Siri servers, and in macOS 27 Apple Intelligence adds an on-device model that improves spelling, punctuation and capitalization in English on Macs with M3 or later and at least 12 GB of memory. Apps can also call Apple's engine directly through SpeechAnalyzer, a Speech framework API available on macOS 26 and later, where the app picks one locale and macOS downloads the model for it. VoiceToText doesn't use Apple's engine; its local models are Parakeet TDT v3 and Whisper, which run on your Mac after a one-time download. This page has no benchmark figure for Apple's engine, so dictate the same paragraph with both and keep the one you correct less.",
     },
     {
       question: "Can local Whisper in VoiceToText transcribe languages other than English?",

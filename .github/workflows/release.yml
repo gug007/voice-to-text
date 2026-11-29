@@ -215,3 +215,16 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Append star line to release notes
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          gh release view "$TAG" --json body --jq .body > "$NOTES"
+          if ! grep -q "a star helps other people find it" "$NOTES"; then
+            printf '\n\nIf VoiceToText is useful to you, a star helps other people find it: https://github.com/%s\n' "$GITHUB_REPOSITORY" >> "$NOTES"
+            gh release edit "$TAG" --notes-file "$NOTES"
+          fi

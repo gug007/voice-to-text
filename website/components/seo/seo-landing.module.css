@@ -88,12 +88,6 @@
   line-height: var(--lh-caption);
 }
 
-.byline a {
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
-}
-
 .heroPoints {
   display: flex;
   flex-wrap: wrap;
@@ -193,7 +187,12 @@
 .card a,
 .note a,
 .comparisonTable td a,
-.faqList a {
+.faqList a,
+.byline a,
+.disclosure a,
+.sourceItem a,
+.codeLink,
+.inlineLink {
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
@@ -207,7 +206,9 @@
 .comparisonTable td a:hover,
 .byline a:hover,
 .disclosure a:hover,
-.sourceItem a:hover {
+.sourceItem a:hover,
+.codeLink:hover,
+.inlineLink:hover {
   color: var(--accent);
   text-decoration-color: currentColor;
 }
@@ -227,12 +228,6 @@
 
 .disclosure strong {
   color: var(--text-primary);
-}
-
-.disclosure a {
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
 }
 
 /* Stacked, not split: a 3-word heading alone in a 260px column left 180-245px of
@@ -353,23 +348,30 @@
   display: none;
 }
 
-/* Scrolling shadows. The two `local` cover layers travel with the table and mask
-   the edge shade whenever that end is already in view, so the cue appears only
-   while there is genuinely more table to reach — no JS, and it self-clears. */
-.tableWrap {
+/* Scrolling shadows. The two `local` cover layers travel with the content and
+   mask the edge shade whenever that end is already in view, so the cue appears
+   only while there is genuinely more to reach — no JS, and it self-clears.
+   --edge-bg is the panel colour the covers fade from. */
+.tableWrap,
+.codeBlock {
+  --edge-bg: var(--surface);
+  --edge-shade-width: 18px;
   --edge-shade: color-mix(in srgb, var(--text-primary) 15%, transparent);
-  --edge-cover: color-mix(in srgb, var(--surface) 0%, transparent);
+  --edge-cover: color-mix(in srgb, var(--edge-bg) 0%, transparent);
 
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--edge-bg), var(--edge-cover)) left top / 34px 100% no-repeat local,
+    linear-gradient(to left, var(--edge-bg), var(--edge-cover)) right top / 34px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--edge-shade), transparent) left top / var(--edge-shade-width) 100% no-repeat,
+    radial-gradient(farthest-side at 100% 50%, var(--edge-shade), transparent) right top / var(--edge-shade-width) 100% no-repeat,
+    var(--edge-bg);
+}
+
+.tableWrap {
   margin-top: var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background:
-    linear-gradient(to right, var(--surface), var(--edge-cover)) left top / 34px 100% no-repeat local,
-    linear-gradient(to left, var(--surface), var(--edge-cover)) right top / 34px 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, var(--edge-shade), transparent) left top / 18px 100% no-repeat,
-    radial-gradient(farthest-side at 100% 50%, var(--edge-shade), transparent) right top / 18px 100% no-repeat,
-    var(--surface);
 }
 
 .tableWrap:focus-visible {
@@ -469,9 +471,6 @@
   margin-block: -8px;
   padding-block: 8px;
   font-weight: var(--fw-semibold);
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
 }
 
 .sourceItem p {
@@ -546,6 +545,165 @@
 .relatedRead {
   flex: none;
   white-space: nowrap;
+}
+
+/* Source excerpts. Plain monospace on a sunken panel, so they read the same
+   on the white chapters and the receding bands, in light and dark. Long lines
+   scroll inside the block, never the page. */
+.codeList {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--container-narrow);
+  margin-top: var(--space-8);
+}
+
+.codeFigure {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+}
+
+.codeCaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption, 1.5);
+}
+
+.codeCaptionText {
+  min-width: 0;
+  flex: 1 1 16em;
+}
+
+.codeMeta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.codeLanguage {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.codeLink {
+  display: inline-block;
+  margin-block: -8px;
+  padding-block: 8px;
+  color: var(--text-primary);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.codeBlock {
+  --edge-bg: var(--surface-sunken);
+  --edge-shade-width: 14px;
+
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  color: var(--text-primary);
+  font-family: var(--font-mono-tokens);
+  font-size: var(--fs-code);
+  line-height: 1.65;
+  white-space: pre;
+  tab-size: 4;
+  -webkit-text-size-adjust: 100%;
+}
+
+.codeBlock:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Undo the inline-code chip that `.content code` gives running copy. */
+.content .codeBlock code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: normal;
+}
+
+/* The mid-page download prompt. A single bordered row on the plain ground,
+   between the always-banded second section and the plain third one, so it
+   never shifts the alternating bands. Quieter than .finalCta: no heading, a
+   medium button, and the next chapter gives up part of its top padding. */
+.midCtaWrap {
+  padding-top: clamp(var(--space-10), 5vw, var(--space-16));
+  background: var(--bg);
+}
+
+.midCtaWrap + .chapter {
+  padding-top: clamp(var(--space-10), 5vw, var(--space-16));
+}
+
+.midCta {
+  display: flex;
+  max-width: var(--container-narrow);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+.midCtaText {
+  min-width: 0;
+}
+
+.midCtaTitle {
+  margin-bottom: var(--space-1);
+  color: var(--text-primary);
+  font-size: var(--fs-body-md);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-heading);
+}
+
+.midCtaBody {
+  max-width: var(--measure, 34em);
+  color: var(--text-secondary);
+  font-size: var(--fs-body-sm);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.midCtaButton {
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .codeBlock {
+    padding: var(--space-3) var(--space-4);
+    font-size: 12.5px;
+  }
+
+  .midCta {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-5);
+  }
+
+  .midCtaButton {
+    width: 100%;
+  }
 }
 
 /* Prose chapters with a note: on wide screens the note sits beside the text

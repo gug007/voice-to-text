@@ -91,7 +91,9 @@
 .byline a:hover,
 .vendorLink:hover,
 .sourceGroup a:hover,
-.matrix tbody th a:hover {
+.matrix tbody th a:hover,
+.answerCopy a:hover,
+.quickPicks td a:hover {
   color: var(--accent);
   text-decoration-color: currentColor;
 }
@@ -177,12 +179,59 @@
 
 .answer {
   display: grid;
-  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr);
-  gap: clamp(var(--space-6), 6vw, var(--space-12));
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(var(--space-6), 4vw, var(--space-8));
   padding: clamp(var(--space-6), 5vw, var(--space-10));
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   background: var(--card-bg);
+}
+
+.answerHead > p:last-child {
+  max-width: var(--measure, 34em);
+  color: var(--text-secondary);
+  font-size: var(--fs-body-md);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+/* Quick picks: four short columns, so it fits the card on desktop and only
+   slides sideways at phone width (same shading cue as the full matrix). */
+.quickPicks {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.quickPicks th,
+.quickPicks td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.quickPicks tbody th {
+  width: 30%;
+  color: var(--text-primary);
+  font-weight: var(--fw-semibold);
+}
+
+.quickPicks td {
+  color: var(--text-secondary);
+}
+
+.quickPicks td a {
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.quickPicks tbody tr:last-child th,
+.quickPicks tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .answerCopy {
@@ -315,16 +364,12 @@
   font-size: var(--fs-caption);
 }
 
-.answerCopy a {
+.answerCopy a,
+.quickPicks td a {
   color: var(--text-primary);
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
-}
-
-.answerCopy a:hover {
-  color: var(--accent);
-  text-decoration-color: currentColor;
 }
 
 .vendorLink {
@@ -380,6 +425,10 @@
   outline-offset: 2px;
 }
 
+.quickWrap {
+  border-radius: var(--radius-lg);
+}
+
 /* 190px row-header + 7 x 230px = 1800px: the old 1960px floor forced 160px of
    padding nobody asked for and hid an extra slice of the last column. */
 .matrix {
@@ -401,6 +450,7 @@
   vertical-align: top;
 }
 
+.quickPicks thead th,
 .matrix thead th {
   /* A band INSIDE a --surface card has to recede: --surface-elevated cannot step
      up from white, so it vanishes in light while banding hard in dark. */

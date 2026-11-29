@@ -1,4 +1,4 @@
-import { AI_TEXT_MODEL, MICROPHONE_SETTING, MODEL_CATALOG, type ModelFact } from "./app-facts";
+import { AI_TEXT_MODEL, APP_LABELS, MICROPHONE_SETTING, MODEL_CATALOG, type ModelFact } from "./app-facts";
 import { SITE_URL } from "./constants";
 import { page } from "./pages";
 import { PERSON_ID, SOFTWARE_ID, WEBSITE_ID, type FaqEntry } from "./seo-ids";
@@ -25,6 +25,28 @@ export const CONVERSATION_CLOUD_MODELS: readonly ModelFact[] = MODEL_CATALOG.fil
   (m) => !m.isLocal && m.conversations,
 );
 
+/** CONVERSATION_CLOUD_MODELS, cheapest first. */
+export const CONVERSATION_CLOUD_BY_PRICE: readonly ModelFact[] = [...CONVERSATION_CLOUD_MODELS].sort(
+  (a, b) => a.pricePerHourUSD - b.pricePerHourUSD,
+);
+
+/** "OpenAI or Groq": where a conversation or an imported file can be sent (serial comma for three or more). */
+export const CONVERSATION_PROVIDERS_OR = new Intl.ListFormat("en", { style: "long", type: "disjunction" }).format([
+  ...new Set(CONVERSATION_CLOUD_MODELS.map((m) => m.provider)),
+]);
+
+export const LOCAL_WHISPER_MODELS: readonly ModelFact[] = MODEL_CATALOG.filter(
+  (m) => m.isLocal && m.name.startsWith("Whisper"),
+);
+
+const localWhisperLanguages = [...new Set(LOCAL_WHISPER_MODELS.map((m) => m.languagesInApp))];
+if (localWhisperLanguages.length !== 1) throw new Error("Local Whisper models no longer share one language list");
+/** "99 languages", which every local Whisper size covers. */
+export const LOCAL_WHISPER_LANGUAGES = localWhisperLanguages[0];
+
+/** Conversations and imported files are kept as 16-bit mono WAV at 16 kHz: 32,000 bytes a second. */
+export const RECORDING_MB_PER_HOUR = Math.round((16_000 * 2 * 3600) / 1_000_000);
+
 /**
  * A saved recording can be regenerated with every catalog model except the
  * live ones (Settings/RecordingRow.swift, `regenerateModelSections`).
@@ -41,7 +63,7 @@ export function pricePerHour(model: Pick<ModelFact, "pricePerHourUSD">): string 
 export const meetingFaqEntries: FaqEntry[] = [
   {
     question: "Is VoiceToText free? What costs money?",
-    answer: `VoiceToText is free, with source available on GitHub and no paid tier, account, trial, or per-minute fee. Recording, transcribing with a local model, History, and search cost nothing however much you record. Three optional extras can cost money, billed by the provider to your own API key: cloud transcription models, speaker labels with ${DIARIZE_MODEL.name} (${pricePerHour(DIARIZE_MODEL)} of audio at list price), and AI summaries or action items, which OpenAI bills per use. The same app also does hotkey dictation into any text field.`,
+    answer: `VoiceToText is free and open source, with no paid tier, account, trial, or per-minute fee. Recording, transcribing with a local model, History, and search cost nothing however much you record. Three optional extras can cost money, billed by the provider to your own API key: cloud transcription models, speaker labels with ${DIARIZE_MODEL.name} (${pricePerHour(DIARIZE_MODEL)} of audio at list price), and AI summaries or action items, which OpenAI bills per use. The same app also does hotkey dictation into any text field.`,
   },
   {
     question: "Does it work with Zoom, Google Meet, and Microsoft Teams?",
@@ -73,7 +95,7 @@ export const meetingFaqEntries: FaqEntry[] = [
   },
   {
     question: "How do I start recording, and which microphone does it use?",
-    answer: `Click Start Recording in Conversations, choose Start Conversation Recording from the menu bar, or press your Conversation shortcut in any app (set one in Settings → Shortcut; there is no default key). Press Stop & Transcribe, or the shortcut again, to finish; Cancel deletes the recording without a transcript. There is no pause, and VoiceToText doesn't detect meetings or start recording by itself. ${MICROPHONE_SETTING}`,
+    answer: `Click ${APP_LABELS.startConversation} in the Conversations pane or the menu bar, or press your Conversation shortcut in any app (set one in Settings → Shortcut; there is no default key). Press Stop & Transcribe, or the shortcut again, to finish; Cancel deletes the recording without a transcript. There is no pause, and VoiceToText doesn't detect meetings or start recording by itself. ${MICROPHONE_SETTING}`,
   },
   {
     question: "Can I record voice notes or a solo recording without a call?",
@@ -82,12 +104,11 @@ export const meetingFaqEntries: FaqEntry[] = [
   },
   {
     question: "What happens with long meetings, or if the app crashes mid-recording?",
-    answer:
-      "Recordings longer than 12 minutes are transcribed in parts of about 10 minutes, each cut at the quietest nearby moment to avoid splitting words, with progress shown. The audio streams to disk while you record. If the app crashes, is force-quit, or the Mac loses power, the audio is repaired and filed into History on the next launch without a transcript; choose Regenerate to transcribe it. If macOS stops the capture or the disk fills up mid-call, VoiceToText says why, then saves and transcribes everything recorded up to that point. If transcription fails, the audio is kept so you can try again.",
+    answer: `Recordings longer than 12 minutes are transcribed in parts of about 10 minutes, each cut at the quietest nearby moment to avoid splitting words, with progress shown. The audio streams to disk while you record. If the app crashes, is force-quit, or the Mac loses power, the audio is repaired and filed into History on the next launch without a transcript; choose ${APP_LABELS.transcribeUntranscribed} on its History row to transcribe it. If macOS stops the capture or the disk fills up mid-call, VoiceToText says why, then saves and transcribes everything recorded up to that point. If transcription fails, the audio is kept so you can try again.`,
   },
   {
     question: "Can I transcribe an existing file, or re-transcribe a recording with another model?",
-    answer: `Yes to both. In Conversations, click Upload File… or drag one audio or video file onto the pane. Files macOS can read work, such as MP3, M4A, WAV, AIFF, FLAC, MP4, and MOV; MKV, WebM, and AVI do not. History keeps the extracted audio, and your original file is left untouched. Every recording also keeps its audio, so you can regenerate the transcript with any of the ${REGENERATE_MODEL_COUNT} models that transcribe recordings, for example switching from on-device Parakeet to a cloud model for a difficult call. The earlier transcript is kept beside the new one, so you can compare them and remove the one you don't want.`,
+    answer: `Yes to both. In Conversations, click ${APP_LABELS.transcribeFile} or drag one audio or video file onto the pane. Files macOS can read work, such as MP3, M4A, WAV, AIFF, FLAC, MP4, and MOV; MKV, WebM, and AVI do not. History keeps the extracted audio, and your original file is left untouched. Every recording also keeps its audio, so you can regenerate the transcript with any of the ${REGENERATE_MODEL_COUNT} models that transcribe recordings, for example switching from on-device Parakeet to a cloud model for a difficult call. The earlier transcript is kept beside the new one, so you can compare them and remove the one you don't want.`,
   },
 ];
 
@@ -110,7 +131,7 @@ export const meetingPageJsonLd = {
   "@id": `${MEETING_URL}#webpage`,
   name: "Record and transcribe meetings on Mac",
   description:
-    "Free meeting recorder for Mac with source available on GitHub and no account. Records microphone and system audio together from Zoom, Google Meet, Microsoft Teams, or any call app, with no bot in the call, transcribes on-device by default, and offers optional cloud speaker labels, AI summaries, and action-item checklists using your own OpenAI key.",
+    "Free, open-source meeting recorder for Mac with no account. Records microphone and system audio together from Zoom, Google Meet, Microsoft Teams, or any call app, with no bot in the call, transcribes on-device by default, and offers optional cloud speaker labels, AI summaries, and action-item checklists using your own OpenAI key.",
   url: MEETING_URL,
   datePublished: MEETING_PUBLISHED,
   dateModified: MEETING_UPDATED,

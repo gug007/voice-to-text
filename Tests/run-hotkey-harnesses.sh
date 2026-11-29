@@ -382,6 +382,12 @@ swiftc -parse-as-library \
 "$TMPDIR/update-check-policy-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/StarPromptPolicy.swift \
+  Tests/StarPromptPolicyHarness.swift \
+  -o "$TMPDIR/star-prompt-policy-harness"
+"$TMPDIR/star-prompt-policy-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/API/ExternalAPIProtocol.swift \
   Tests/ExternalAPIProtocolHarness.swift \
   -o "$TMPDIR/external-api-protocol-harness"

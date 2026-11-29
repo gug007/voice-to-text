@@ -29,6 +29,13 @@ struct UpdatesPane: View {
                 SettingsRow("Release notes", caption: "What changed in each version.") {
                     ExternalLink("View on GitHub", destination: AppUpdater.releasesPageURL)
                 }
+
+                SettingsRow(
+                    "Open source",
+                    caption: "MIT licensed. A star on GitHub helps other people find VoiceToText."
+                ) {
+                    StarOnGitHubLink()
+                }
             }
         }
         .onChange(of: updater.status) { old, new in

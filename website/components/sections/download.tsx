@@ -15,7 +15,7 @@ const APP_ICON: CSSProperties = { borderRadius: "12px", marginBottom: "16px" };
 
 export function Download({ release }: { release: LatestRelease }) {
   return (
-    <section className="section" id="download" aria-labelledby="download-title">
+    <section className="section" id="download" aria-labelledby="download-title" data-download-cta>
       <div className="wrap">
         <div className="get">
           <div className="get__in">

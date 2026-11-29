@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { CLOUD_PROVIDERS_OR } from "@/lib/app-facts";
+import { APP_LABELS, CLOUD_PROVIDERS_OR } from "@/lib/app-facts";
 
 import type { SeoLandingConfig } from "./seo-landing";
 
@@ -58,7 +58,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
         <>
           Everything else is opt-in and tied to a key you paste in. A cloud transcription model ({CLOUD_PROVIDERS_OR})
           sends the audio to that provider, whether you use it for dictation, a meeting, a
-          file import or a “Regenerate with” pass in History. AI actions in the review panel and AI
+          file import or a “{APP_LABELS.transcribeAgain}” pass in History. AI actions in the review panel and AI
           summaries, action items or custom results on a recording send transcript text to OpenAI. Adding a
           key also sends one verification request to that provider.
         </>,
@@ -97,8 +97,8 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
             <>
               Before sensitive work, check three things. In Settings → Models, a local model is selected.
               In Settings → Conversations, the Transcription model is “Same as dictation” or another
-              local model, because it controls meetings and file imports separately. When you regenerate a
-              recording, pick a local model from the “Regenerate with” menu. For a strictly local session,
+              local model, because it controls meetings and file imports separately. When you transcribe a
+              recording again, pick a local model from the “{APP_LABELS.transcribeAgain}” menu. For a strictly local session,
               also skip AI actions and AI insights.
             </>
           ),
@@ -116,7 +116,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
           names, numbers or commands must be exact. You can turn review off to paste the moment you stop.
         </>,
         <>
-          For existing audio or video, drop one file onto Conversations or choose Upload File…. Any format
+          For existing audio or video, drop one file onto Conversations or choose {APP_LABELS.transcribeFile}. Any format
           macOS can read works, such as MP3, M4A, WAV, AIFF, FLAC, MP4 or MOV. MKV, WebM and AVI don’t open.
           VoiceToText extracts the audio, transcribes it with the Conversations transcription model (local by
           default), and saves the transcript in History with an audio-only copy. The original file stays
@@ -304,7 +304,7 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
   path: "/voice-to-text-for-coding",
   title: "Voice Coding on Mac: Voice to Text for Cursor & VS Code",
   description:
-    "Dictate prompts, bug reports and review notes into Cursor, VS Code and terminals with a free, source-available Mac app, transcribed on-device by default.",
+    "Dictate prompts, bug reports and review notes into Cursor, VS Code and terminals with a free, open-source Mac app, transcribed on-device by default.",
   breadcrumb: "Voice to text for coding",
   eyebrow: "Developer workflow",
   readingTime: "6 min",
@@ -328,6 +328,51 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
     </>
   ),
   sections: [
+    {
+      id: "cursor-vs-code",
+      eyebrow: "Cursor and VS Code",
+      title: "How dictation works in Cursor, VS Code and the terminal.",
+      intro: (
+        <>
+          VoiceToText is a Mac app, not an editor extension, so there is nothing to install in Cursor or VS
+          Code. It types by pasting: when you confirm the text, it puts it on the clipboard, sends ⌘V to the
+          app you were in, and restores your previous clipboard about a quarter of a second later.
+        </>
+      ),
+      cards: [
+        {
+          title: "In Cursor",
+          body:
+            "Click into the chat input, or the line in the editor where the text belongs. Press ⌥Space, speak the prompt, check it in the review panel, and press Return. The text lands in the field that had focus, and you send the prompt yourself.",
+        },
+        {
+          title: "In VS Code",
+          body:
+            "The same steps work in the editor, a comment, a chat panel, the commit message box, or the integrated terminal: whatever has the caret receives the paste. Dictated code comments read best when you type the comment marker first and dictate the sentence after it.",
+        },
+        {
+          title: "In the terminal",
+          body:
+            "The only key VoiceToText sends is ⌘V. It never presses Return, so a dictated command or agent prompt waits at the prompt until you read it and run it yourself.",
+        },
+        {
+          title: "The editor keeps focus while you review",
+          body:
+            "The review panel floats over the editor without taking it out of the front, so the paste goes back where you started. If you switch apps before confirming, the text pastes into the one you are in now. If it can’t paste, for example because the app has quit, the text stays on your clipboard to paste by hand.",
+        },
+        {
+          title: "The editors’ own voice input",
+          body:
+            "Both editors now have voice input of their own, aimed mostly at their AI chat. With AI features on, VS Code dictates into the editor with ⌥⌘V and into a chat prompt with ⌘I, on your device by default in the desktop app; on an Intel Mac it offers its Speech extension instead, which is documented for voice chat. Cursor dictates into its chat input with ⌘⇧Space and has a realtime voice chat with agents. VoiceToText is for one shortcut across every app, the terminal, browser and Slack included, with a review step and your choice of model.",
+        },
+      ],
+      note: (
+        <>
+          The first time, macOS asks for Microphone access, and VoiceToText needs Accessibility permission to
+          send ⌘V. The <Link href="/how-to-use-voice-to-text-on-mac">setup guide</Link> walks through both.
+        </>
+      ),
+    },
     {
       id: "best-tasks",
       eyebrow: "Start with high-leverage text",
@@ -539,9 +584,19 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
   },
   faq: [
     {
-      question: "Does VoiceToText work in Cursor, VS Code and the terminal?",
+      question: "Can I use voice dictation in Cursor on Mac?",
       answer:
-        "Yes. It pastes the reviewed text into whichever field has focus, using the clipboard and a ⌘V, so it works anywhere ⌘V pastes text: editors, AI chat panels, terminals and browsers. It needs Accessibility permission for this.",
+        "Yes. Install VoiceToText, click into Cursor's chat input or the editor, press ⌥Space, speak, review the text, and press Return. VoiceToText pastes it with ⌘V into the field that has focus; Cursor needs no extension or setting. It doesn't press Return in Cursor, so you send the prompt yourself. Cursor also has its own dictation for the chat input (⌘⇧Space) and a voice chat with agents; VoiceToText is the choice when you want the same shortcut in the editor, the terminal and every other app, with a review step.",
+    },
+    {
+      question: "How do I dictate in VS Code on Mac?",
+      answer:
+        "Put the caret where the text should go: the editor, a chat panel, the commit message box or the integrated terminal. Press ⌥Space, speak, check the text in the review panel, and press Return to paste it there. VoiceToText needs Accessibility permission to send the ⌘V, and nothing is installed in VS Code. VS Code also has built-in dictation when its AI features are on: ⌥⌘V in the editor and ⌘I for a chat prompt, processed on your device by default in the desktop app. On an Intel Mac, VS Code offers its Speech extension for voice chat instead.",
+    },
+    {
+      question: "Does it work in the terminal?",
+      answer:
+        "Yes: in Terminal, in the integrated terminal of VS Code or Cursor, and anywhere else ⌘V pastes text. The only key VoiceToText sends is ⌘V, never Return, so a dictated command waits at the prompt until you check it and run it yourself.",
     },
     {
       question: "Can I say “new line” or “open paren” to insert symbols?",
@@ -576,6 +631,17 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
       href: "https://github.com/gug007/voice-to-text",
       detail:
         "Public source for the global shortcut, review panel, AI actions, local engines and paste behavior described here.",
+    },
+    {
+      label: "VS Code: Voice interactions",
+      href: "https://code.visualstudio.com/docs/configure/accessibility/voice",
+      detail:
+        "Microsoft’s documentation for VS Code’s built-in dictation in the editor and chat, where its speech is processed, and the Speech extension for Intel Macs.",
+    },
+    {
+      label: "Cursor changelog: Voice chat",
+      href: "https://cursor.com/changelog/voice-chat",
+      detail: "Cursor’s announcement of dictation into the chat input and realtime voice chat with agents.",
     },
     {
       label: "Apple Voice Control guide",

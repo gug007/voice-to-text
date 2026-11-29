@@ -274,7 +274,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
       {
         label: "Source model",
         cells: [
-          "Source is public on GitHub, without an open-source license.",
+          "Open source on GitHub, under the MIT license.",
           "Commercial app with free and paid plans; no public source mentioned.",
         ],
       },

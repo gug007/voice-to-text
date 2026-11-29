@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import {
   AI_TEXT_MODEL,
+  APP_LABELS,
   APP_REQUIREMENTS,
   defaultModel,
   formatPrice,
@@ -11,7 +12,16 @@ import {
   type ModelFact,
 } from "@/lib/app-facts";
 import { RELEASES_URL, REPO_URL } from "@/lib/constants";
-import { CONVERSATION_CLOUD_MODELS, countWord, DIARIZE_MODEL, pricePerHour } from "@/lib/seo";
+import {
+  CONVERSATION_CLOUD_BY_PRICE,
+  CONVERSATION_PROVIDERS_OR,
+  countWord,
+  DIARIZE_MODEL,
+  LOCAL_WHISPER_LANGUAGES,
+  LOCAL_WHISPER_MODELS,
+  pricePerHour,
+  RECORDING_MB_PER_HOUR,
+} from "@/lib/seo";
 
 import type { SeoLandingConfig } from "./seo-landing";
 
@@ -21,28 +31,19 @@ import type { SeoLandingConfig } from "./seo-landing";
 //   Meetings/MeetingController.swift      start/stop paths, interruption salvage, permission errors
 //   Audio/StreamingWAVWriter.swift        16-bit mono WAV at 16 kHz (AppConstants.targetSampleRate)
 //   Settings/MicrophoneCard.swift         the microphone picker, Settings → General
-//   Settings/RecordingRow.swift           "Regenerate with" lists every non-live model
+//   Settings/RecordingRow.swift           "Transcribe Again With…" lists every non-live model
 // Model names, prices and counts come from lib/app-facts.ts so a catalog
 // change can't leave a stale number behind. Neither page names another
 // vendor's prices: the "how pricing usually works" cards describe categories.
 
 const LOCAL = localModels();
 const DEFAULT_MODEL = defaultModel();
-const LOCAL_WHISPER = LOCAL.filter((m) => m.name.startsWith("Whisper"));
 
-const CLOUD_BY_PRICE = [...CONVERSATION_CLOUD_MODELS].sort((a, b) => a.pricePerHourUSD - b.pricePerHourUSD);
-const CHEAPEST_CLOUD = CLOUD_BY_PRICE[0];
-const PRICIEST_CLOUD = CLOUD_BY_PRICE[CLOUD_BY_PRICE.length - 1];
-const MEETING_PROVIDERS = [...new Set(CONVERSATION_CLOUD_MODELS.map((m) => m.provider))];
-const MEETING_PROVIDERS_OR = new Intl.ListFormat("en", { style: "long", type: "disjunction" }).format(
-  MEETING_PROVIDERS,
-);
+const CHEAPEST_CLOUD = CONVERSATION_CLOUD_BY_PRICE[0];
+const PRICIEST_CLOUD = CONVERSATION_CLOUD_BY_PRICE[CONVERSATION_CLOUD_BY_PRICE.length - 1];
 
 /** "GPT Transcribe on OpenAI ($0.27/hr)": local and cloud Whisper share names, so the provider is always said. */
 const cloudModelLabel = (m: ModelFact) => `${m.name} on ${m.provider} (${formatPrice(m)})`;
-
-/** Conversations are kept as 16-bit mono WAV at 16 kHz: 32,000 bytes a second. */
-const STORAGE_MB_PER_HOUR = Math.round((16_000 * 2 * 3600) / 1_000_000);
 
 const DIARIZE_HALF_HOUR = `$${(DIARIZE_MODEL.pricePerHourUSD / 2).toFixed(2)}`;
 
@@ -170,7 +171,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         {
           title: "Start just before the call",
           body:
-            "Click Start Recording in Conversations, choose Start Conversation Recording from the menu bar, or press your Conversation shortcut (set one in Settings → Shortcut). The first time, turn VoiceToText on in System Settings → Privacy & Security → Screen & System Audio Recording, then start again.",
+            `Click ${APP_LABELS.startConversation} in the Conversations pane or the menu bar, or press your Conversation shortcut (set one in Settings → Shortcut). The first time, turn VoiceToText on in System Settings → Privacy & Security → Screen & System Audio Recording, then start again.`,
         },
         {
           title: "Join and talk as usual",
@@ -382,7 +383,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
   ],
   ctaTitle: "Record your next call without adding anyone to it.",
   ctaBody:
-    "Download VoiceToText, allow Microphone and Screen Recording, and press Start Recording before you join. The transcript is made on your Mac when you stop.",
+    `Download VoiceToText, allow Microphone and Screen Recording, and press ${APP_LABELS.startConversation} before you join. The transcript is made on your Mac when you stop.`,
   analyticsPlacement: "no_bot_meeting",
 };
 
@@ -431,7 +432,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         label: "Cloud transcription",
         cells: [
           `${formatPrice(CHEAPEST_CLOUD)} to ${formatPrice(PRICIEST_CLOUD)}`,
-          `${MEETING_PROVIDERS_OR}, on your own key`,
+          `${CONVERSATION_PROVIDERS_OR}, on your own key`,
         ],
       },
       { label: "Speaker labels", cells: [formatPrice(DIARIZE_MODEL), "OpenAI, on your own key"] },
@@ -454,7 +455,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         },
         {
           title: "On-device transcription",
-          body: `${countWord(LOCAL.length)} local models: ${DEFAULT_MODEL.name}, the default, covers ${DEFAULT_MODEL.languagesInApp}, and ${countWord(LOCAL_WHISPER.length).toLowerCase()} Whisper sizes cover 99 languages. They run on your Mac and work with the network off once downloaded.`,
+          body: `${countWord(LOCAL.length)} local models: ${DEFAULT_MODEL.name}, the default, covers ${DEFAULT_MODEL.languagesInApp}, and ${countWord(LOCAL_WHISPER_MODELS.length).toLowerCase()} Whisper sizes cover ${LOCAL_WHISPER_LANGUAGES}. They run on your Mac and work with the network off once downloaded.`,
         },
         {
           title: "History and search",
@@ -488,8 +489,8 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         <>
           <strong>Cloud transcription.</strong> For a difficult recording, you can transcribe a conversation with
           a cloud model instead of a local one. The cloud models that work for conversations, at the list price
-          the app shows, cheapest first, are {joinNames(CLOUD_BY_PRICE.map(cloudModelLabel))}. The audio goes directly
-          from your Mac to that provider.
+          the app shows, cheapest first, are {joinNames(CONVERSATION_CLOUD_BY_PRICE.map(cloudModelLabel))}. The
+          audio goes directly from your Mac to that provider.
         </>,
         <>
           <strong>Speaker labels.</strong> Only {DIARIZE_MODEL.name} labels who said what (Speaker 1, Speaker 2
@@ -521,10 +522,10 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         </>,
         <>
           Nothing meters your minutes either. The practical limit is disk space: a conversation is saved as
-          16 kHz mono audio, about {STORAGE_MB_PER_HOUR} MB per hour, and stays in History until you delete it.
+          16 kHz mono audio, about {RECORDING_MB_PER_HOUR} MB per hour, and stays in History until you delete it.
         </>,
         <>
-          The app’s source is available on GitHub, so you can read how recording, transcription and storage
+          The app is open source under the MIT license, so you can read how recording, transcription and storage
           work instead of taking a pricing page’s word for it.
         </>,
       ],
@@ -607,7 +608,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
     {
       question: "Is VoiceToText really free for recording meetings?",
       answer:
-        "Yes. There is no paid tier, no subscription and no trial: recording your mic and the call's audio, transcribing with a local model, file import, History and search are all free, with no limit on minutes. The source is available on GitHub. Only optional cloud features cost money, and the provider bills those to your own API key.",
+        "Yes. There is no paid tier, no subscription and no trial: recording your mic and the call's audio, transcribing with a local model, file import, History and search are all free, with no limit on minutes. The app is open source (MIT) on GitHub. Only optional cloud features cost money, and the provider bills those to your own API key.",
     },
     {
       question: "Do I need an account to use it?",
@@ -616,7 +617,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
     },
     {
       question: "Is there a limit on how long or how often I can record?",
-      answer: `No. VoiceToText doesn't meter minutes or meetings. The practical limit is disk space: a conversation is saved as 16 kHz mono audio, about ${STORAGE_MB_PER_HOUR} MB per hour, and stays in History until you delete it.`,
+      answer: `No. VoiceToText doesn't meter minutes or meetings. The practical limit is disk space: a conversation is saved as 16 kHz mono audio, about ${RECORDING_MB_PER_HOUR} MB per hour, and stays in History until you delete it.`,
     },
     {
       question: "How much do speaker labels cost?",
@@ -624,7 +625,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
     },
     {
       question: "What do cloud transcription models cost?",
-      answer: `From ${pricePerHour(CHEAPEST_CLOUD)} to ${pricePerHour(PRICIEST_CLOUD)} at the providers' list prices, billed to your own key: ${joinNames(CLOUD_BY_PRICE.map(cloudModelLabel))}. Local models cost nothing.`,
+      answer: `From ${pricePerHour(CHEAPEST_CLOUD)} to ${pricePerHour(PRICIEST_CLOUD)} at the providers' list prices, billed to your own key: ${joinNames(CONVERSATION_CLOUD_BY_PRICE.map(cloudModelLabel))}. Local models cost nothing.`,
     },
     {
       question: "Can I get AI meeting summaries for free?",

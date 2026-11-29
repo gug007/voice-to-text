@@ -1,5 +1,6 @@
 import {
   AI_TEXT_MODEL,
+  APP_LABELS,
   APP_REQUIREMENTS,
   BUILT_IN_ACTIONS,
   CATALOG_SNAPSHOT,
@@ -61,6 +62,18 @@ const PAGE_SUMMARIES = {
     "Voice to text for coding",
     "Dictating prompts into Claude Code, Codex, Cursor, VS Code and terminals.",
   ],
+  "/transcription-app-mac": [
+    "Transcribe audio and video files on Mac",
+    "Importing an audio or video file into VoiceToText: supported formats, which models can transcribe files, on-device by default, speaker labels, and what History keeps.",
+  ],
+  "/iphone": [
+    "VoiceToText for iPhone",
+    "The free iPhone app: record or import audio, transcribe offline on the phone, search, playback, optional summaries on your own key, and the Mac remote over Tailscale. What it does not do.",
+  ],
+  "/macos-meeting-recording-sdk": [
+    "Recording meetings on macOS without an SDK (developer guide)",
+    "How VoiceToText captures microphone plus system audio with ScreenCaptureKit and AVAudioEngine, with the permissions, OS versions and Swift code involved; MIT-licensed source.",
+  ],
   "/whisper-vs-parakeet-mac": [
     "Whisper vs. Parakeet on Mac",
     "Choosing between the local models: languages, published word error rates, quality scores and download size.",
@@ -79,7 +92,7 @@ const PAGE_SUMMARIES = {
   ],
   "/granola-alternative": [
     "Granola alternative",
-    "Granola compared with VoiceToText's Conversations for meetings: where audio is processed, what stays on the Mac, platforms, price, and the source-available question, from vendor sources.",
+    "Granola compared with VoiceToText's Conversations for meetings: where audio is processed, what stays on the Mac, platforms, price, and the open-source question, from vendor sources.",
   ],
   "/macwhisper-alternative": [
     "MacWhisper alternative",
@@ -130,14 +143,14 @@ function buildLlmsTxt(): string {
 
   return `# VoiceToText
 
-> VoiceToText is a free, local-first dictation and meeting-transcription app for Mac (${APP_REQUIREMENTS.short}). Press a global shortcut, speak, review the text, and it is pasted into whatever app you were using. It offers ${MODEL_CATALOG.length} transcription models: by default it transcribes on the Mac with the local ${fallback.name} model, which works with the network off once downloaded, and ${local.length - 1} more local models are available; ${cloud.length} ${CLOUD_PROVIDERS_AND} cloud models are optional and use your own API key. It also records meetings and calls (your microphone plus system audio, with no bot joining the call), transcribes audio and video files, and keeps a searchable local history. A free companion iPhone app records and transcribes on the phone, and can control VoiceToText on a Mac. No account, no paid tier; the source is available on GitHub, though not under an open-source license.
+> VoiceToText is a free, local-first dictation and meeting-transcription app for Mac (${APP_REQUIREMENTS.short}). Press a global shortcut, speak, review the text, and it is pasted into whatever app you were using. It offers ${MODEL_CATALOG.length} transcription models: by default it transcribes on the Mac with the local ${fallback.name} model, which works with the network off once downloaded, and ${local.length - 1} more local models are available; ${cloud.length} ${CLOUD_PROVIDERS_AND} cloud models are optional and use your own API key. It also records meetings and calls (your microphone plus system audio, with no bot joining the call), transcribes audio and video files, and keeps a searchable local history. A free companion iPhone app records and transcribes on the phone, and can control VoiceToText on a Mac. No account, no paid tier; the source is on GitHub under the MIT license.
 
 Facts below describe ${CATALOG_SNAPSHOT}.
 
 ## Basics
 
 - Price: free. No paid tier, no subscription, no VoiceToText account.
-- Source: available on GitHub at ${REPO_URL}. The repository has no license file, so describe it as "source available", not "open source".
+- Source: open source under the MIT license, on GitHub at ${REPO_URL}.
 - Requirements: ${APP_REQUIREMENTS.os}; ${APP_REQUIREMENTS.processor} (one universal build). Local models run much faster on Apple Silicon than on Intel; on Intel they run through transcribe.cpp, on the graphics card when it works and on the CPU otherwise.
 - Download: ${DMG_URL} (DMG containing a signed, notarized app). All releases: ${RELEASES_URL}
 - iPhone app: "${IPHONE_APP.storeName}" on the App Store, ${APP_STORE_URL} (free, ${IPHONE_APP.os}, iPhone). Details under "iPhone app" below.
@@ -170,16 +183,16 @@ ${list(BUILT_IN_ACTIONS)}
 - Start from the Conversations pane, the menu bar, or an optional Conversation shortcut (no default key; press to start, press again to stop).
 - While a conversation records, a floating Recording HUD sits at the top centre of the screen with a level meter, the running clock, and one button: Stop & Transcribe. It has no Cancel; Cancel stays in the Conversations pane. It can be dragged, and it stays up through transcription (Medium and Large show progress such as 3/12 on long recordings). Settings → Conversations → Recording HUD: ${CONVERSATION_HUD_SETTINGS.join(", ")} (default ${CONVERSATION_HUD_DEFAULT}); Off hides it, leaving the menu bar's running clock.
 - Transcribed after you stop, not live. Recordings over 12 minutes are split at quiet points into roughly 10-minute segments.
-- Upload File… or drag one audio or video file that macOS can read (MP3, M4A, WAV, AIFF, FLAC, MP4, MOV and similar). Uses the Conversations transcription model, which is on-device by default. History keeps the extracted audio, not the original video.
+- ${APP_LABELS.transcribeFile} or drag one audio or video file that macOS can read (MP3, M4A, WAV, AIFF, FLAC, MP4, MOV and similar). Uses the Conversations transcription model, which is on-device by default. History keeps the extracted audio, not the original video.
 - Conversations have their own transcription model setting (default: same as dictation); live models are not available there.
 - Speaker labels ("Speaker 1", "Speaker 2"…) only with the cloud model ${diarize.join(", ")}. Rename them with "Name speakers". Local models do not separate speakers.
-- If the app quits mid-recording, the audio appears in History on the next launch, untranscribed; use Regenerate.
+- If the app quits mid-recording, the audio appears in History on the next launch, untranscribed; choose ${APP_LABELS.transcribeUntranscribed} on its History row to transcribe it.
 
 ## History and AI insights
 
 - Every dictation (audio and transcript) and every conversation or upload is saved locally in ~/Library/Application Support/VoiceToText/History. The "Save recordings" toggle stops saving dictations; conversations and uploads are always saved. The newest 200 dictations are kept; favorites, conversations, uploads, and recordings with a summary, action items, custom result or speaker names are never removed automatically.
 - Search across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, type and date. Favorites, playback, copy, delete with 5-second Undo, Clear All.
-- Regenerate any recording with another model; every version is kept side by side.
+- ${APP_LABELS.transcribeAgain} reruns any recording with another model; every version is kept side by side.
 - AI insights on any recording: Summary, Action Items (checklist with owner and due date only when said), and up to 3 custom-prompt results. They need an OpenAI API key and send the transcript text (with speaker names) to OpenAI (${AI_TEXT_MODEL}).
 
 ## Models

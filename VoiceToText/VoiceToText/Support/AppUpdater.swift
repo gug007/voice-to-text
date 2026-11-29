@@ -58,6 +58,7 @@ final class AppUpdater {
     }
 
     private nonisolated static let repo = "gug007/voice-to-text"
+    nonisolated static let repositoryURL = URL(string: "https://github.com/\(repo)")!
     /// Where every failed or refused install sends the user: the latest
     /// release's page, to download the DMG and install it by hand.
     nonisolated static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases/latest")!

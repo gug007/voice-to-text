@@ -1,4 +1,5 @@
 import { CLOUD_PROVIDERS_OR } from "./app-facts";
+import { REPO_URL } from "./constants";
 
 export type ProductId =
   | "voicetotext"
@@ -13,6 +14,10 @@ export type Product = {
   id: ProductId;
   name: string;
   label: string;
+  /** The quick-picks table: the job this app wins, condensed from label, verdict and wins. */
+  bestFor: string;
+  /** The quick-picks table: where speech is transcribed, condensed from `privacy`. */
+  transcribes: string;
   verdict: string;
   wins: string;
   tradeoff: string;
@@ -22,7 +27,8 @@ export type Product = {
   correction: string;
   privacy: string;
   languages: string;
-  price: string;
+  /** The quick-picks table shows `headline`; the full comparison adds `detail` after it. */
+  price: { headline: string; detail?: string };
   sourceHref: string;
   /**
    * ISO date this row was last re-checked against the vendor's own pages (or,
@@ -38,10 +44,12 @@ export const products: Product[] = [
     id: "voicetotext",
     name: "VoiceToText",
     label: "Best free local bundle",
+    bestFor: "Free, offline dictation plus meetings and files in one app",
+    transcribes: "On your Mac by default; cloud only with your own key",
     verdict:
       "The strongest no-cost fit when you want Mac dictation with reviewed paste, plus meeting recording, file import and a searchable history, in one app.",
     wins:
-      "Free, no account, source on GitHub, a first-class review-before-paste workflow, and bot-free meeting recording with optional AI summaries and action items on your own key.",
+      "Free, no account, open source under the MIT license, a first-class review-before-paste workflow, and bot-free meeting recording with optional AI summaries and action items on your own key.",
     tradeoff:
       "Dictation is Mac-only and much slower on Intel Macs (the iPhone app records and transcribes, but doesn’t dictate into other apps), no cross-device sync or team controls, no voice commands, and speaker labels only through an optional cloud model.",
     dictation:
@@ -56,15 +64,19 @@ export const products: Product[] = [
       `Parakeet and Whisper run on-device. An ${CLOUD_PROVIDERS_OR} model sends audio to that provider with your key; AI actions and summaries send transcript text to OpenAI.`,
     languages:
       "Model-dependent: Parakeet (local, default) covers 25 European languages; local Whisper covers 99; all detect the language automatically, as do optional cloud models (90–99+).",
-    price:
-      `Free, no paid tier. Your own ${CLOUD_PROVIDERS_OR} key is billed for cloud transcription, and your OpenAI key for AI actions and AI summaries.`,
-    sourceHref: "https://github.com/gug007/voice-to-text",
+    price: {
+      headline: "Free, no paid tier",
+      detail: `Your own ${CLOUD_PROVIDERS_OR} key is billed for cloud transcription, and your OpenAI key for AI actions and AI summaries.`,
+    },
+    sourceHref: REPO_URL,
     reviewed: "2026-09-23",
   },
   {
     id: "apple-dictation",
     name: "Apple Dictation",
     label: "Best built-in option",
+    bestFor: "Built in, zero setup",
+    transcribes: "On-device for some languages and settings; Keyboard settings say which",
     verdict:
       "Start here if quick cursor insertion is enough. It is already on the Mac, costs nothing extra, and has the deepest OS integration.",
     wins:
@@ -79,7 +91,7 @@ export const products: Product[] = [
     privacy:
       "Check Keyboard settings for the selected language: macOS states whether general Dictation is processed on-device. Improvement sharing is a separate opt-in.",
     languages: "Broad locale support, but Dictation, on-device processing, punctuation, and emoji each cover different subsets.",
-    price: "Included with macOS.",
+    price: { headline: "Included with macOS" },
     sourceHref: "https://support.apple.com/guide/mac-help/use-dictation-mh40584/26/mac/26",
     comparePath: "/apple-dictation-alternative",
   },
@@ -87,6 +99,8 @@ export const products: Product[] = [
     id: "wispr-flow",
     name: "Wispr Flow",
     label: "Best managed cloud workflow",
+    bestFor: "Managed cloud dictation across devices and teams",
+    transcribes: "In Wispr Flow’s cloud only",
     verdict:
       "The strongest cross-device and enterprise fit, with polished dictation plus the richest integrated meeting intelligence in this set.",
     wins:
@@ -103,7 +117,10 @@ export const products: Product[] = [
     privacy:
       "Cloud transcription. “Improve the model for everyone” controls training; “Dictation Cloud Storage” separately controls server storage. Zero-retention dictation needs both off; Notetaker and AI summaries rely on cloud storage.",
     languages: "100+ for dictation; Notetaker transcribes 21 languages.",
-    price: "Free plan (2,000 words a week); Pro $15/user/month or $12 billed annually; Growth and Enterprise for teams.",
+    price: {
+      headline: "Free plan (2,000 words a week); Pro $15/user/month or $12 billed annually",
+      detail: "Growth and Enterprise for teams.",
+    },
     sourceHref: "https://wisprflow.ai/features",
     reviewed: "2026-09-23",
     comparePath: "/wispr-flow-alternative",
@@ -112,6 +129,8 @@ export const products: Product[] = [
     id: "superwhisper",
     name: "Superwhisper",
     label: "Best model flexibility",
+    bestFor: "Choosing between many speech models",
+    transcribes: "On your Mac or Superwhisper’s cloud, depending on the model",
     verdict:
       "The broadest model playground: local and cloud speech models, optional local or cloud rewriting, files, and meetings across several platforms.",
     wins:
@@ -127,7 +146,7 @@ export const products: Product[] = [
     privacy:
       "Local speech models keep audio on-device. Cloud models process through Superwhisper's service; Mac can also use a local LLM for rewriting.",
     languages: "Model-dependent: many Whisper/cloud choices cover 100+; individual local models may cover fewer.",
-    price: "Free tier; Pro $8.49/month, $84.99/year, or $249.99 lifetime.",
+    price: { headline: "Free tier; Pro $8.49/month", detail: "Pro is also $84.99/year or $249.99 lifetime." },
     sourceHref: "https://superwhisper.com/models",
     comparePath: "/superwhisper-alternative",
   },
@@ -135,6 +154,8 @@ export const products: Product[] = [
     id: "macwhisper",
     name: "MacWhisper",
     label: "Best for files",
+    bestFor: "Transcribing recorded audio and video files",
+    transcribes: "On your Mac by default; cloud optional",
     verdict:
       "The clear specialist for a serious file-transcription desk: batch queues, watch folders, subtitles, rich exports, YouTube, speakers, and a CLI.",
     wins:
@@ -152,7 +173,10 @@ export const products: Product[] = [
     privacy:
       "Local Whisper/Parakeet transcription and speaker identification by default. Cloud transcription, translation, or hosted AI sends data to the chosen provider.",
     languages: "100 languages documented across multilingual local and cloud models.",
-    price: "Free tier; Pro is a one-time license with lifetime updates, listed at €64 on macwhisper.com (€65 at Gumroad checkout).",
+    price: {
+      headline: "Free tier; Pro one-time license, €64 on macwhisper.com",
+      detail: "Lifetime updates included; Gumroad checkout shows €65.",
+    },
     sourceHref: "https://www.macwhisper.com/",
     comparePath: "/macwhisper-alternative",
   },
@@ -160,6 +184,8 @@ export const products: Product[] = [
     id: "aqua-voice",
     name: "Aqua Voice",
     label: "Best voice correction",
+    bestFor: "Editing existing text by voice",
+    transcribes: "In Aqua’s cloud only",
     verdict:
       "The most direct correction experience: select text in any app, say the change, iterate, and undo by voice.",
     wins:
@@ -176,17 +202,22 @@ export const products: Product[] = [
     privacy:
       "Audio is processed in the cloud; there is no offline mode. Privacy Mode changes transcript retention/training behavior, not the processing location.",
     languages: "49 with auto-detection. Free Starter uses the legacy engine; Pro includes Aqua's Avalon model.",
-    price: "1,000 lifetime free words; Pro $10 monthly or $8/month annually; Max is shown at $24/month annually.",
+    price: {
+      headline: "2,000 free words to start; Pro $10/month billed annually",
+      detail: "Max $19/month billed annually (prices re-checked November 29, 2026).",
+    },
     sourceHref: "https://aquavoice.com/mac",
   },
   {
     id: "voiceink",
     name: "VoiceInk",
-    label: "Best licensed source control",
+    label: "Best GPL-licensed local control",
+    bestFor: "GPL open-source, local dictation",
+    transcribes: "On your Mac by default; cloud optional",
     verdict:
       "The strongest user-control option: GPLv3 source, local models, app/site modes, BYOK cloud providers, and shell automation.",
     wins:
-      "A real open-source license, deep local customization, queued files, and a low one-time price for the supported binary.",
+      "A copyleft GPLv3 license, deep local customization, queued files, and a low one-time price for the supported binary.",
     tradeoff:
       "Apple-silicon-only, no dedicated meeting recorder or diarization workflow documented, and language reach depends on the chosen model.",
     dictation:
@@ -198,16 +229,22 @@ export const products: Product[] = [
     privacy:
       "Local by default with no VoiceInk transcript-storage server. Optional cloud transcription/enhancement and context are explicit selections.",
     languages: "Model-dependent; no single count is meaningful without naming the selected local or cloud engine.",
-    price: "$29 lifetime for one Mac, $49 for two, or $69 for three; GPLv3 source can be built locally.",
+    price: {
+      headline: "$25 one-time for one Mac; 7-day free trial",
+      detail: "Two Macs cost $39, three $49 and ten $159 (prices re-checked November 29, 2026). GPLv3 source can be built locally.",
+    },
     sourceHref: "https://tryvoiceink.com/",
   },
 ];
+
+/** The full comparison's price cell: the headline, then any detail. */
+export const priceText = ({ headline, detail }: Product["price"]) => (detail ? `${headline}. ${detail}` : `${headline}.`);
 
 export const sourceGroups = [
   {
     name: "VoiceToText",
     links: [
-      ["Source and current feature documentation", "https://github.com/gug007/voice-to-text"],
+      ["MIT-licensed source and current feature documentation", REPO_URL],
     ],
   },
   {

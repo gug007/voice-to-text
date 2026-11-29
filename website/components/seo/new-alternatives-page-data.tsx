@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import {
+  APP_LABELS,
   APP_VERSION,
   CLOUD_PROVIDERS_OR,
   cloudModels,
@@ -130,7 +131,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
       },
       {
         label: "Source code",
-        cells: ["Public on GitHub, without an open-source license.", "No public source mentioned on its site."],
+        cells: ["Open source on GitHub, under the MIT license.", "No public source mentioned on its site."],
       },
     ],
   },
@@ -370,7 +371,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
     {
       question: "Is there an open-source Granola alternative?",
       answer:
-        "VoiceToText's source code is public on GitHub, so you can read how it records, stores and sends data. The repository has no open-source license, though, so it is source available rather than open source: you can inspect the code, but it doesn't come with rights to modify or redistribute it. We found no statement on Granola's site that its source is public.",
+        "Yes. VoiceToText is open source under the MIT license. Its code is public on GitHub, so you can read how it records, stores and sends data, and you are free to modify and redistribute it. We found no statement on Granola's site that its source is public.",
     },
     {
       question: "Is Granola free?",
@@ -443,7 +444,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
   ],
   ctaTitle: "Record your next call and read the transcript on your Mac.",
   ctaBody:
-    "Open Conversations and press Start Recording before the call. Add an OpenAI key later only if you want summaries and action items.",
+    `Open Conversations and press ${APP_LABELS.startConversation} before the call. Add an OpenAI key later only if you want summaries and action items.`,
   analyticsPlacement: "granola_alternative",
 };
 
@@ -680,7 +681,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "One file at a time",
           body:
-            "Import one audio or video file per run, from Upload File… or by dragging it onto Conversations. No batch, watched folders or links. History keeps the extracted audio, not the original video.",
+            `Import one audio or video file per run, from ${APP_LABELS.transcribeFile} or by dragging it onto Conversations. No batch, watched folders or links. History keeps the extracted audio, not the original video.`,
         },
         {
           title: "No transcript editor",
@@ -771,7 +772,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
     {
       question: "Can VoiceToText transcribe several files at once?",
       answer:
-        "No. You import one audio or video file at a time with Upload File or by dragging it onto the Conversations pane. It is transcribed with the model you chose for conversations, which runs on your Mac by default.",
+        `No. You import one audio or video file at a time with ${APP_LABELS.transcribeFile} or by dragging it onto the Conversations pane. It is transcribed with the model you chose for conversations, which runs on your Mac by default.`,
     },
     {
       question: "Do both apps work offline?",

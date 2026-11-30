@@ -22,6 +22,7 @@ import {
   REPO_URL,
   SITE_URL,
 } from "./constants";
+import { DEMO_ISO_DURATION, DEMO_TAKE, DEMO_VIDEO_DESCRIPTION, DEMO_VIDEO_NAME } from "./demo-take";
 import { page } from "./pages";
 import {
   HOME_PAGE_ID,
@@ -200,13 +201,13 @@ export const videoObjectJsonLd = {
   "@context": "https://schema.org",
   "@type": "VideoObject",
   "@id": VIDEO_ID,
-  name: "VoiceToText for Mac — dictating into a coding workspace",
-  description:
-    "A silent 20-second screen recording showing VoiceToText turning a spoken coding request into text directly inside a Mac coding workspace.",
-  thumbnailUrl: `${SITE_URL}/product-demo-poster.png`,
-  uploadDate: "2026-07-17T00:00:00+04:00",
-  duration: "PT19S",
-  contentUrl: `${SITE_URL}/product-demo.mp4`,
+  name: DEMO_VIDEO_NAME,
+  description: DEMO_VIDEO_DESCRIPTION,
+  thumbnailUrl: `${SITE_URL}${DEMO_TAKE.poster.jpg}`,
+  uploadDate: DEMO_TAKE.uploadDate,
+  duration: DEMO_ISO_DURATION,
+  contentUrl: `${SITE_URL}${DEMO_TAKE.src}`,
+  transcript: DEMO_TAKE.spoken,
   url: `${SITE_URL}/#demo`,
   inLanguage: "en",
   isFamilyFriendly: true,

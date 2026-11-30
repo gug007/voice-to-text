@@ -3,6 +3,7 @@ import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
 import { WaveBars } from "@/components/ui/wave-bars";
+import { DEMO_SECONDS } from "@/lib/demo-take";
 import type { LatestRelease } from "@/lib/release";
 
 const TRUST = [
@@ -55,7 +56,7 @@ export function Hero({ release }: { release: LatestRelease }) {
           <div className="hero__cta">
             <DownloadButton placement="home_hero" />
             <a className="btn btn--ghost btn--lg" href="#demo">
-              <span>Watch the 20-second demo</span>
+              <span>Watch the {DEMO_SECONDS}-second demo</span>
             </a>
           </div>
           <p className="hero__release">

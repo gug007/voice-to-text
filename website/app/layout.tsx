@@ -3,6 +3,7 @@ import Script from "next/script";
 
 import { AnalyticsEvents } from "@/components/analytics-events";
 import { IconSprite } from "@/components/icon-sprite";
+import { StarPrompt } from "@/components/star-prompt";
 import { APP_STORE_ID, AUTHOR_URL, GA_MEASUREMENT_ID, SITE_URL } from "@/lib/constants";
 import { themeInitScript } from "@/lib/seo";
 
@@ -88,6 +89,7 @@ export default function RootLayout({
         <IconSprite />
         <a className="skip-link" href="#main">Skip to main content</a>
         {children}
+        <StarPrompt />
       </body>
     </html>
   );

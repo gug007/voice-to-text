@@ -1,50 +1,20 @@
-import type { CSSProperties } from "react";
-
-const VIDEO: CSSProperties = {
-  display: "block",
-  width: "100%",
-  aspectRatio: "900 / 574",
-  objectFit: "cover",
-  background: "var(--surface-3, var(--surface-sunken))",
-};
+import { DemoPlayer } from "@/components/demo-player";
+import { DEMO_SPEED_LABEL, DEMO_SPEED_PHRASE, DEMO_TAKE } from "@/lib/demo-take";
 
 export function Demo() {
   return (
     <section className="section" id="demo" aria-labelledby="demo-title">
       <div className="wrap">
         <div className="sec-head">
-          <p className="kicker">Interlude &middot; twenty seconds, unedited</p>
-          <h2 id="demo-title">The real app, unedited.</h2>
+          <p className="kicker">Interlude &middot; one take, {DEMO_SPEED_LABEL}</p>
+          <h2 id="demo-title">One dictation, start to paste.</h2>
           <p className="lede">
-            A silent screen recording of VoiceToText turning a spoken request into text inside a coding
-            workspace. One shortcut, no window switching, nothing sped up.
+            A screen recording of VoiceToText in {DEMO_TAKE.app}, {DEMO_SPEED_PHRASE}: press ⌥Space,
+            speak, check the text, paste. The clip is silent, so the line under it shows what was said.
           </p>
         </div>
 
-        <figure className="win">
-          <div className="win__bar" aria-hidden="true">
-            <span className="dot dot--r" />
-            <span className="dot dot--y" />
-            <span className="dot dot--g" />
-          </div>
-          <video
-            style={VIDEO}
-            controls
-            muted
-            loop
-            playsInline
-            preload="metadata"
-            poster="/product-demo-poster.png"
-            data-respect-reduced-motion
-            data-analytics-event="demo_start"
-            data-analytics-placement="home_demo"
-            data-analytics-label="product_video"
-            aria-label="Silent 20-second screen recording of VoiceToText dictating into a coding workspace"
-          >
-            <source src="/product-demo.mp4" type="video/mp4" />
-            Your browser does not support embedded video. Use the setup guide below to see how VoiceToText works.
-          </video>
-        </figure>
+        <DemoPlayer />
       </div>
     </section>
   );

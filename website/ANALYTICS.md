@@ -40,7 +40,7 @@ Allow up to 48 hours for the latest Search Console data to appear. The integrati
 The website emits the following exact event names:
 
 - `download_click`, with `placement`, `event_label`, and `link_url` when available
-- `demo_start`, with `placement`, `event_label` and `autoplay` for the product video
+- `demo_start`, with `placement`, `event_label` and `autoplay` for the product video. Sent once per page view, on the first playback start. The home demo plays muted by itself once half of it is on screen (not under reduced motion or Data Saver), so `autoplay=true` only means it was scrolled into view; `autoplay=false` means the visitor pressed play or a chapter first. Read engagement from `autoplay=false`.
 - `send_to_mac`, with `placement`. Sent when a visitor who is not on a Mac taps **Send to your Mac**
 - `github_outbound`, with `placement` and `link_url`, for links to the GitHub repository
 - `app_store_outbound`, with `placement` and `link_url`, for links to the iPhone app on the App Store
@@ -58,7 +58,9 @@ Do not create renamed copies in GA4. Event names are case-sensitive.
 - Landing pages, as `<prefix>_hero`, `<prefix>_mid` and `<prefix>_bottom`: `offline_speech`, `coding_voice`, `apple_alternative`, `model_comparison`, `superwhisper_alternative`, `wispr_alternative`, `granola_alternative`, `macwhisper_alternative`, `dragon_alternative`, `no_bot_meeting`, `free_meeting_recorder`, `transcription_app`, `dev_meeting_sdk`
 - `<prefix>_mid` is the inline prompt after a landing page's second content section (added 2026-11-29; pages with fewer than three sections don't have it). Compare it with `<prefix>_hero` and `<prefix>_bottom` before deciding whether it earns its place.
 
-`github_outbound` placements: `desktop_nav`, `mobile_nav`, `home_hero_release`, `home_download`, `home_download_release`, `privacy`, `everywhere_automation`, `contributors`, `meeting_footer`, `compare_hub_bottom`, `best_dictation_apps_bottom`, and each landing page's `<prefix>_bottom`, and `iphone_page_requirements` on `/iphone`.
+`github_outbound` placements: `desktop_nav`, `mobile_nav`, `home_hero_release`, `home_download`, `home_download_release`, `privacy`, `everywhere_automation`, `contributors`, `meeting_footer`, `compare_hub_bottom`, `best_dictation_apps_bottom`, each landing page's `<prefix>_bottom`, `iphone_page_requirements` on `/iphone`, and `post_download`.
+
+`post_download` is the **Star** link in the note that appears for about 10 seconds after any `download_click` (added 2026-11-30). The note is shared by every download button, so the originating button is in that session's `download_click` placement, not here.
 
 `app_store_outbound` placements: `home_iphone` (the iPhone section), `home_download`, and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
 
@@ -74,7 +76,7 @@ To verify collection:
 
 1. Open **Reports → Realtime** in one tab.
 2. In a private browser window with analytics blocking disabled, load `https://voicetotext.cc/`.
-3. Play the product demo once.
+3. Press play (or a chapter) on the product demo once, or scroll it into view to test the `autoplay=true` start.
 4. Open one download link in a new tab.
 5. In Realtime, confirm that both `demo_start` and `download_click` appear in **Event count by Event name**.
 6. Repeat on one guide page to confirm that page and event attribution are preserved outside the homepage.
@@ -86,7 +88,7 @@ Realtime usually updates within minutes. The normal Events list and standard rep
 GA4 has a binary key-event flag; it does not have GA4-level “primary” and “secondary” priorities. Implement the requested hierarchy as follows:
 
 - `download_click`: mark as a key event and treat it as the primary website outcome in reports.
-- `demo_start`: keep as a regular event and label it as a secondary engagement signal in dashboards.
+- `demo_start`: keep as a regular event and label it as a secondary engagement signal in dashboards. Count only `autoplay=false` as engagement; `autoplay=true` is a scroll-past.
 
 For an event GA4 has already received:
 
@@ -224,7 +226,7 @@ Add a second event-detail tab with `Event name` as rows, limited to `download_cl
 - Active users
 - Event count per active user
 
-Label `download_click` **Primary outcome**, `send_to_mac` **Deferred install intent (mobile)**, and `demo_start` **Secondary engagement** in the dashboard. Break out `download_click` by `placement` only after `placement` has been registered as an event-scoped custom dimension; custom dimensions are not retroactive.
+Label `download_click` **Primary outcome**, `send_to_mac` **Deferred install intent (mobile)**, and `demo_start` **Secondary engagement** in the dashboard. Break out `download_click` by `placement` only after `placement` has been registered as an event-scoped custom dimension; custom dimensions are not retroactive. Likewise, filtering `demo_start` to `autoplay=false` needs `autoplay` registered as an event-scoped custom dimension; until then, treat the raw `demo_start` count as mostly scroll-past autoplay.
 
 ## Weekly review rules
 

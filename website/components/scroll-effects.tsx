@@ -2,22 +2,11 @@
 
 import { useEffect } from "react";
 
-/** Page-wide effects that need the DOM: the nav's scrolled hairline, reduced-motion
- *  video pausing, and pausing decorative loops (anything marked
- *  `data-pause-offscreen`) while they are out of view. */
+/** Page-wide effects that need the DOM: the nav's scrolled hairline, and pausing
+ *  decorative loops (anything marked `data-pause-offscreen`) while they are out
+ *  of view. */
 export function ScrollEffects() {
   useEffect(() => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-    if (reducedMotion.matches) {
-      document
-        .querySelectorAll<HTMLVideoElement>("video[data-respect-reduced-motion]")
-        .forEach((video) => {
-          video.pause();
-          video.currentTime = 0;
-        });
-    }
-
     const nav = document.querySelector<HTMLElement>(".nav");
     const syncScrolled = () => {
       if (!nav) return;

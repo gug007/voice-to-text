@@ -19,6 +19,7 @@ export type GlyphName =
   | "update"
   | "contrast"
   | "play"
+  | "pause"
   | "star"
   | "person"
   | "clock"
@@ -76,6 +77,12 @@ const PATHS: Record<GlyphName, ReactNode> = {
     </>
   ),
   play: <path d="M7 5.2v9.6a.6.6 0 00.9.5l7.4-4.8a.6.6 0 000-1L7.9 4.7a.6.6 0 00-.9.5z" fill="currentColor" stroke="none" />,
+  pause: (
+    <g fill="currentColor" stroke="none">
+      <rect x="6.5" y="5" width="3" height="10" rx=".8" />
+      <rect x="10.5" y="5" width="3" height="10" rx=".8" />
+    </g>
+  ),
   star: <path d="M10 3.4l2 4.2 4.5.6-3.3 3.1.8 4.5L10 13.6l-4 2.2.8-4.5-3.3-3.1 4.5-.6z" />,
   person: (
     <>

@@ -893,7 +893,8 @@ span.brand__mark {
 }
 @media (hover: hover) and (pointer: fine) {
   .star-btn:hover .star-btn__icon,
-  .nav__menu-star:hover .star-btn__icon { color: #E39B0B; fill: #F5B82E; }
+  .nav__menu-star:hover .star-btn__icon,
+  .star-prompt__star:hover .icon { color: #E39B0B; fill: #F5B82E; }
 }
 .nav__menu li .nav__menu-star { gap: 10px; }
 /* The count segment widens the chip ~40px, which runs the right-hand cluster
@@ -1719,24 +1720,51 @@ span.brand__mark {
   .download__ctas .btn { width: 100%; }
 }
 
+/* ---------- Floating plates ----------
+   The sticky CTA bar and the star prompt share one translucent plate, inset
+   from the viewport's sides, and a 44x44 dismiss target. Each block below adds
+   only its own placement and show/hide. */
+.sticky-cta,
+.star-prompt {
+  position: fixed;
+  left: var(--space-3);
+  right: var(--space-3);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--plate-ring), var(--shadow-lg);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+          backdrop-filter: blur(16px) saturate(160%);
+}
+.sticky-cta__close,
+.star-prompt__close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text-secondary);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
 /* ---------- Sticky CTA ---------- */
+/* The bar's height: its padding around the default-size download button. */
+:root { --sticky-cta-h: calc(var(--control-height-lg) + 2 * var(--space-2)); }
 .sticky-cta { display: none; }
 @media (max-width: 640px) {
   .sticky-cta {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    position: fixed;
     bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px));
-    left: var(--space-3);
-    right: var(--space-3);
     z-index: calc(var(--z-nav) - 1);
     padding: var(--space-2);
-    background: color-mix(in srgb, var(--surface) 90%, transparent);
-    border-radius: 18px;
-    box-shadow: var(--plate-ring), var(--shadow-lg);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-            backdrop-filter: blur(16px) saturate(160%);
     opacity: 0;
     pointer-events: none;
     transform: translateY(100%);
@@ -1744,26 +1772,56 @@ span.brand__mark {
   }
   .sticky-cta.is-visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
   .sticky-cta__btn { flex: 1 1 auto; min-width: 0; }
-  .sticky-cta__close {
-    flex-shrink: 0;
-    width: 44px;
-    height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: 0;
-    border-radius: 12px;
-    color: var(--text-secondary);
-    font-size: 20px;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0;
-  }
   @media (hover: hover) and (pointer: fine) {
     .sticky-cta__close:active { background: var(--well); color: var(--text-primary); }
   .sticky-cta__close:hover { background: var(--well); color: var(--text-primary); }
   }
+}
+
+/* ---------- Star prompt ----------
+   The note StarPrompt raises once a DMG download starts. Fixed, so it never
+   moves the page; at the sticky bar's breakpoint it goes full width and sits
+   just above the bar. `visibility` lags the fade so the note can animate out. */
+.star-prompt {
+  bottom: max(var(--space-6), env(safe-area-inset-bottom, 0px));
+  z-index: var(--z-toast);
+  width: fit-content;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(12px);
+  transition: opacity var(--duration-base) var(--ease-standard),
+              transform var(--duration-base) var(--ease-enter),
+              visibility 0s linear var(--duration-base);
+}
+.star-prompt.is-visible { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+@starting-style {
+  .star-prompt.is-visible { opacity: 0; transform: translateY(12px); }
+}
+.star-prompt__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-tight);
+  color: var(--text-secondary);
+}
+.star-prompt__text strong { color: var(--text-primary); font-weight: var(--fw-semibold); }
+.star-prompt__star { flex-shrink: 0; }
+.star-prompt__close:active { background: var(--well); color: var(--text-primary); }
+@media (hover: hover) and (pointer: fine) {
+  .star-prompt__close:hover { background: var(--well); color: var(--text-primary); }
+}
+@media (max-width: 640px) {
+  .star-prompt {
+    width: auto;
+    bottom: calc(max(var(--space-3), env(safe-area-inset-bottom, 0px)) + var(--sticky-cta-h) + var(--space-3));
+  }
+  .star-prompt__text { flex: 1 1 auto; }
 }
 
 /* ============================================================
@@ -1859,10 +1917,147 @@ span.brand__mark {
   transition: filter .45s var(--ease-standard), transform .45s var(--ease-standard);
 }
 .stage[data-state="3"] .win { filter: saturate(.72) brightness(.985); }
-/* `.win` clips for its radius, so the ring goes on the frame, not on the video's
-   own dark picture — the pattern `.guide__choice` uses for its covering link. */
-.win:has(> video:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.win > video:focus-visible { outline: none; }
+/* ---------- #demo: the framed take (components/demo-player.tsx) ----------
+   The clip on its own in a `.win` frame, no native controls; a chapter bar and
+   a caption line sit under it. Per-frame progress arrives as `--p` on each fill. */
+/* Narrowed so the frame, the chapter bar and the caption fit one laptop screen
+   together; the caption is the point, so it must not sit below the fold. */
+.demo {
+  display: grid;
+  gap: 16px;
+  width: min(100%, max(560px, calc((100svh - var(--nav-h) - 200px) * var(--demo-ar))));
+  margin-inline: auto;
+}
+.demo__frame {
+  margin: 0;
+  aspect-ratio: var(--demo-ar);
+  container-type: inline-size;
+  background: var(--surface-sunken);
+}
+.demo__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* the keycap badge: bottom-right, where the take shows only wallpaper */
+.demo__key {
+  position: absolute;
+  right: 2.6%;
+  bottom: 4%;
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  padding: .45em .7em .45em .45em;
+  font-size: clamp(9px, 1.35cqi, 15px);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: .8em;
+  box-shadow: var(--shadow-1);
+  transition: opacity .18s ease, transform .25s var(--ease-enter);
+}
+.demo__key[data-hidden] { opacity: 0; transform: translateY(.5em) scale(.96); }
+.demo__key kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.95em;
+  height: 1.95em;
+  padding: 0 .55em;
+  font-family: var(--sans);
+  font-size: .92em;
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: .42em;
+  box-shadow: inset 0 -.12em 0 var(--border);
+}
+.demo__key-label { margin-left: .25em; font-size: .82em; font-weight: var(--fw-medium); color: var(--text-muted); }
+
+.demo__bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+}
+.demo__pp {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--duration-fast) ease;
+}
+.demo__pp .icon { width: 20px; height: 20px; }
+.demo__pp:active { background: var(--surface); }
+.demo__chapters { display: flex; gap: 4px; min-width: 0; }
+.demo__ch {
+  flex: var(--g) 1 0;
+  min-width: 4.2em;
+  display: grid;
+  gap: 7px;
+  padding: 6px 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.demo__ch-bar { height: 4px; border-radius: var(--radius-full); background: var(--surface-sunken); overflow: hidden; transition: background var(--duration-fast) ease; }
+/* Moved, not resized, so the per-frame `--p` write skips layout; the bar clips it. */
+.demo__ch-fill { display: block; height: 100%; transform: translateX(calc((var(--p, 0) - 1) * 100%)); background: var(--text-primary); border-radius: inherit; }
+.demo__ch-label { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.demo__ch[aria-current] .demo__ch-label { color: var(--text-primary); font-weight: var(--fw-semibold); }
+@media (hover: hover) and (pointer: fine) {
+  .demo__pp:hover { background: var(--surface); }
+  .demo__ch:hover .demo__ch-bar { background: var(--border-strong); }
+}
+.demo__time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* the caption line: fixed height so a longer cue never moves the page */
+.demo__cap {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 3.1em;
+  font-size: clamp(15px, 1.3vw, 16.5px);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.demo__cap-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-top: -2px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.demo__cap-icon .icon { width: 15px; height: 15px; }
+.demo__cap-text { min-width: 0; padding-top: 1px; text-wrap: pretty; }
+.demo__cap[data-mode="voice"] .demo__cap-icon { color: var(--hud-live); }
+.demo__cap[data-mode="voice"] .demo__cap-text { color: var(--text-primary); }
+.demo__w { transition: opacity .2s ease; }
+.demo__w.is-off { opacity: .28; }
+@media (max-width: 560px) {
+  .demo__bar { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+  .demo__time { display: none; }
+  .demo__cap { min-height: 4.65em; }
+}
 .win__bar {
   display: flex;
   align-items: center;
@@ -2909,10 +3104,11 @@ span.brand__mark {
 @media (prefers-reduced-motion: reduce) {
   a, .foot a, .btn, .brand, .iconbtn, .theme-toggle, .link,
   .nav, .nav__in, .nav__inner, .nav__links a, .nav__menu, .nav__menu-lines span, .nav__menu-trigger,
-  .sticky-cta, .guide-list__item, .guide-list__chevron, .faq-item__q, .faq-item__chevron,
+  .sticky-cta, .star-prompt, .guide-list__item, .guide-list__chevron, .faq-item__q, .faq-item__chevron,
   .app, .card, .tag, .qa summary, .qa summary::after,
   .win, .composer, .composer__send, .typed, .ov,
-  .rail__node, .rail__fill, .beat h3, .beat > p:not([class]), .beat__no, .beat__note { transition: none; }
+  .rail__node, .rail__fill, .beat h3, .beat > p:not([class]), .beat__no, .beat__note,
+  .demo__key, .demo__pp, .demo__ch-bar, .demo__w { transition: none; }
   .btn:active,
   .btn--primary:hover,
   a.app:hover { transform: none; }
@@ -2937,9 +3133,11 @@ span.brand__mark {
   .faq-item__q:focus-visible,
   .qa summary:focus-visible,
   .guide-list__item:focus-visible { outline-offset: -3px; }
-  .win:has(> video:focus-visible) { outline: 2px solid ButtonText; outline-offset: 2px; }
   .how__steps, .features__grid, .faq__list, .guide-list, .guide__steps, .guide__choice,
-  .ai__transcript, .win, .ledger, .card, .app, .get, .ov--review, .hud { border: 1px solid CanvasText; }
+  .ai__transcript, .win, .ledger, .card, .app, .get, .ov--review, .hud, .star-prompt,
+  .demo__key, .demo__ch-bar { border: 1px solid CanvasText; }
+  .demo__ch-fill { background: CanvasText; forced-color-adjust: none; }
+  .demo__ch[aria-current] .demo__ch-label { text-decoration: underline; }
   .nav { border-bottom: 1px solid CanvasText; }
 }
 

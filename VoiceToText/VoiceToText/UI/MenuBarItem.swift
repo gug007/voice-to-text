@@ -483,6 +483,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         // With the Dock icon hidden there is no app menu, so this is the
         // only way to the About panel.
         menu.addItem(item(title: "About VoiceToText", symbol: "info.circle", action: #selector(showAbout)))
+        menu.addItem(item(title: "Star on GitHub", symbol: "star", action: #selector(starOnGitHub)))
         // The quiet half of the update offer: only the first check of a
         // session prompts, so an update found later waits here (and on the
         // sidebar's Updates row) for as long as the app runs.
@@ -960,6 +961,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     @objc private func showAbout() {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    @objc private func starOnGitHub() {
+        StarPrompt.shared.markAnswered()
+        NSWorkspace.shared.open(AppUpdater.repositoryURL)
     }
 
     @objc private func quit() {

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { DMG_URL, SITE_URL } from "@/lib/constants";
+import { showStarPrompt } from "@/components/star-prompt";
 import { Icon } from "@/components/ui/icon";
 
 type DownloadButtonProps = {
@@ -70,6 +71,7 @@ export function DownloadButton({
         href={DMG_URL}
         data-analytics-event="download_click"
         data-analytics-placement={placement}
+        onClick={showStarPrompt}
       >
         {icon ? <Icon name="download" /> : null}
         <span>{label}</span>

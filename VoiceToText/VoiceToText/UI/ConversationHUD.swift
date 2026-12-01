@@ -67,6 +67,10 @@ final class ConversationHUDState {
     var transcribedChunks = 0
     var totalChunks = 0
     var isPhoneListening = false
+    /// The call prompt the card carries instead of a recording, mirrored from
+    /// `CallPromptController` — and, like the rest, held while the card fades
+    /// out, after the controller has already let it go.
+    var prompt: CallPrompt?
 
     /// Bumped each time the card appears from hidden, which replays its
     /// entrance (see `HUDPresentation`).
@@ -100,7 +104,9 @@ private final class ConversationHUDHostingView: NSHostingView<ConversationHUDVie
 /// dictation HUD: a dictation taken mid-meeting must never fight it for the
 /// window or the position. It never takes key — there is nothing on it to
 /// type into — and it only reads `MeetingController` and calls `stop()` or
-/// `stopAndSave()`.
+/// `stopAndSave()`. While no conversation records it can carry
+/// `CallPromptController`'s offer instead, and hands that card's two answers
+/// back to the controller.
 @MainActor
 final class ConversationHUDPanel {
     static let shared = ConversationHUDPanel()
@@ -156,6 +162,7 @@ final class ConversationHUDPanel {
             _ = meeting.totalChunks
             _ = meeting.isSavingWithoutTranscript
             _ = RemoteControlController.shared.liveListeners
+            _ = CallPromptController.shared.prompt
         } onChange: { [weak self] in
             // `guard let` first, as in `MenuBarItem`: the Task must capture an
             // immutable reference, not the weak var.
@@ -170,15 +177,24 @@ final class ConversationHUDPanel {
     }
 
     /// Brings the card in line with the conversation and the setting: shown
-    /// while one records or transcribes, at the chosen size; gone otherwise —
-    /// idle, failed, or importing a file, which gets no card.
+    /// while one records or transcribes, at the chosen size. Idle or after a
+    /// failure it carries the call prompt if there is one — whatever the size
+    /// setting, which is about a recording's card, not the offer. Gone
+    /// otherwise, and while a file imports, which gets no card.
     private func sync() {
         let meeting = MeetingController.shared
         let isTranscribing: Bool
         switch meeting.state {
         case .recording: isTranscribing = false
         case .transcribing: isTranscribing = true
-        case .idle, .importing, .error:
+        case .idle, .error:
+            if let prompt = CallPromptController.shared.prompt {
+                present(prompt: prompt)
+            } else {
+                dismiss()
+            }
+            return
+        case .importing:
             dismiss()
             return
         }
@@ -204,26 +220,55 @@ final class ConversationHUDPanel {
     private func present(size: HUDSize) {
         let panel = ensurePanel()
         let onScreen = panel.isVisible
-        let resized = state.size != size
-        guard !onScreen || resized || state.isDismissing else { return }
+        // Leaving the call prompt is a change of shape too: Record pressed,
+        // the conversation now recording.
+        let reshaped = state.size != size || state.prompt != nil
+        guard !onScreen || reshaped || state.isDismissing else { return }
 
+        state.placedAt = ProcessInfo.processInfo.systemUptime
+        show(panel, onScreen: onScreen, cardSize: HUDLayout(recordingAt: size).estimatedCardSize, label: "Conversation HUD") {
+            state.size = size
+            state.prompt = nil
+        }
+    }
+
+    /// The call prompt, in from hidden or in place of whatever the card held.
+    /// Its size is a constant, so the frame never waits on a measurement.
+    private func present(prompt: CallPrompt) {
+        let panel = ensurePanel()
+        let onScreen = panel.isVisible
+        guard !onScreen || state.prompt != prompt || state.isDismissing else { return }
+
+        // A prompt arrives unasked, under a pointer busy with something else,
+        // so the click guard matters most here. Record turning into its
+        // spinner moves nothing, and does not re-arm it.
+        if state.prompt?.id != prompt.id {
+            state.placedAt = ProcessInfo.processInfo.systemUptime
+        }
+        show(panel, onScreen: onScreen, cardSize: HUDMetrics.callPromptCardSize, label: "Call prompt") {
+            state.prompt = prompt
+        }
+    }
+
+    /// Puts `update`'s content on the card and the frame at `cardSize`: a new
+    /// presentation when the card was hidden or on its way out, a morph in
+    /// place when it was already up.
+    private func show(_ panel: HUDPanel, onScreen: Bool, cardSize: CGSize, label: String, update: () -> Void) {
         presentationTicket &+= 1
         if !onScreen || state.isDismissing {
             state.isDismissing = false
             state.presentationCount &+= 1
         }
-        state.placedAt = ProcessInfo.processInfo.systemUptime
 
         // Same clock as the dictation card: the frame starts its morph in the
         // same runloop turn as the card's spring.
         let animate = onScreen && HUDFeatureFlags.morphEnabled
-        state.size = size
-        let estimate = HUDLayout(recordingAt: size).estimatedCardSize
-        placement.expect(cardSize: estimate, animated: animate)
-        placement.applyFrame(cardSize: estimate, animated: animate)
+        update()
+        placement.expect(cardSize: cardSize, animated: animate)
+        placement.applyFrame(cardSize: cardSize, animated: animate)
         if !onScreen {
             panel.orderFrontRegardless()
-            AppLog.hud.info("Conversation HUD shown at \(String(describing: panel.frame))")
+            AppLog.hud.info("\(label, privacy: .public) shown at \(String(describing: panel.frame))")
         }
     }
 
@@ -249,11 +294,7 @@ final class ConversationHUDPanel {
     /// shortcut's does: the card is gone by then, and the pane is the only
     /// place that says what went wrong.
     fileprivate func stopTapped(transcribe: Bool) {
-        let sincePlaced = ProcessInfo.processInfo.systemUptime - state.placedAt
-        guard sincePlaced >= LiveHUDState.clickGuardAfterModeChange else {
-            AppLog.hud.info("Conversation HUD click ignored \(Int(sincePlaced * 1000)) ms after it moved")
-            return
-        }
+        guard acceptsClick(on: "Conversation HUD") else { return }
         let meeting = MeetingController.shared
         guard meeting.state == .recording else { return }
         Task { @MainActor in
@@ -268,13 +309,36 @@ final class ConversationHUDPanel {
         }
     }
 
+    /// Record, or Not now (`record` false), on the call prompt. Dropped, like
+    /// a stop, if the card only just appeared under the pointer.
+    fileprivate func promptTapped(record: Bool) {
+        guard acceptsClick(on: "Call prompt") else { return }
+        if record {
+            CallPromptController.shared.record()
+        } else {
+            CallPromptController.shared.notNow()
+        }
+    }
+
+    /// False, and logged, while the card has only just appeared or moved
+    /// under the pointer.
+    private func acceptsClick(on label: String) -> Bool {
+        let sincePlaced = ProcessInfo.processInfo.systemUptime - state.placedAt
+        guard sincePlaced >= LiveHUDState.clickGuardAfterModeChange else {
+            AppLog.hud.info("\(label, privacy: .public) click ignored \(Int(sincePlaced * 1000)) ms after it was placed")
+            return false
+        }
+        return true
+    }
+
     private func ensurePanel() -> HUDPanel {
         if let panel { return panel }
 
         let p = HUDPanel.makeFloating()
         // It floats for the whole meeting — often while the user is sharing
         // their screen — so keep it out of shares and recordings wherever
-        // macOS honours that.
+        // macOS honours that. The call prompt above all: it appears as a call
+        // starts, which is when a screen is most likely being shared.
         p.sharingType = .none
         let hosting = ConversationHUDHostingView(
             rootView: ConversationHUDView(state: state) { size in
@@ -283,6 +347,12 @@ final class ConversationHUDPanel {
                 ConversationHUDPanel.shared.stopTapped(transcribe: true)
             } onSave: {
                 ConversationHUDPanel.shared.stopTapped(transcribe: false)
+            } onRecord: {
+                ConversationHUDPanel.shared.promptTapped(record: true)
+            } onNotNow: {
+                ConversationHUDPanel.shared.promptTapped(record: false)
+            } onPromptHover: { hovering in
+                CallPromptController.shared.setHovering(hovering)
             }
         )
         hosting.frame = NSRect(origin: .zero, size: p.frame.size)

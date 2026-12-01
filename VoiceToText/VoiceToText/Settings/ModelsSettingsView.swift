@@ -366,8 +366,9 @@ private struct StatColumnTitles: View {
 // MARK: - Availability
 
 /// Whether a model can run right now, and if not, what it needs. The rows, the
-/// In Use pickers and the details footer all read this.
-private enum ModelAvailability: Equatable {
+/// In Use pickers, the details footer and first-run setup's checklist
+/// (`FirstRunSetupView`) all read this.
+enum ModelAvailability: Equatable {
     case ready
     case needsKey(CloudProvider)
     case outOfCredit

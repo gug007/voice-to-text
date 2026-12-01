@@ -16,7 +16,13 @@ enum RecordingDateFormat {
     /// The absolute spelling, so "august" finds a recording whose row reads
     /// "Today at 3:42 PM". Never displayed — search only.
     static func searchable(_ date: Date) -> String {
-        searchFormatter.string(from: date)
+        fullFormatter.string(from: date)
+    }
+
+    /// The same absolute spelling, shown where nothing above it says the day —
+    /// an exported document's title.
+    static func fullLabel(_ date: Date) -> String {
+        fullFormatter.string(from: date)
     }
 
     /// "AUGUST 2026" — the month section header (uppercased at render time).
@@ -32,7 +38,7 @@ enum RecordingDateFormat {
         return formatter
     }()
 
-    private static let searchFormatter: DateFormatter = {
+    private static let fullFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .full
         formatter.timeStyle = .short

@@ -217,16 +217,18 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
             modelId: modelId,
             wav: wav,
             language: capabilities.batchLanguage(opts.language),
-            prompt: capabilities.batchPrompt(initial: opts.initialPrompt, context: contextPrompt),
+            prompt: capabilities.batchPrompt(
+                initial: opts.initialPrompt,
+                vocabulary: opts.vocabulary,
+                context: contextPrompt
+            ),
             // The docs' own `gpt-transcribe` examples omit `response_format`, and
             // the reference states per-model restrictions for every model *except*
             // this one — so sending the endpoint-wide `json` default explicitly is
             // an assumption. Revisit if a 400 ever names `response_format`.
             responseFormat: capabilities.batchResponseFormat,
             languages: capabilities.batchLanguages(opts.language),
-            keywords: capabilities.supportsKeywords
-                ? OpenAIModelCapabilities.sanitizedKeywords(from: opts.keywords)
-                : []
+            keywords: capabilities.keywords(from: opts.keywords, vocabulary: opts.vocabulary)
         )
 
         let data: Data

@@ -65,10 +65,11 @@ struct HUDButton: View {
     }
 }
 
-/// A 28pt circular control for the Small HUD, where Cancel and Finish have no
-/// room to say their names. Same `GlassButtonStyle` as every other HUD control,
-/// so hover, press and the focus ring come with it; the title and key hint
-/// the other sizes print move into the tooltip and the accessibility label.
+/// A 28pt icon-only control: Cancel and Finish on the Small HUD, where they
+/// have no room to say their names, and Copy on the review card. Same
+/// `GlassButtonStyle` as every other HUD control, so hover, press and the
+/// focus ring come with it; the title and key hint the other controls print
+/// move into the tooltip and the accessibility label.
 struct HUDIconButton: View {
     let title: String
     let systemImage: String
@@ -77,6 +78,10 @@ struct HUDIconButton: View {
     /// What VoiceOver says, when the title reads badly aloud ("&"). The title
     /// otherwise.
     var accessibilityLabel: String?
+    /// A circle on the compact rows. On the full cards every control is the
+    /// style's concentric rounded rectangle, so the icon sits in that shape
+    /// instead, one control row tall and as wide.
+    var isCircle = true
     let action: () -> Void
 
     /// One control-row height, like every other HUD control.
@@ -86,9 +91,15 @@ struct HUDIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
         }
-        .buttonStyle(GlassButtonStyle(role: role, radius: Self.side / 2, iconSide: Self.side))
+        .buttonStyle(style)
         .hudHelp(title, hint: hint)
         .accessibilityLabel(accessibilityLabel ?? title)
+    }
+
+    private var style: GlassButtonStyle {
+        var style = GlassButtonStyle(role: role, iconSide: Self.side)
+        if isCircle { style.radius = Self.side / 2 }
+        return style
     }
 }
 

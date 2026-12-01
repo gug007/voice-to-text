@@ -166,19 +166,25 @@ nonisolated enum InputDeviceCatalog {
     }
 
     private static func allDevices() -> [AudioDeviceID] {
-        var address = AudioObjectPropertyAddress(kAudioHardwarePropertyDevices)
+        systemObjectList(kAudioHardwarePropertyDevices)
+    }
+
+    /// A list of objects the system object publishes — its devices, or its
+    /// process objects for `MicrophoneClientWatcher`. Empty when the read fails.
+    static func systemObjectList(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(selector)
         let system = AudioObjectID(kAudioObjectSystemObject)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else {
             return []
         }
-        var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         // The list can shrink between the two calls; `size` comes back as what
         // was actually written.
-        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &devices) == noErr else {
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &objects) == noErr else {
             return []
         }
-        return Array(devices.prefix(Int(size) / MemoryLayout<AudioDeviceID>.size))
+        return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
     private static func hasInputStreams(_ device: AudioDeviceID) -> Bool {

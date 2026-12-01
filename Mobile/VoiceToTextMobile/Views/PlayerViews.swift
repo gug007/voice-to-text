@@ -67,6 +67,7 @@ struct PlayerScrollView<Content: View>: View {
 struct PlayerCard: View {
     let player: RecordingPlayer
     let source: RecordingPlayer.Source
+    var markers: [Double] = []
 
     @Environment(PlayerDock.self) private var dock: PlayerDock?
     @State private var scrubLabel: String?
@@ -75,8 +76,13 @@ struct PlayerCard: View {
     var body: some View {
         let top = dock?.topInset ?? 0
         VStack(spacing: 10) {
-            WaveformScrubber(player: player, scrubLabel: $scrubLabel)
-                .padding(.top, 4)
+            VStack(spacing: 2) {
+                if !markers.isEmpty {
+                    MarkerStrip(player: player, markers: markers, fallbackDuration: source.duration)
+                }
+                WaveformScrubber(player: player, scrubLabel: $scrubLabel)
+            }
+            .padding(.top, 4)
             HStack(spacing: 8) {
                 Text(DurationFormat.clock(player.position))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -228,6 +234,82 @@ struct WaveformScrubber: View {
             let rect = CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: barWidth, height: height)
             path.addRoundedRect(in: rect, cornerSize: CGSize(width: barWidth / 2, height: barWidth / 2))
         }
+        return path
+    }
+}
+
+/// The moments marked while recording, as small ticks over the waveform on
+/// the same scale. A tap seeks to the nearest tick; VoiceOver reads each one
+/// as "Mark 2, 11:40" and activating it seeks there.
+struct MarkerStrip: View {
+    let player: RecordingPlayer
+    let markers: [Double]
+    let fallbackDuration: Double
+
+    @State private var jumps = 0
+
+    private static let height: CGFloat = 12
+    private static let reach: CGFloat = 22
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            ZStack(alignment: .topLeading) {
+                ForEach(markers.indices, id: \.self) { index in
+                    MarkerTick()
+                        .fill(Color(.label))
+                        .frame(width: 9, height: 7)
+                        .frame(width: 24, height: Self.height)
+                        .accessibilityElement()
+                        .accessibilityLabel("Mark \(index + 1)")
+                        .accessibilityValue(DurationFormat.clock(markers[index]))
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Moves playback here")
+                        .accessibilityAction { seek(to: markers[index]) }
+                        .position(x: x(for: markers[index], width: width), y: Self.height / 2)
+                }
+            }
+            .frame(width: width, height: Self.height)
+            .contentShape(Rectangle())
+            .gesture(LocatedTap { location in
+                guard let nearest = nearest(to: location.x, width: width) else { return }
+                seek(to: nearest)
+            })
+        }
+        .frame(height: Self.height)
+        .sensoryFeedback(.impact(weight: .light), trigger: jumps)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Marks")
+    }
+
+    private var duration: Double {
+        player.duration > 0 ? player.duration : fallbackDuration
+    }
+
+    private func x(for seconds: Double, width: CGFloat) -> CGFloat {
+        guard duration > 0 else { return 0 }
+        return min(max(CGFloat(seconds / duration) * width, 1), max(width - 1, 1))
+    }
+
+    private func nearest(to locationX: CGFloat, width: CGFloat) -> Double? {
+        let closest = markers.min { abs(x(for: $0, width: width) - locationX) < abs(x(for: $1, width: width) - locationX) }
+        guard let closest, abs(x(for: closest, width: width) - locationX) <= Self.reach else { return nil }
+        return closest
+    }
+
+    private func seek(to seconds: Double) {
+        player.seek(to: seconds)
+        jumps += 1
+    }
+}
+
+private struct MarkerTick: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
         return path
     }
 }

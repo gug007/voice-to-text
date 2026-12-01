@@ -45,23 +45,44 @@ final class OpenAIKeyStore {
     static let shared = OpenAIKeyStore()
 
     private(set) var suffix: String?
+    private(set) var isChecking = false
+    /// What the last check said about the saved key. Nil until one has run
+    /// since launch, or for a key saved before checks existed.
+    private(set) var check: OpenAIChat.KeyCheck?
     var hasKey: Bool { suffix != nil }
 
     private init() {
         suffix = Self.suffix(of: OpenAIKeychain.read())
     }
 
-    @discardableResult
-    func set(_ raw: String) -> Bool {
+    /// Checks `raw` with OpenAI, then saves it unless OpenAI turned it down.
+    /// Returns why it wasn't saved, or nil once it is.
+    func save(_ raw: String) async -> String? {
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, OpenAIKeychain.write(key) else { return false }
+        guard !key.isEmpty, !isChecking else { return nil }
+        isChecking = true
+        defer { isChecking = false }
+        let result = await OpenAIChat.checkKey(key)
+        if case .rejected(let message) = result { return message }
+        guard OpenAIKeychain.write(key) else { return "The key couldn't be saved to the Keychain." }
         suffix = Self.suffix(of: key)
-        return true
+        check = result
+        return nil
+    }
+
+    /// Checks the saved key again, for one saved before checks existed or
+    /// after fixing something on OpenAI's side.
+    func recheck() async {
+        guard !isChecking, let key = OpenAIKeychain.read() else { return }
+        isChecking = true
+        defer { isChecking = false }
+        check = await OpenAIChat.checkKey(key)
     }
 
     func clear() {
         OpenAIKeychain.clear()
         suffix = nil
+        check = nil
     }
 
     private static func suffix(of key: String?) -> String? {

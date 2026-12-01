@@ -906,7 +906,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     /// The same text a History row's Copy puts on the pasteboard.
     @objc private func copyLastTranscript() {
         guard let entry = Self.lastTranscriptEntry else { return }
-        let text = SpeakerRelabeler.apply(names: entry.speakerNames ?? [:], to: entry.transcript)
+        let text = entry.displayTranscript
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)

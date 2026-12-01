@@ -1,4 +1,5 @@
 import { HeroStage } from "@/components/hero-stage";
+import { IPhoneTrustItem } from "@/components/iphone-trust-item";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
@@ -86,10 +87,7 @@ export function Hero({ release }: { release: LatestRelease }) {
               {item}
             </li>
           ))}
-          <li>
-            <Tick />
-            <a href="#iphone">Also on iPhone</a>
-          </li>
+          <IPhoneTrustItem tick={<Tick />} />
         </ul>
         <HeroStage />
       </div>

@@ -86,7 +86,7 @@ enum RecorderError: LocalizedError {
         case .noInput:
             return "No microphone is available right now."
         case .failed(let reason):
-            return "Recording couldn't start: \(reason)"
+            return reason
         }
     }
 }
@@ -95,16 +95,26 @@ enum RecorderError: LocalizedError {
 final class Recorder {
     static let shared = Recorder()
 
-    enum Phase: Equatable {
+    nonisolated enum Phase: Equatable {
         case idle
         case recording
+        /// Stopped by the user's Pause; nothing is captured until `resume()`,
+        /// and an interruption ending never restarts it.
+        case paused
+        /// Stopped by another app taking the microphone.
         case interrupted
     }
 
     private(set) var phase: Phase = .idle
     private(set) var elapsed: Double = 0
     private(set) var levels: [Float] = Array(repeating: 0, count: Recorder.levelCount)
+    /// Moments marked in this take, in seconds into its audio, oldest first.
+    /// Paused time is not in the file, so these line up with playback.
+    private(set) var markers: [Double] = []
     static let levelCount = 28
+    /// Marks closer together than this are one mark: a double tap, or taps
+    /// while paused, when the clock stands still.
+    static let markerSpacing: Double = 1
 
     var isActive: Bool { phase != .idle }
 
@@ -158,6 +168,7 @@ final class Recorder {
 
         elapsed = 0
         levels = Array(repeating: 0, count: Self.levelCount)
+        markers = []
         phase = .recording
         observe()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
@@ -165,14 +176,43 @@ final class Recorder {
         }
     }
 
-    func stop() -> (id: UUID, duration: Double)? {
+    func stop() -> (id: UUID, duration: Double, markers: [Double])? {
         guard phase != .idle, let sink, let id = recordingID else { return nil }
+        let marked = markers
         teardown()
         guard let finished = sink.finish(), finished.duration >= 0.3 else {
             sink.discard()
             return nil
         }
-        return (id, finished.duration)
+        return (id, finished.duration, marked.filter { $0 <= finished.duration })
+    }
+
+    /// Stops capturing without ending the take. The session is released so
+    /// other audio can play during the break; `resume()` takes it back.
+    func pause() {
+        guard phase == .recording else { return }
+        stopEngine()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if let sink { elapsed = sink.durationSeconds }
+        phase = .paused
+    }
+
+    /// Picks the take up again after Pause or an interruption. If the
+    /// microphone is still taken, the take stays stopped as `.interrupted`.
+    func resume() {
+        guard phase == .paused || phase == .interrupted else { return }
+        resumeCapture()
+    }
+
+    /// Marks this moment of the take. Returns the time marked, or nil when it
+    /// falls on the previous mark.
+    @discardableResult
+    func mark() -> Double? {
+        guard phase != .idle, let sink else { return nil }
+        let seconds = sink.durationSeconds
+        if let last = markers.last, seconds - last < Self.markerSpacing { return nil }
+        markers.append(seconds)
+        return seconds
     }
 
     func cancel() {
@@ -228,12 +268,15 @@ final class Recorder {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         sink = nil
         recordingID = nil
+        markers = []
         phase = .idle
     }
 
     private func tick() {
         guard let sink else { return }
-        elapsed = sink.durationSeconds
+        let seconds = sink.durationSeconds
+        if phase != .recording, seconds == elapsed, levels.allSatisfy({ $0 == 0 }) { return }
+        elapsed = seconds
         levels.removeFirst()
         levels.append(phase == .recording ? sink.level : 0)
     }
@@ -248,7 +291,7 @@ final class Recorder {
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
             Task { @MainActor in
-                guard let self, self.phase != .idle else { return }
+                guard let self, self.phase == .recording || self.phase == .interrupted else { return }
                 if type == .began {
                     self.stopEngine()
                     self.phase = .interrupted
@@ -270,8 +313,4 @@ final class Recorder {
         })
     }
 
-    func resumeAfterInterruption() {
-        guard phase == .interrupted else { return }
-        resumeCapture()
-    }
 }

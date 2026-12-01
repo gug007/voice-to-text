@@ -74,8 +74,76 @@ struct GroqRequestHarness {
         try anOversizedClusterIsDroppedNotSent()
         try everyResultFitsAndIsMadeOfWholePieces()
         try openAIModelsKeepTheirPrompt()
+        try vocabularyTakesWhatTheBudgetLeaves()
         try largestChunkFitsGroqUploadLimit()
         print("Groq request harness passed")
+    }
+
+    // MARK: - Vocabulary
+
+    /// The vocabulary is listed after the user's prompt in whatever the
+    /// budget leaves once the context and the user's prompt are in, whole
+    /// terms only — so it never costs either of them a byte.
+    private static func vocabularyTakesWhatTheBudgetLeaves() throws {
+        let words = ["Claude Code", "GitHub", "Tailscale"]
+        for id in groqModels {
+            let caps = OpenAIModelCapabilities.forModel(id)
+            try expect(caps.batchPrompt(initial: nil, vocabulary: words, context: nil) == "Claude Code, GitHub, Tailscale.",
+                       "\(id): the vocabulary alone is a list")
+            try expect(caps.batchPrompt(initial: "Use British spelling.", vocabulary: words, context: "and then we")
+                == "Use British spelling. Claude Code, GitHub, Tailscale. and then we",
+                       "\(id): the user's prompt, the list, then the context")
+            try expect(caps.batchPrompt(initial: "Hi", vocabulary: [], context: "ctx") == prompt("Hi", "ctx"),
+                       "\(id): no vocabulary, no change")
+            try expect(caps.keywords(from: ["kw"], vocabulary: words).isEmpty, "\(id): no keywords either way")
+
+            // A context near the budget leaves no room: the list goes, the
+            // user's prompt and the context are exactly what they were.
+            let context = String(repeating: "x", count: budget - 12)
+            try expect(caps.batchPrompt(initial: "Hi", vocabulary: words, context: context) == prompt("Hi", context),
+                       "\(id): a full budget drops the list, not the user's prompt")
+        }
+
+        // Many terms fill the budget with whole ones and stop there.
+        let many = (1...200).map { "Term\($0)" }
+        let initial = "Glossary for the team."
+        let context = "the last thing said"
+        let groq = OpenAIModelCapabilities.forModel("whisper-large-v3-turbo")
+        let filled = try require(groq.batchPrompt(initial: initial, vocabulary: many, context: context))
+        try expect(filled.utf8.count <= budget, "the filled prompt fits (\(filled.utf8.count) bytes)")
+        try expect(filled.hasPrefix(initial + " Term1, Term2,") && filled.hasSuffix(". " + context),
+                   "the user's prompt leads, the context ends it: \(filled)")
+        let listed = filled.dropFirst(initial.count + 1).dropLast(context.count + 2).components(separatedBy: ", ")
+        try expect(listed == Array(many.prefix(listed.count)), "whole terms, in order, from the first")
+        try expect(budget - filled.utf8.count < "Term100, ".utf8.count + 1, "the list stops only when the next term won't fit")
+
+        // OpenAI's models with no budget of their own get the vocabulary's,
+        // and never lose any of the user's long prompt to it.
+        let gpt4o = OpenAIModelCapabilities.forModel("gpt-4o-transcribe")
+        let listOnly = try require(gpt4o.batchPrompt(initial: nil, vocabulary: many, context: nil))
+        try expect(listOnly.utf8.count <= VocabularyHint.promptByteLimit, "the list keeps to its own budget")
+        let longPrompt = String(repeating: "word ", count: 200)
+        try expect(gpt4o.batchPrompt(initial: longPrompt, vocabulary: words, context: nil) == longPrompt,
+                   "a long user prompt is still sent whole, without the list")
+
+        // The models that take keywords keep their prompt; the vocabulary
+        // goes to the keywords, after the user's own.
+        let gptTranscribe = OpenAIModelCapabilities.forModel("gpt-transcribe")
+        try expect(gptTranscribe.batchPrompt(initial: "Hi", vocabulary: words, context: nil) == "Hi",
+                   "gpt-transcribe's prompt carries no list")
+        try expect(gptTranscribe.keywords(from: ["Mine"], vocabulary: words) == ["Mine"] + words,
+                   "gpt-transcribe gets the user's keywords, then the vocabulary")
+        for id in ["gpt-4o-transcribe-diarize", "gpt-realtime-whisper"] {
+            let caps = OpenAIModelCapabilities.forModel(id)
+            try expect(caps.batchPrompt(initial: nil, vocabulary: words, context: nil) == nil, "\(id) gets no prompt")
+            try expect(caps.keywords(from: [], vocabulary: words).isEmpty, "\(id) gets no keywords")
+        }
+
+        try expect(VocabularyHint.list(of: ["Inc.", "  Node  js "], maxUTF8Bytes: 100) == "Inc., Node js.",
+                   "terms are single-spaced and the list ends on a period")
+        try expect(VocabularyHint.list(of: ["Ends."], maxUTF8Bytes: 100) == "Ends.", "no doubled period")
+        try expect(VocabularyHint.list(of: ["Kubernetes"], maxUTF8Bytes: 10) == nil, "nothing that doesn't fit")
+        try expect(VocabularyHint.prompt(initial: "Hi", vocabulary: [], context: nil) == "Hi", "no words, the prompt as it was")
     }
 
     // MARK: - Capabilities

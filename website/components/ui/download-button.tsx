@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DMG_URL, SITE_URL } from "@/lib/constants";
+import { canInstallHere, useDeviceCheck } from "@/lib/platform";
 import { showStarPrompt } from "@/components/star-prompt";
 import { Icon } from "@/components/ui/icon";
 
@@ -22,22 +23,6 @@ type DownloadButtonProps = {
 const SHARE_URL = `${SITE_URL}/`;
 const COPIED = "Link copied — open it on your Mac";
 
-/* A .dmg is useless on a phone, a PC or an iPad, so those visitors get a way to
- * move the link to their Mac instead. iPadOS reports itself as a Mac, but no Mac
- * has a multi-touch screen. Crawlers keep the real download link. */
-function canInstallHere(): boolean {
-  const ua = navigator.userAgent;
-  if (/bot|crawl|spider|slurp|lighthouse/i.test(ua)) return true;
-  const platform =
-    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
-    navigator.platform ??
-    "";
-  const mac = /mac/i.test(platform) || /Macintosh/.test(ua);
-  return mac && navigator.maxTouchPoints <= 1;
-}
-
-const subscribe = () => () => {};
-
 /** The site-wide primary download CTA. Server HTML is always the plain DMG link,
  *  so it works without JavaScript and hydrates without a mismatch; the
  *  "Send to your Mac" variant only replaces it on the client. */
@@ -49,7 +34,7 @@ export function DownloadButton({
   variant = "primary",
   icon = true,
 }: DownloadButtonProps) {
-  const installable = useSyncExternalStore(subscribe, canInstallHere, () => true);
+  const installable = useDeviceCheck(canInstallHere, true);
   const [status, setStatus] = useState("");
   const resetTimer = useRef<number | undefined>(undefined);
 

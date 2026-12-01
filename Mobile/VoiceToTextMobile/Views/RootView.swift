@@ -1,14 +1,17 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var path = NavigationPath()
     @State private var query = ""
     @State private var showSettings = false
     @State private var showFilePicker = false
     @State private var showRecorder = false
-    @State private var alert: String?
+    @State private var problem: RootProblem?
     @AppStorage("home.recordDestination") private var destinationID = ""
 
     private var library: Library { Library.shared }
@@ -24,6 +27,7 @@ struct RootView: View {
                     LibraryList(query: query)
                 }
             }
+                .overlay(alignment: .bottom) { undoToast }
                 .navigationTitle("Recordings")
                 .navigationDestination(for: UUID.self) { id in
                     DetailView(id: id, openSettings: { showSettings = true })
@@ -60,13 +64,19 @@ struct RootView: View {
             case .success(let url):
                 Task { await importer.importFile(url) }
             case .failure(let error):
-                alert = error.localizedDescription
+                problem = .importFailed(error.localizedDescription)
             }
         }
-        .alert("Something went wrong", isPresented: alertBinding) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(alert ?? importer.failure ?? "")
+        .alert(shownProblem?.title ?? "", isPresented: problemBinding, presenting: shownProblem) { shown in
+            if shown == .microphoneOff {
+                Button("Not Now", role: .cancel) {}
+                Button("Open Settings") { openAppSettings() }
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { shown in
+            Text(shown.message)
         }
         .onChange(of: destination?.id) {
             guard let destination, destination.conversationsLoaded else { return }
@@ -75,7 +85,9 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active: remote.setForeground(true)
-            case .background: remote.setForeground(false)
+            case .background:
+                remote.setForeground(false)
+                library.commitPendingDeletion()
             default: break
             }
         }
@@ -102,10 +114,34 @@ struct RootView: View {
         }
     }
 
-    private var alertBinding: Binding<Bool> {
+    private var shownProblem: RootProblem? {
+        problem ?? importer.failure.map(RootProblem.importFailed)
+    }
+
+    private var problemBinding: Binding<Bool> {
         Binding(
-            get: { alert != nil || importer.failure != nil },
-            set: { if !$0 { alert = nil; importer.failure = nil } }
+            get: { shownProblem != nil },
+            set: { if !$0 { problem = nil; importer.failure = nil } }
+        )
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
+    }
+
+    private var undoToast: some View {
+        ZStack {
+            if let pending = library.pendingDeletion {
+                UndoDeleteToast(pending: pending) { library.undoPendingDeletion() }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.86),
+            value: library.pendingDeletion
         )
     }
 
@@ -184,8 +220,10 @@ struct RootView: View {
             do {
                 try await Recorder.shared.start()
                 showRecorder = true
+            } catch RecorderError.microphoneDenied {
+                problem = .microphoneOff
             } catch {
-                alert = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                problem = .recordingFailed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             }
         }
     }
@@ -193,16 +231,128 @@ struct RootView: View {
     private func finishRecording(transcribe: Bool = true) {
         showRecorder = false
         guard let finished = Recorder.shared.stop() else {
-            alert = "Nothing was recorded."
+            problem = .nothingRecorded
             return
         }
         guard transcribe else {
-            library.addPending(id: finished.id, durationSeconds: finished.duration, status: .savedForLater)
+            library.addPending(
+                id: finished.id,
+                durationSeconds: finished.duration,
+                status: .savedForLater,
+                markers: finished.markers
+            )
             return
         }
-        library.addPending(id: finished.id, durationSeconds: finished.duration)
+        library.addPending(id: finished.id, durationSeconds: finished.duration, markers: finished.markers)
         Transcriber.shared.enqueue(finished.id)
         path = NavigationPath([finished.id])
+    }
+}
+
+/// What the home screen's one alert can be about, each with a title that
+/// says what failed. A denied microphone gets a way to fix it.
+enum RootProblem: Equatable {
+    case microphoneOff
+    case recordingFailed(String)
+    case nothingRecorded
+    case importFailed(String)
+
+    var title: String {
+        switch self {
+        case .microphoneOff: return "Microphone is off for Voice to Text"
+        case .recordingFailed: return "Couldn't start recording"
+        case .nothingRecorded: return "Nothing was recorded"
+        case .importFailed: return "Couldn't import the file"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .microphoneOff:
+            return "Turn it on in Settings to record. Your audio is transcribed on this iPhone and stays here."
+        case .recordingFailed(let reason), .importFailed(let reason):
+            return reason
+        case .nothingRecorded:
+            return "No audio was captured, so there was nothing to save."
+        }
+    }
+}
+
+/// The floating notice after a swipe-to-delete: what went, and an Undo whose
+/// ring drains over the window. Spoken for VoiceOver, since an overlay
+/// appearing isn't announced on its own.
+struct UndoDeleteToast: View {
+    let pending: Library.PendingDeletion
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "trash")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(action: undo) {
+                HStack(spacing: 6) {
+                    UndoRing(deadline: pending.deadline, window: pending.window)
+                    Text("Undo")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(.systemBackground))
+                .padding(.horizontal, 13)
+                .frame(height: 34)
+                .background(Color(.label), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Undo delete")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .frame(height: 46)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(.regularMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(Color(.label).opacity(0.1), lineWidth: 0.5) }
+        .shadow(color: .black.opacity(0.14), radius: 18, y: 6)
+        .onAppear { announce() }
+        .onChange(of: pending.ids) { announce() }
+    }
+
+    private var title: String {
+        pending.ids.count == 1 ? "Recording deleted" : "\(pending.ids.count) recordings deleted"
+    }
+
+    private func announce() {
+        var message = AttributedString(title + ". Undo available.")
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
+    }
+}
+
+private struct UndoRing: View {
+    let deadline: Date
+    let window: TimeInterval
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : 1.0 / 30)) { context in
+            let remaining = max(deadline.timeIntervalSince(context.date), 0)
+            let fraction = min((reduceMotion ? remaining.rounded(.up) : remaining) / max(window, 0.1), 1)
+            ZStack {
+                Circle()
+                    .stroke(lineWidth: 1.75)
+                    .opacity(0.25)
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 12, height: 12)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -315,12 +465,13 @@ struct LibraryList: View {
 
     var body: some View {
         let searching = HistorySearch.isActive(query)
-        let shown = searching ? HistorySearch.filter(library.entries, query: query) : library.entries
+        let visible = library.visibleEntries
+        let shown = searching ? HistorySearch.filter(visible, query: query) : visible
 
         List {
             ModelBanner()
 
-            if library.entries.isEmpty {
+            if visible.isEmpty {
                 ContentUnavailableView(
                     "No recordings yet",
                     systemImage: "waveform",
@@ -346,11 +497,8 @@ struct LibraryList: View {
     }
 
     private func delete(_ offsets: IndexSet, from entries: [RecordingHistoryEntry]) {
-        for index in offsets {
-            let id = entries[index].id
-            Transcriber.shared.forget(id)
-            library.delete(id: id)
-        }
+        let window = UIAccessibility.isVoiceOverRunning ? 10 : Library.undoWindow
+        library.deleteWithUndo(ids: offsets.map { entries[$0].id }, window: window)
     }
 }
 

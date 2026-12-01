@@ -37,6 +37,52 @@ nonisolated struct TermCorrection: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// How often a correction has changed a transcript, which Settings shows
+/// under it so one that no longer earns its place can be spotted and
+/// removed. Kept beside the list, keyed by the correction's id, rather than
+/// in `TermCorrection`: a count changes with every dictation, and the list
+/// is what the review card's proposals and Undo compare and put back.
+nonisolated struct TermCorrectionUsage: Codable, Hashable, Sendable {
+    /// Transcripts it changed, counted per replacement made
+    /// (`TermCorrections.Prepared.fixes`).
+    var fixes: Int = 0
+    var lastFixed: Date?
+    /// When counting began: when the correction was added, or, for one
+    /// older than the count, the first launch that kept one.
+    var since: Date
+
+    /// Days without a fix after which a correction reads as not needed.
+    static let staleDays = 60
+
+    /// "Fixed 14 times · last today", "Fixed once · last 3 days ago", "Not
+    /// needed in 60 days". Days are calendar days, so a fix last night is
+    /// "yesterday" this morning.
+    func caption(now: Date, calendar: Calendar = .current) -> String {
+        let stale = "not needed in \(Self.staleDays) days"
+        guard fixes > 0, let lastFixed else {
+            return Self.days(from: since, to: now, calendar: calendar) >= Self.staleDays
+                ? "Not needed in \(Self.staleDays) days"
+                : "Not needed yet"
+        }
+        let count = fixes == 1 ? "Fixed once" : "Fixed \(fixes.formatted()) times"
+        let ago = Self.days(from: lastFixed, to: now, calendar: calendar)
+        switch ago {
+        case ..<1: return "\(count) · last today"
+        case 1: return "\(count) · last yesterday"
+        case ..<Self.staleDays: return "\(count) · last \(ago) days ago"
+        default: return "\(count) · \(stale)"
+        }
+    }
+
+    private static func days(from start: Date, to end: Date, calendar: Calendar) -> Int {
+        calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: start),
+            to: calendar.startOfDay(for: end)
+        ).day ?? 0
+    }
+}
+
 /// Applies corrections to a transcript. Pure and Foundation-only so
 /// `Tests/TermCorrectionHarness.swift` can compile it standalone.
 nonisolated enum TermCorrections {
@@ -70,6 +116,8 @@ nonisolated enum TermCorrections {
     /// once, each matcher built the first time its phrase turns up.
     struct Prepared {
         private struct Rule {
+            /// The correction's, so a fix it makes counts for it.
+            let id: UUID
             let words: [Substring]
             /// The phrase's length, which decides between overlapping matches.
             let length: Int
@@ -82,6 +130,13 @@ nonisolated enum TermCorrections {
 
         private var rules: [Rule]
 
+        /// How many times each correction, by id, has changed the texts made
+        /// so far — what Settings shows as "Fixed 14 times". A match the
+        /// engine already spelled as the replacement changes nothing and
+        /// isn't counted, so a correction stops adding up once the model
+        /// hears its term right.
+        private(set) var fixes: [UUID: Int] = [:]
+
         init(_ corrections: [TermCorrection]) {
             rules = corrections
                 .map { (correction: $0, length: $0.heard.count) }
@@ -91,6 +146,7 @@ nonisolated enum TermCorrections {
                     let words = entry.correction.heard.split(whereSeparator: \.isWhitespace)
                     guard let first = words.first else { return nil }
                     return Rule(
+                        id: entry.correction.id,
                         words: words,
                         length: entry.length,
                         needle: Array(first.lowercased().utf8),
@@ -136,6 +192,9 @@ nonisolated enum TermCorrections {
                 guard let match = Range(range, in: text) else { continue }
                 result += text[rest..<match.lowerBound]
                 result += rules[rule].replacement
+                if text[match] != rules[rule].replacement {
+                    fixes[rules[rule].id, default: 0] += 1
+                }
                 rest = match.upperBound
             }
             result += text[rest...]
@@ -167,6 +226,33 @@ nonisolated enum TermCorrections {
                 }
             } ?? true
         }
+    }
+
+    /// The words to hint to the model (Settings → Corrections → Vocabulary):
+    /// what each usable correction writes, in list order, then the words the
+    /// user added, less the ones they took out — `removed` holds `key`s. Each
+    /// phrase once, as first spelled. Filled from the corrections because a
+    /// term worth fixing is worth asking for: heard right the first time it
+    /// needs no fix, and a new mishearing no correction knows yet doesn't
+    /// slip through.
+    static func vocabulary(from corrections: [TermCorrection], added: [String], removed: Set<String>) -> [String] {
+        var seen = removed
+        var words: [String] = []
+        for phrase in corrections.filter(\.isUsable).map(\.replacement) + added.map(normalized) {
+            guard !phrase.isEmpty, seen.insert(key(phrase)).inserted else { continue }
+            words.append(phrase)
+        }
+        return words
+    }
+
+    /// The words typed into Add Word, where several can go at once,
+    /// separated by commas, semicolons or lines. A comma never stays inside
+    /// a word: the engines are sent the vocabulary as a comma-separated list,
+    /// where it would split the word in two.
+    static func vocabularyEntries(in text: String) -> [String] {
+        text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline })
+            .map { normalized(String($0)) }
+            .filter { !$0.isEmpty }
     }
 
     /// A phrase as it is stored: NFC, trimmed, single-spaced.

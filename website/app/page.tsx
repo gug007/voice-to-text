@@ -178,8 +178,8 @@ export default async function Home() {
       <Nav />
       <main id="main" tabIndex={-1}>
         <Hero release={release} />
-        <Story />
         <Demo />
+        <Story />
         <Conversations />
         <IPhone />
         <Features />

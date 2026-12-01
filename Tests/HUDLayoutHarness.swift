@@ -1,0 +1,157 @@
+import AppKit
+import Foundation
+
+// Compiled with DesignSystem/Tokens.swift and UI/HUDLayout.swift. The stand-ins
+// below are the few app types HUDLayout reads, cut down to what it reads.
+
+nonisolated enum LiveHUDMode: Sendable, Equatable {
+    case preparing, recording, resumeRecording, transcribing, reviewing, failed, discarded
+}
+
+nonisolated enum HUDSize: String, Sendable {
+    case small, medium, large
+}
+
+nonisolated enum AudioConfig {
+    static let targetSampleRate: Double = 16_000
+}
+
+nonisolated enum UndoCountdownRing {
+    static let diameter: CGFloat = 12
+}
+
+@MainActor
+final class LiveHUDState {
+    var mode: LiveHUDMode = .reviewing
+    var showsLiveText = false
+    var reviewShowsActions = true
+    var salvagedSampleCount = 0
+    var reviewBanner: String?
+    var resumedSession = false
+    var hudSize: HUDSize = .large
+    var reviewTextHeight: CGFloat = 0
+    var reviewCardCeiling: CGFloat = 600
+    var noticeWidth: CGFloat = HUDMetrics.noticeWidth
+}
+
+struct HUDLayoutHarnessFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
+private func expect(_ condition: Bool, _ message: String) throws {
+    if !condition {
+        throw HUDLayoutHarnessFailure(description: message)
+    }
+}
+
+/// `ReviewEditorSizing.naturalHeight` for `lines` lines of the 15pt editor
+/// font: the lines, the 12pt inset above and below, and 2pt of slack.
+private func naturalHeight(lines: Int) -> CGFloat {
+    let font = NSFont.systemFont(ofSize: 15)
+    let line = (font.ascender - font.descender + font.leading).rounded(.up)
+    return (CGFloat(lines) * line + 12 * 2 + 2).rounded(.up)
+}
+
+@main
+struct HUDLayoutHarness {
+    @MainActor
+    static func main() throws {
+        try aShortTakeGetsAShortEditor()
+        try aLongTakeGrowsToTheCeilingAndNoFurther()
+        try theOldHeightStaysReachableOnAShortScreen()
+        try resumeNeverMovesTheTranscript()
+        try theFailureCardKeepsItsHeight()
+        print("HUDLayoutHarness: all checks passed")
+    }
+
+    @MainActor
+    private static func layout(
+        _ mode: LiveHUDMode,
+        lines: Int,
+        chips: Bool,
+        banner: Bool = false,
+        ceiling: CGFloat = 600
+    ) -> HUDLayout {
+        let state = LiveHUDState()
+        state.mode = mode
+        state.reviewShowsActions = chips
+        state.reviewBanner = banner ? "Resume heard nothing." : nil
+        state.resumedSession = mode == .resumeRecording || mode == .transcribing
+        state.reviewTextHeight = lines == 0 ? 0 : naturalHeight(lines: lines)
+        state.reviewCardCeiling = ceiling
+        return HUDLayout(state: state)
+    }
+
+    @MainActor
+    private static func aShortTakeGetsAShortEditor() throws {
+        for chips in [true, false] {
+            let floor = HUDLayout.editorFloor(showsChips: chips)
+            let oneLine = layout(.reviewing, lines: 1, chips: chips)
+            try expect(oneLine.editorHeight == floor, "one line, chips \(chips): editor \(oneLine.editorHeight), expected the floor \(floor)")
+            try expect(oneLine.editorHeight < HUDMetrics.editorHeight, "one line, chips \(chips): editor is not shorter than the old \(HUDMetrics.editorHeight)")
+            try expect(naturalHeight(lines: 2) <= floor, "chips \(chips): two lines (\(naturalHeight(lines: 2))) don't fit the floor \(floor)")
+            let empty = layout(.reviewing, lines: 0, chips: chips)
+            try expect(empty.editorHeight == floor, "empty, chips \(chips): editor \(empty.editorHeight), expected the floor")
+            let fourLines = layout(.reviewing, lines: 4, chips: chips)
+            try expect(fourLines.editorHeight == max(floor, naturalHeight(lines: 4)), "four lines, chips \(chips): editor \(fourLines.editorHeight)")
+            let card = fourLines.estimatedCardSize.height
+            try expect(card == HUDLayout.reviewChrome(showsChips: chips) + fourLines.editorHeight, "four lines, chips \(chips): card \(card) is not chrome + editor")
+        }
+        try expect(HUDLayout.editorFloor(showsChips: true) == HUDMetrics.editorMinHeight, "with chips the floor should be the two-line minimum")
+    }
+
+    @MainActor
+    private static func aLongTakeGrowsToTheCeilingAndNoFurther() throws {
+        let ceiling: CGFloat = 520
+        let long = layout(.reviewing, lines: 60, chips: true, ceiling: ceiling)
+        try expect(long.estimatedCardSize.height == ceiling, "a long take's card is \(long.estimatedCardSize.height), expected the ceiling \(ceiling)")
+    }
+
+    @MainActor
+    private static func theOldHeightStaysReachableOnAShortScreen() throws {
+        let tiny = layout(.reviewing, lines: 60, chips: true, ceiling: 0)
+        try expect(tiny.editorHeight == HUDMetrics.editorHeight, "with no ceiling the editor is \(tiny.editorHeight), expected \(HUDMetrics.editorHeight)")
+    }
+
+    /// The card's anchor is its bottom edge, so "the text does not move"
+    /// means the text's top stays the same distance above that edge. Resume
+    /// clears the review banner (`showResumeRecording`), so the resumed take
+    /// never has one; the review card may.
+    @MainActor
+    private static func resumeNeverMovesTheTranscript() throws {
+        let inset = HUDMetrics.inset
+        let bannerRow = HUDMetrics.bannerHeight + HUDMetrics.gap
+        for chips in [true, false] {
+            for banner in [false, true] {
+                for lines in [0, 1, 2, 3, 5, 9, 30, 80] {
+                    let label = "chips \(chips), banner \(banner), \(lines) lines"
+                    let review = layout(.reviewing, lines: lines, chips: chips, banner: banner)
+                    let reviewTextTop = review.estimatedCardSize.height - inset - (banner ? bannerRow : 0)
+                    for mode in [LiveHUDMode.resumeRecording, .transcribing] {
+                        let resumed = layout(mode, lines: lines, chips: chips)
+                        let resumedTextTop = resumed.estimatedCardSize.height - inset
+                        try expect(
+                            resumedTextTop == reviewTextTop,
+                            "\(label), \(mode): the text's top moves from \(reviewTextTop) to \(resumedTextTop) above the bottom edge"
+                        )
+                        if mode == .resumeRecording {
+                            try expect(
+                                resumed.resumeTranscriptHeight >= HUDMetrics.resumeTextHeight,
+                                "\(label): resumed transcript gets \(resumed.resumeTranscriptHeight), under its two lines"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private static func theFailureCardKeepsItsHeight() throws {
+        for chips in [true, false] {
+            let failed = layout(.failed, lines: 0, chips: chips)
+            let old = chips ? HUDMetrics.reviewChipsMinHeight : HUDMetrics.reviewMinHeight
+            try expect(failed.minHeight == old, "failure card, chips \(chips): \(failed.minHeight), expected \(old)")
+        }
+    }
+}

@@ -2752,10 +2752,7 @@ final class DictationController {
         }
         guard runID == transcriptionRunID else { return }
 
-        let processed = TranscriptPostProcessor.process(
-            rawText,
-            corrections: TermCorrectionStore.shared.corrections
-        )
+        let processed = TermCorrectionStore.shared.postProcess(rawText)
         if processed.isEmpty {
             // An engine that ran fine and wrote nothing heard nothing worth
             // keeping — room noise the gate let through, a stray press. Like a

@@ -5,6 +5,7 @@ struct SettingsView: View {
     @State private var draftKey = ""
     @State private var keyError: String?
     @State private var confirmDeleteModel = false
+    @AppStorage(Insights.autoSummarizeKey) private var summarizeNewRecordings = false
 
     var body: some View {
         let transcriber = Transcriber.shared
@@ -39,34 +40,66 @@ struct SettingsView: View {
                 Section {
                     if let suffix = keys.suffix {
                         LabeledContent("API key", value: "•••• \(suffix)")
-                        Button("Remove key", role: .destructive) { keys.clear() }
-                    } else {
-                        SecureField("sk-…", text: $draftKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("Save key") {
-                            if keys.set(draftKey) {
-                                draftKey = ""
-                                keyError = nil
-                            } else {
-                                keyError = "The key couldn't be saved."
+                        keyStatus(keys)
+                        LabeledContent("Model", value: OpenAIChat.modelId)
+                        Toggle(isOn: $summarizeNewRecordings) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Summarize new recordings")
+                                Text("Summary and Action Items, for recordings over a minute")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        .disabled(draftKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .tint(Palette.ready)
+                        Button("Remove key", role: .destructive) { keys.clear() }
+                    } else {
+                        HStack(spacing: 10) {
+                            SecureField("sk-…", text: $draftKey)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .disabled(keys.isChecking)
+                            if draftKey.isEmpty {
+                                PasteButton(payloadType: String.self) { strings in
+                                    let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                                    Task { @MainActor in
+                                        draftKey = pasted
+                                        keyError = nil
+                                    }
+                                }
+                                .labelStyle(.titleAndIcon)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                            }
+                        }
+                        Button {
+                            Task { await saveKey() }
+                        } label: {
+                            if keys.isChecking {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                    Text("Checking with OpenAI…")
+                                }
+                            } else {
+                                Text("Save key")
+                            }
+                        }
+                        .disabled(draftKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || keys.isChecking)
                         if let keyError {
-                            Text(keyError).font(.footnote).foregroundStyle(Palette.live)
+                            Label(keyError, systemImage: "exclamationmark.triangle")
+                                .font(.footnote)
+                                .foregroundStyle(Palette.live)
                         }
                     }
                 } header: {
                     Text("OpenAI")
                 } footer: {
-                    Text("Only Summary and Action Items use this key. They send the transcript text to OpenAI and are billed to your account. The key is kept in this iPhone's Keychain.")
+                    Text(openAIFooter(hasKey: keys.hasKey))
                 }
 
                 MacSettingsSection()
 
                 Section("Storage") {
-                    LabeledContent("Recordings", value: "\(library.entries.count)")
+                    LabeledContent("Recordings", value: "\(library.visibleEntries.count)")
                     LabeledContent(
                         "Space used",
                         value: ByteCountFormatter.string(fromByteCount: library.diskUsageBytes, countStyle: .file)
@@ -106,6 +139,55 @@ struct SettingsView: View {
                 if page == nil, case .needsLogin = MacRemote.shared.tailnet.state { MacRemote.shared.cancelSignIn() }
             }
         )
+    }
+
+    private func saveKey() async {
+        let refusal = await OpenAIKeyStore.shared.save(draftKey)
+        keyError = refusal
+        if refusal == nil { draftKey = "" }
+    }
+
+    private func openAIFooter(hasKey: Bool) -> String {
+        let base = "Only Summary and Action Items use this key. They send the transcript text to OpenAI and are billed to your account. The key is kept in this iPhone's Keychain."
+        guard hasKey, summarizeNewRecordings else { return base }
+        return base + " With Summarize new recordings on, each new transcript is sent as soon as it's made."
+    }
+
+    @ViewBuilder
+    private func keyStatus(_ keys: OpenAIKeyStore) -> some View {
+        if keys.isChecking {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Checking with OpenAI…").foregroundStyle(.secondary)
+            }
+        } else if let check = keys.check {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                switch check {
+                case .works:
+                    Label {
+                        Text("Key works")
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.ready)
+                    }
+                case .rejected(let message), .problem(let message):
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.live)
+                case .unchecked(let message):
+                    Label(message, systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if check != .works {
+                    Spacer(minLength: 4)
+                    Button("Check again") { Task { await keys.recheck() } }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.borderless)
+                }
+            }
+        } else {
+            Button("Check key") { Task { await keys.recheck() } }
+        }
     }
 
     private func modelStatus(_ state: Transcriber.ModelState) -> String {

@@ -63,7 +63,7 @@
 .note {
   margin-top: 16px;
   padding-left: 12px;
-  border-left: 2px solid color-mix(in srgb, var(--brand-end) 55%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   font-size: 14px;
   line-height: 1.55;
   color: var(--text-muted);

@@ -11,7 +11,9 @@ import SwiftUI
 //   2. The HUD cards — `glassCard` in `UI/LiveHUDView.swift`, worn by both the
 //      dictation card and the conversation card through `HUDCardChrome` (one
 //      chrome, so one call site; the card and its Reduce-Transparency sibling
-//      are one surface presented two ways).
+//      are one surface presented two ways). The call prompt is the
+//      conversation card's other content, in the same panel and the same
+//      chrome — not a fifth surface.
 //   3. The undo toast — `Settings/UndoDeletionToast.swift`.
 //   4. Popovers — `Settings/MinimalDropdown.swift` (`DropdownPopup`, which is
 //      both the dropdown's own popup AND the RecordingRow regenerate menu) and

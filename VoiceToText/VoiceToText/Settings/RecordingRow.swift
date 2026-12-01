@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// History's multi-select hooks for one row. Nil in Conversations, which has
-/// no selection mode, so its rows keep every click they always had.
+/// History's selection hooks for one row: Select…'s multi-select, and the
+/// keyboard selection the arrow keys move. Nil in Conversations, which has
+/// neither, so its rows keep every click they always had.
 struct RecordingRowSelection {
     let isSelecting: Bool
     let isSelected: Bool
@@ -10,6 +11,12 @@ struct RecordingRowSelection {
     let onToggle: () -> Void
     /// A ⇧-click: selects through to this row.
     let onExtend: () -> Void
+    /// The row the arrow keys are on, while the list has focus. Drawn as a
+    /// ring; outside Select…, which has its own. Asked from the row's body, so
+    /// a moving cursor redraws rows without redrawing the pane.
+    var isCurrent: () -> Bool = { false }
+    /// A plain click on the row's top line: puts the arrow keys on this row.
+    var onClick: () -> Void = {}
 }
 
 // MARK: - Row date
@@ -150,6 +157,8 @@ struct RecordingRow: View {
 
     private var isSelecting: Bool { selection?.isSelecting ?? false }
 
+    private var isCurrent: Bool { selection?.isCurrent() == true && !isSelecting }
+
     /// The dictation that saved this row is still transcribing it. Until then
     /// the row says it is working, and offers nothing that would race it.
     private var isInFlight: Bool {
@@ -218,9 +227,18 @@ struct RecordingRow: View {
 
                 summaryColumn
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(isCurrent ? .isSelected : [])
 
                 trailingActions(hasSpeakers: hasSpeakers)
             }
+            // Any click on the top line — play, the text, a control — puts the
+            // arrow keys here, alongside whatever the click does. The open
+            // content below is left out, so selecting transcript text keeps
+            // that text's own ⌘C.
+            .simultaneousGesture(
+                TapGesture().onEnded { if !isSelecting { selection?.onClick() } },
+                including: selection != nil ? .all : .subviews
+            )
 
             detailSection
         }
@@ -231,6 +249,8 @@ struct RecordingRow: View {
             if selection?.isSelected == true, isSelecting {
                 ConcentricRectangle(inset: Space.s2) { $0.fill(Palette.wellFill) }
                     .padding(Space.s2)
+            } else if isCurrent {
+                keyboardSelectionRing
             }
         }
         .contentShape(Rectangle())
@@ -458,6 +478,17 @@ struct RecordingRow: View {
         return String(trimmed[..<end.lowerBound]) + "."
     }
 
+    /// The keyboard selection: the plate's hover fill inside the HUD's focus
+    /// ring (2pt of accent — ink — at 60%, solid under Increase Contrast), at
+    /// the Select… wash's inset so the two selections share a shape.
+    private var keyboardSelectionRing: some View {
+        ConcentricRectangle(inset: Space.s2) { shape in
+            shape.fill(Palette.plateHover(increaseContrast: increaseContrast))
+                .overlay(shape.strokeBorder(Palette.accent.opacity(increaseContrast ? 1 : 0.6), lineWidth: 2))
+        }
+        .padding(Space.s2)
+    }
+
     /// Stands in for the play tile while selecting, at the same size so the
     /// row doesn't shift. A real toggle named by the row's date, so VoiceOver
     /// and the keyboard can select without the click target over the row.
@@ -585,6 +616,7 @@ struct RecordingRow: View {
 
         Divider()
 
+        exportMenu
         Button("Show in Finder", action: revealAudio)
 
         if let original = entry.originalAudio {
@@ -601,6 +633,25 @@ struct RecordingRow: View {
             Divider()
             Button("Delete", role: .destructive, action: onDelete)
         }
+    }
+
+    /// Export ▸: the active transcript as a document or as text, and the audio
+    /// as it is on disk. A row without a transcript has only its audio to
+    /// give.
+    private var exportMenu: some View {
+        Menu("Export") {
+            Group {
+                Button(TranscriptExport.Format.markdown.menuTitle) { export(.markdown) }
+                Button(TranscriptExport.Format.plainText.menuTitle) { export(.plainText) }
+            }
+            .disabled(entry.transcriptIsPlaceholder)
+            Divider()
+            Button(RecordingExport.audioMenuTitle(for: entry)) { RecordingExport.saveAudio(entry) }
+        }
+    }
+
+    private func export(_ format: TranscriptExport.Format) {
+        RecordingExport.save(entry, as: format, modelLabel: modelLabel)
     }
 
     /// A popover asked for while its menu is still closing is dropped, so the
@@ -647,7 +698,7 @@ struct RecordingRow: View {
         guard !entry.transcriptIsPlaceholder else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(displayText(entry.transcript), forType: .string)
+        pasteboard.setString(entry.displayTranscript, forType: .string)
         copied = true
         AccessibilityNotification.Announcement("Copied").post()
         copyResetTask?.cancel()
@@ -924,7 +975,7 @@ struct RecordingRow: View {
             }
         } else {
             TranscriptBlockView(
-                text: displayText(entry.transcript),
+                text: entry.displayTranscript,
                 highlight: highlight,
                 collapsedLineLimit: lineLimit,
                 header: nil

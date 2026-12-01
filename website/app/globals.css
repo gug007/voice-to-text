@@ -65,13 +65,14 @@
   --text-faint: #5E636D;
 
   /* Accent + status */
-  /* Accent sits on the locked wave's own violet axis (hue ~258) at full
-     saturation, so the gradient reads as the brand rather than an orphan.
-     6.8:1 on --bg; white on it is 6.8:1. */
-  --accent: #672FE2;
+  /* Ink & Signal, the app's palette since 2026-10-15: the accent IS the ink, so
+     links, focus rings, badges and icon tiles carry no hue. Colour is reserved
+     for signals: --hud-live (recording) and --ready (happens / ready). The
+     locked brand wave above appears only on the hero wave and the app mark. */
+  --accent: #19152A;
   --accent-solid: var(--accent);
-  --accent-hover: #5616C7;
-  --accent-soft: rgba(103, 47, 226, .11);
+  --accent-hover: #000000;
+  --accent-soft: rgba(25, 21, 42, .07);
   --accent-muted: var(--accent-soft);
   --accent-ink: #FFFFFF;
   --ready: #006663;
@@ -154,8 +155,8 @@
   --shadow-macos: 0 40px 80px -36px rgba(21, 22, 26, .35), 0 8px 24px -12px rgba(21, 22, 26, .12);
   --plate-ring: 0 0 0 1px var(--border);
 
-  --hero-halo: rgba(103, 47, 226, .07);
-  --hero-grid: rgba(58, 50, 110, .06);
+  --hero-halo: rgba(25, 21, 42, .035);
+  --hero-grid: rgba(25, 21, 42, .05);
 
   --hud-bg: rgba(24, 25, 29, .94);
   --hud-shadow: 0 30px 60px -24px rgba(21, 22, 26, .45);
@@ -210,17 +211,17 @@
     --text-secondary: #BEC3CA;
     --text-muted: #A4AAB2;
     --text-faint: #9BA0A9;
-    --accent: #A699FF;
-    --accent-hover: #BCB5FE;
-    --accent-soft: rgba(166, 153, 255, .17);
-    --accent-ink: #150F24;
+    --accent: #F0EFF9;
+    --accent-hover: #FFFFFF;
+    --accent-soft: rgba(240, 239, 249, .10);
+    --accent-ink: #0E1014;
     --ready: #20B3AB;
     --shadow-1: 0 1px 2px rgba(0, 0, 0, .5), 0 10px 26px -16px rgba(0, 0, 0, .8);
     --shadow-2: 0 2px 8px rgba(0, 0, 0, .55), 0 40px 70px -34px rgba(0, 0, 0, .9);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .5);
     --shadow-macos: 0 40px 80px -36px rgba(0, 0, 0, .8), 0 8px 24px -12px rgba(0, 0, 0, .4);
-    --hero-halo: rgba(166, 153, 255, .06);
-    --hero-grid: rgba(176, 168, 255, .05);
+    --hero-halo: rgba(240, 239, 249, .035);
+    --hero-grid: rgba(216, 224, 255, .05);
     --hud-bg: rgba(25, 28, 34, .96);
     --hud-shadow: 0 30px 60px -20px rgba(0, 0, 0, .7);
   }
@@ -251,17 +252,17 @@
   --text-secondary: #BEC3CA;
   --text-muted: #A4AAB2;
   --text-faint: #9BA0A9;
-  --accent: #A699FF;
-  --accent-hover: #BCB5FE;
-  --accent-soft: rgba(166, 153, 255, .17);
-  --accent-ink: #150F24;
+  --accent: #F0EFF9;
+  --accent-hover: #FFFFFF;
+  --accent-soft: rgba(240, 239, 249, .10);
+  --accent-ink: #0E1014;
   --ready: #20B3AB;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .5), 0 10px 26px -16px rgba(0, 0, 0, .8);
   --shadow-2: 0 2px 8px rgba(0, 0, 0, .55), 0 40px 70px -34px rgba(0, 0, 0, .9);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .5);
   --shadow-macos: 0 40px 80px -36px rgba(0, 0, 0, .8), 0 8px 24px -12px rgba(0, 0, 0, .4);
-  --hero-halo: rgba(166, 153, 255, .06);
-  --hero-grid: rgba(176, 168, 255, .05);
+  --hero-halo: rgba(240, 239, 249, .035);
+  --hero-grid: rgba(216, 224, 255, .05);
   --hud-bg: rgba(25, 28, 34, .96);
   --hud-shadow: 0 30px 60px -20px rgba(0, 0, 0, .7);
 }
@@ -292,17 +293,17 @@
   --text-secondary: #3D434E;
   --text-muted: #515762;
   --text-faint: #5E636D;
-  --accent: #672FE2;
-  --accent-hover: #5616C7;
-  --accent-soft: rgba(103, 47, 226, .11);
+  --accent: #19152A;
+  --accent-hover: #000000;
+  --accent-soft: rgba(25, 21, 42, .07);
   --accent-ink: #FFFFFF;
   --ready: #006663;
   --shadow-1: 0 1px 2px rgba(21, 22, 26, .05), 0 8px 24px -14px rgba(21, 22, 26, .28);
   --shadow-2: 0 2px 6px rgba(21, 22, 26, .06), 0 30px 60px -30px rgba(21, 22, 26, .42);
   --shadow-sm: 0 1px 2px rgba(21, 22, 26, .05);
   --shadow-macos: 0 40px 80px -36px rgba(21, 22, 26, .35), 0 8px 24px -12px rgba(21, 22, 26, .12);
-  --hero-halo: rgba(103, 47, 226, .07);
-  --hero-grid: rgba(58, 50, 110, .06);
+  --hero-halo: rgba(25, 21, 42, .035);
+  --hero-grid: rgba(25, 21, 42, .05);
   --hud-bg: rgba(24, 25, 29, .94);
   --hud-shadow: 0 30px 60px -24px rgba(21, 22, 26, .45);
 }
@@ -468,10 +469,9 @@ button { font-family: inherit; }
   font-size: 11px;
   font-weight: var(--fw-medium);
   letter-spacing: .02em;
-  color: #0F1014;
+  color: var(--accent-ink);
   border: 1px solid transparent;
-  background: linear-gradient(155deg, var(--brand-start), var(--brand-end));
-  box-shadow: 0 3px 12px -4px var(--brand-end);
+  background: var(--accent);
 }
 .kicker__n + span::before {
   content: "";
@@ -1244,6 +1244,31 @@ span.brand__mark {
   background: var(--surface);
 }
 .tick { width: 11px; height: 11px; flex: none; color: var(--ready); }
+/* Phones: six centred pills stacked one per line cost ~230px, so the same items
+   become a borderless two-column checklist. On an iPhone the "Also on iPhone"
+   item (IPhoneTrustItem) moves first and opens the App Store. */
+@media (max-width: 640px) {
+  .hero__trust {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    width: 100%;
+    max-width: 420px;
+    text-align: left;
+  }
+  .hero__trust li {
+    align-items: flex-start;
+    gap: 7px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    line-height: 1.35;
+  }
+  .hero__trust .tick { margin-top: 3px; }
+  .hero__trust li[data-first] { order: -1; }
+  .hero__trust li a { color: var(--text-primary); font-weight: var(--fw-medium); text-decoration: underline; text-decoration-color: var(--hairline-3); text-underline-offset: 3px; }
+}
 
 /* ---------- (home) hero stage ----------
    The home hero is two stacked parts. `.hero__top` carries the wave and the
@@ -1325,7 +1350,7 @@ span.brand__mark {
 /* the paste lands in one go, so it gets a selection-like flash, not typing */
 .hstage__pasted { border-radius: 3px; animation: hstage-paste 1.6s var(--ease-standard) both; }
 @keyframes hstage-paste {
-  from { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  from { background: color-mix(in srgb, var(--accent) 12%, transparent); }
   to   { background: transparent; }
 }
 .hstage__caret {
@@ -1381,12 +1406,12 @@ span.brand__mark {
 }
 .hstage__steps li.is-active { color: var(--text-primary); }
 .hstage__steps li.is-active b {
-  color: #0F1014;
+  color: var(--accent-ink);
   border-color: transparent;
-  background: linear-gradient(155deg, var(--brand-start), var(--brand-end));
+  background: var(--accent);
 }
 .hstage__steps li.is-done { color: var(--text-secondary); }
-.hstage__steps li.is-done b { color: var(--text-primary); border-color: var(--brand-end); }
+.hstage__steps li.is-done b { color: var(--text-primary); border-color: var(--accent); }
 
 @media (max-width: 640px) {
   .hstage__frame { height: 300px; }
@@ -1872,7 +1897,7 @@ span.brand__mark {
   left: 0;
   width: 100%;
   height: var(--p, 0%);
-  background: linear-gradient(180deg, var(--brand-start), var(--brand-end));
+  background: var(--accent);
   transition: height .5s var(--ease-standard);
 }
 .rail__node {
@@ -1897,11 +1922,11 @@ span.brand__mark {
 }
 .rail__node.is-on { color: var(--text-primary); border-color: var(--hairline-3); background: var(--surface-sunken); }
 .rail__node.is-now {
-  color: #0F1014;
+  color: var(--accent-ink);
   border-color: transparent;
   transform: scale(1.16);
-  background: linear-gradient(155deg, var(--brand-start), var(--brand-end));
-  box-shadow: 0 3px 12px -4px var(--brand-end);
+  background: var(--accent);
+  box-shadow: var(--shadow-1);
 }
 
 /* the stage: a Mac window that changes state.
@@ -2093,7 +2118,7 @@ span.brand__mark {
 .side__row:nth-child(1) { width: 70%; }
 .side__row:nth-child(2) { width: 88%; }
 .side__row:nth-child(3) { width: 60%; }
-.side__row--on { background: linear-gradient(90deg, var(--brand-start), var(--brand-end)); opacity: .55; }
+.side__row--on { background: var(--accent); opacity: .32; }
 .side__row:nth-child(4) { width: 80%; }
 .side__row:nth-child(5) { width: 52%; }
 .side__row:nth-child(6) { width: 74%; }
@@ -2135,7 +2160,7 @@ span.brand__mark {
   transition: border-color .35s var(--ease-standard), box-shadow .35s var(--ease-standard);
 }
 .stage[data-state="5"] .composer {
-  border-color: color-mix(in srgb, var(--brand-end) 55%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .composer__text {
@@ -2154,7 +2179,7 @@ span.brand__mark {
 .caret { width: 1.5px; height: 15px; background: var(--text-primary); margin-left: 1px; animation: blink 1.15s steps(1) infinite; }
 @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 .composer__send { width: 18px; height: 18px; border-radius: 5px; background: var(--border); flex: none; transition: background .35s var(--ease-standard); }
-.stage[data-state="5"] .composer__send { background: linear-gradient(155deg, var(--brand-start), var(--brand-end)); }
+.stage[data-state="5"] .composer__send { background: var(--accent); }
 
 /* overlays */
 .ov {
@@ -2183,7 +2208,7 @@ span.brand__mark {
   position: absolute;
   inset: -6px;
   border-radius: 13px;
-  border: 1.5px solid color-mix(in srgb, var(--brand-end) 65%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
   animation: ripple 1.6s ease-out infinite;
 }
 @keyframes ripple {
@@ -2405,7 +2430,7 @@ span.brand__mark {
 .beat.is-active h3 { color: var(--text-primary); }
 .beat.is-active > p:not([class]) { color: var(--text-secondary); }
 .beat.is-active .beat__no { color: var(--text-secondary); }
-.beat.is-active .beat__note { border-left-color: color-mix(in srgb, var(--brand-end) 60%, transparent); color: var(--text-muted); }
+.beat.is-active .beat__note { border-left-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text-muted); }
 
 /* mobile mini-art (linear art + text pairs) */
 .beat__art {
@@ -2610,7 +2635,7 @@ span.brand__mark {
 }
 .axis {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1.15fr) minmax(0, .8fr) 118px minmax(0, 1.3fr);
+  grid-template-columns: 26px minmax(0, 1.15fr) minmax(0, .8fr) 118px 76px minmax(0, 1.3fr);
   gap: clamp(12px, 2vw, 26px);
   padding: 0 10px 11px 4px;
   margin: 0 0 2px;
@@ -2621,10 +2646,11 @@ span.brand__mark {
   text-transform: uppercase;
   color: var(--text-faint);
 }
+.axis__num { text-align: right; }
 .models { list-style: none; margin: 0; padding: 0; }
 .model {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1.15fr) minmax(0, .8fr) 118px minmax(0, 1.3fr);
+  grid-template-columns: 26px minmax(0, 1.15fr) minmax(0, .8fr) 118px 76px minmax(0, 1.3fr);
   gap: clamp(12px, 2vw, 26px);
   align-items: center;
   padding: 18px 10px 18px 4px;
@@ -2657,10 +2683,21 @@ span.brand__mark {
   background: var(--surface);
   white-space: nowrap;
 }
-.tag i { width: 6px; height: 6px; border-radius: var(--radius-full); flex: none; background: linear-gradient(155deg, var(--brand-start), var(--brand-end)); }
+.tag i { width: 6px; height: 6px; border-radius: var(--radius-full); flex: none; background: var(--accent); }
 .model__note { font-size: 14px; color: var(--text-muted); line-height: 1.55; }
 .model__lang { font-size: 14px; color: var(--text-secondary); line-height: 1.45; }
-
+/* One-time download, as the app's Models pane prints it ("~470 MB"). The column
+   header names it, so the word "download" is for screen readers until the rows
+   stack on phones, where there is no header. */
+.model__dl {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 /* The app's 1–10 quality score: the number, then a bar filled to --q. */
 .qmeter { display: inline-flex; align-items: center; gap: 10px; }
 .qmeter__val {
@@ -2684,7 +2721,7 @@ span.brand__mark {
   inset: 0 auto 0 0;
   width: var(--q);
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--brand-start), var(--brand-end));
+  background: var(--accent);
 }
 .badge--live {
   background: color-mix(in srgb, var(--ready) 14%, transparent);
@@ -2725,6 +2762,8 @@ span.brand__mark {
 .cm__note { font-size: 13.5px; line-height: 1.45; color: var(--text-muted); }
 .models__src { margin-top: 18px; max-width: 60em; font-size: 13.5px; line-height: 1.6; color: var(--text-muted); text-wrap: pretty; }
 .models__src + .models__src { margin-top: 8px; }
+/* The short lede and the fold toggle exist for phones only (see below). */
+.cloud__lede--short, .cloud__more { display: none; }
 @media (max-width: 720px) { .cloud__grid { grid-template-columns: minmax(0, 1fr); } }
 /* phone legibility: nothing readable drops under 13px */
 @media (max-width: 640px) {
@@ -2732,6 +2771,32 @@ span.brand__mark {
   .models__h { letter-spacing: .1em; }
   .cm__name .badge, .cloud__lede .badge { font-size: 11px; }
   .cm__name .tag { font-size: 13px; }
+
+  /* Cloud models fold into a compact list on phones: one row each, best score
+     first (`--rank` from models.tsx), six shown until "Show all". The generic
+     "Dictation, conversations and files" note drops; notes that say something
+     specific (live cadence, speaker labels) stay under their row. */
+  .cloud__lede:not(.cloud__lede--short) { display: none; }
+  .cloud__lede--short { display: block; }
+  .cloud__grid { gap: 0; border-top: 1px solid var(--border); }
+  .cm {
+    order: var(--rank);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 14px;
+    align-items: center;
+    padding: 11px 2px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+  .cm__name, .cm__meta { grid-column: 1; }
+  .cm__name { font-size: 15px; }
+  .cm > .qmeter { grid-column: 2; grid-row: 1 / span 2; }
+  .cm__note { grid-column: 1 / -1; font-size: 13px; }
+  .cm__note--default { display: none; }
+  .cloud__grid[data-folded] > .cm--extra { display: none; }
+  .cloud__more { display: inline-flex; width: 100%; }
 }
 
 /* ============================================================
@@ -2783,12 +2848,8 @@ span.brand__mark {
   font-size: 10px;
   font-weight: var(--fw-semibold);
   letter-spacing: -.02em;
-  background: hsl(var(--h) 70% 52% / .14);
-  color: hsl(var(--h) 58% 30%);
-}
-:root[data-theme="dark"] .app__i { color: hsl(var(--h) 80% 76%); background: hsl(var(--h) 70% 60% / .17); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .app__i { color: hsl(var(--h) 80% 76%); background: hsl(var(--h) 70% 60% / .17); }
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 /* the contributor list reuses `.apps` but holds four wide cards, not twenty
    narrow ones, so it sizes its own tracks */
@@ -2924,7 +2985,7 @@ span.brand__mark {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 60% 70.4% at 50% -40%, color-mix(in srgb, var(--brand-start) 16%, transparent), transparent 70%);
+  background: radial-gradient(ellipse 60% 70.4% at 50% -40%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%);
   pointer-events: none;
 }
 .get__in {
@@ -3011,7 +3072,7 @@ span.brand__mark {
 @media (max-width: 1080px) {
   .story__rig { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .win__body { grid-template-columns: 56px minmax(0, 1fr); }
-  .model, .axis { grid-template-columns: 24px minmax(0, 1.1fr) minmax(0, .8fr) 110px minmax(0, 1fr); }
+  .model, .axis { grid-template-columns: 24px minmax(0, 1.1fr) minmax(0, .8fr) 110px 72px minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
   .story__rig { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -3029,9 +3090,13 @@ span.brand__mark {
 }
 @media (max-width: 760px) {
   .axis { display: none; }
-  .model { grid-template-columns: 28px minmax(0, 1fr); gap: 6px 12px; align-items: start; padding: 16px 6px; }
+  /* stacked: name, languages, then score and download side by side, then the note */
+  .model { grid-template-columns: 28px auto minmax(0, 1fr); gap: 6px 16px; align-items: start; padding: 16px 6px; }
   .model__n { grid-column: 1; grid-row: 1 / span 4; padding-top: 4px; }
-  .model > :not(.model__n) { grid-column: 2; }
+  .model > :not(.model__n) { grid-column: 2 / -1; }
+  .model > .qmeter { grid-column: 2; }
+  .model > .model__dl { grid-column: 3; align-self: center; text-align: left; color: var(--text-muted); }
+  .model__dl-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
   .model__name { margin-bottom: 2px; }
   .cloud:has(.cloud__head) { padding: 18px; }
 }

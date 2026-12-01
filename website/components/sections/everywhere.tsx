@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ExternalLink } from "@/components/ui/external-link";
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
@@ -8,44 +8,38 @@ import { INTEGRATION_URL } from "@/lib/constants";
 import { REGENERATE_MODEL_COUNT } from "@/lib/seo-meeting";
 import { countWord } from "@/lib/seo";
 
-/** Each app tile colours its monogram from a hue set inline. Hues stay on the
-    duotone axis — teal 178 to violet 258 — so the grid reads as one palette. */
-type HueVars = CSSProperties & Record<"--h", number>;
-
 type App = {
   name: string;
   /** Two-character monogram shown in the tile. */
   mark: string;
-  /** 178-258: teal-to-violet band of the duotone palette. */
-  hue: number;
 };
 
 // 23 apps plus the closing "anywhere ⌘V pastes" tile: 24 fills whole rows of
 // 6 and 4, the grid's two column counts (phones flow the tiles as pills).
 const APPS: App[] = [
-  { name: "Slack", mark: "Sl", hue: 258 },
-  { name: "Mail", mark: "Ma", hue: 218 },
-  { name: "Notes", mark: "No", hue: 198 },
-  { name: "Notion", mark: "Nt", hue: 238 },
-  { name: "Obsidian", mark: "Ob", hue: 258 },
-  { name: "Bear", mark: "Be", hue: 178 },
-  { name: "Pages", mark: "Pa", hue: 198 },
-  { name: "Google Docs", mark: "GD", hue: 238 },
-  { name: "Microsoft Word", mark: "W", hue: 258 },
-  { name: "Messages", mark: "Ms", hue: 178 },
-  { name: "Gmail", mark: "Gm", hue: 198 },
-  { name: "Outlook", mark: "Ou", hue: 238 },
-  { name: "WhatsApp", mark: "Wa", hue: 178 },
-  { name: "Discord", mark: "Dc", hue: 258 },
-  { name: "Linear", mark: "Li", hue: 218 },
-  { name: "Safari", mark: "Sf", hue: 218 },
-  { name: "Chrome", mark: "Cr", hue: 238 },
-  { name: "ChatGPT", mark: "GP", hue: 178 },
-  { name: "Claude.ai", mark: "Cl", hue: 198 },
-  { name: "Cursor", mark: "Cu", hue: 258 },
-  { name: "VS Code", mark: "VS", hue: 218 },
-  { name: "Xcode", mark: "Xc", hue: 198 },
-  { name: "Terminal", mark: ">_", hue: 238 },
+  { name: "Slack", mark: "Sl" },
+  { name: "Mail", mark: "Ma" },
+  { name: "Notes", mark: "No" },
+  { name: "Notion", mark: "Nt" },
+  { name: "Obsidian", mark: "Ob" },
+  { name: "Bear", mark: "Be" },
+  { name: "Pages", mark: "Pa" },
+  { name: "Google Docs", mark: "GD" },
+  { name: "Microsoft Word", mark: "W" },
+  { name: "Messages", mark: "Ms" },
+  { name: "Gmail", mark: "Gm" },
+  { name: "Outlook", mark: "Ou" },
+  { name: "WhatsApp", mark: "Wa" },
+  { name: "Discord", mark: "Dc" },
+  { name: "Linear", mark: "Li" },
+  { name: "Safari", mark: "Sf" },
+  { name: "Chrome", mark: "Cr" },
+  { name: "ChatGPT", mark: "GP" },
+  { name: "Claude.ai", mark: "Cl" },
+  { name: "Cursor", mark: "Cu" },
+  { name: "VS Code", mark: "VS" },
+  { name: "Xcode", mark: "Xc" },
+  { name: "Terminal", mark: ">_" },
 ];
 
 type BuiltIn = {
@@ -127,9 +121,9 @@ export function Everywhere() {
         </div>
 
         <ul className="apps apps--tiles" role="list">
-          {APPS.map(({ name, mark, hue }) => (
+          {APPS.map(({ name, mark }) => (
             <li className="app" key={name}>
-              <span className="app__i" style={{ "--h": hue } as HueVars} aria-hidden="true">{mark}</span>
+              <span className="app__i" aria-hidden="true">{mark}</span>
               {name}
             </li>
           ))}

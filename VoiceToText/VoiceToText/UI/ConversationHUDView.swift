@@ -6,6 +6,11 @@ import SwiftUI
 // else: one shape for both of its phases, laid out by `HUDLayout(recordingAt:)`
 // and worn in the same chrome. Its controls are the two ways to end a
 // recording that keep it: Stop & Transcribe, and Stop & Save beside it.
+//
+// Before a recording, the same card can carry the call prompt instead
+// (`CallPromptContent`). One card for both, so Record morphs the offer into
+// the recording it started rather than swapping one floating thing for
+// another in the same spot.
 
 struct ConversationHUDView: View {
     @Bindable var state: ConversationHUDState
@@ -13,12 +18,24 @@ struct ConversationHUDView: View {
     let onCardSize: (CGSize) -> Void
     let onStop: () -> Void
     let onSave: () -> Void
+    let onRecord: () -> Void
+    let onNotNow: () -> Void
+    /// The pointer over the call prompt, which holds its countdown.
+    let onPromptHover: (Bool) -> Void
 
     var body: some View {
-        ConversationCard(state: state, onCardSize: onCardSize, onStop: onStop, onSave: onSave)
-            .padding(HUDMetrics.gutter)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .motionEnvironment()
+        ConversationCard(
+            state: state,
+            onCardSize: onCardSize,
+            onStop: onStop,
+            onSave: onSave,
+            onRecord: onRecord,
+            onNotNow: onNotNow,
+            onPromptHover: onPromptHover
+        )
+        .padding(HUDMetrics.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .motionEnvironment()
     }
 }
 
@@ -27,13 +44,50 @@ private struct ConversationCard: View {
     let onCardSize: (CGSize) -> Void
     let onStop: () -> Void
     let onSave: () -> Void
+    let onRecord: () -> Void
+    let onNotNow: () -> Void
+    let onPromptHover: (Bool) -> Void
 
     @Environment(\.motion) private var motion
 
     var body: some View {
         let layout = HUDLayout(recordingAt: state.size)
         let morph: Animation? = HUDFeatureFlags.morphEnabled ? motion.hudMorph : nil
+        let placement = ConversationHUDPanel.shared.placement
+        let isPrompt = state.prompt != nil
 
+        Group {
+            if let prompt = state.prompt {
+                CallPromptContent(prompt: prompt, onRecord: onRecord, onNotNow: onNotNow)
+                    .padding(HUDMetrics.inset)
+                    .frame(width: HUDMetrics.callPromptCardSize.width)
+                    .transition(.opacity)
+            } else {
+                recording(layout)
+                    .padding(layout.contentInsets)
+                    .frame(width: layout.width)
+                    .transition(.opacity)
+            }
+        }
+        // The card's height is its content's, never the panel's: the panel is
+        // sized FROM this, so it must not be sized BY it.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: isPrompt ? nil : layout.minHeight)
+        // One chrome for both contents — same identity — so the glass carries
+        // its size and corners across from the prompt to the recording.
+        .modifier(isPrompt
+            ? HUDCardChrome(cornerRadius: Radius.hud, showsGrabber: true, placement: placement)
+            : HUDCardChrome(layout: layout, placement: placement))
+        .onHover { hovering in onPromptHover(hovering && isPrompt) }
+        .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onCardSize)
+        .animation(morph, value: layout)
+        .animation(morph, value: state.isTranscribing)
+        .animation(morph, value: state.isPhoneListening)
+        .animation(morph, value: isPrompt)
+        .modifier(HUDPresentation(presentationCount: state.presentationCount, isDismissing: state.isDismissing))
+    }
+
+    private func recording(_ layout: HUDLayout) -> some View {
         ConversationHUDContent(
             layout: layout,
             isTranscribing: state.isTranscribing,
@@ -48,18 +102,6 @@ private struct ConversationCard: View {
             onStop: onStop,
             onSave: onSave
         )
-        .padding(layout.contentInsets)
-        .frame(width: layout.width)
-        // The card's height is its content's, never the panel's: the panel is
-        // sized FROM this, so it must not be sized BY it.
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(minHeight: layout.minHeight)
-        .modifier(HUDCardChrome(layout: layout, placement: ConversationHUDPanel.shared.placement))
-        .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onCardSize)
-        .animation(morph, value: layout)
-        .animation(morph, value: state.isTranscribing)
-        .animation(morph, value: state.isPhoneListening)
-        .modifier(HUDPresentation(presentationCount: state.presentationCount, isDismissing: state.isDismissing))
     }
 }
 

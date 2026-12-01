@@ -1,6 +1,37 @@
 import AppKit
 import SwiftUI
 
+/// The row History's arrow keys are on. A reference of its own so the pane's
+/// body never reads it: only the rows and `FollowsKeyboardCursor` do, so a key
+/// press doesn't re-run the filter, the search and the date grouping.
+@Observable
+final class HistoryKeyboardCursor {
+    var id: UUID?
+}
+
+/// What follows the arrow keys' row: scrolling it into view while the list
+/// has focus, and what ⌘C copies. Read here rather than in `HistoryPane.body`
+/// for the reason `HistoryKeyboardCursor` gives.
+private struct FollowsKeyboardCursor: ViewModifier {
+    let cursor: HistoryKeyboardCursor
+    let isFocused: FocusState<Bool>.Binding
+    let proxy: ScrollViewProxy
+    let scrollAnimation: Animation
+    let copy: () -> (() -> [NSItemProvider])?
+
+    func body(content: Content) -> some View {
+        content
+            // ⌘C through the system Copy command rather than a key handler, so
+            // selected transcript text still copies itself.
+            .onCopyCommand(perform: copy())
+            // The least scrolling that shows the whole row (a nil anchor).
+            .onChange(of: cursor.id) { _, id in
+                guard let id, isFocused.wrappedValue else { return }
+                withAnimation(scrollAnimation) { proxy.scrollTo(id) }
+            }
+    }
+}
+
 /// Which recordings the History list shows. View state only — not persisted.
 enum HistoryFilter: String, CaseIterable, Identifiable {
     case all
@@ -56,6 +87,15 @@ struct HistoryPane: View {
     /// The selection bar's own height, so the Undo toast can sit above it and
     /// the list can scroll its last row clear of it.
     @State private var selectionBarHeight: CGFloat = 0
+    /// The row the arrow keys are on (see `HistoryKeyboardSelection`). Kept
+    /// while the list is away from focus, drawn only while it has it.
+    @State private var keyboardCursor = HistoryKeyboardCursor()
+    @FocusState private var isListFocused: Bool
+    @FocusState private var isSearchFocused: Bool
+    /// ⌘C's confirmation in the key legend — the row's own Copy button
+    /// can't show it, since the keys never press it.
+    @State private var keyCopied = false
+    @State private var keyCopyResetTask: Task<Void, Never>?
     @Environment(\.motion) private var motion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -108,16 +148,26 @@ struct HistoryPane: View {
             } else if visibleIDs.isEmpty {
                 noResultsState
             } else {
-                VStack(alignment: .leading, spacing: Space.section) {
-                    RecordingSectionsList(
-                        sections: sections,
-                        highlight: searchQuery,
-                        selection: rowSelectionHooks,
-                        insightTabs: $insightTabs,
-                        expandedID: $expandedID
+                ScrollViewReader { proxy in
+                    keyboardControlled(
+                        VStack(alignment: .leading, spacing: Space.section) {
+                            RecordingSectionsList(
+                                sections: sections,
+                                highlight: searchQuery,
+                                selection: rowSelectionHooks,
+                                insightTabs: $insightTabs,
+                                expandedID: $expandedID
+                            )
+                            SettingsGroupFooter(libraryFooter)
+                                .padding(.top, FormMetrics.groupLabelGap - Space.section)
+                            if showsKeyLegend {
+                                HistoryKeyLegend(copied: keyCopied)
+                                    .transition(.opacity)
+                            }
+                        },
+                        visibleIDs: visibleIDs,
+                        proxy: proxy
                     )
-                    SettingsGroupFooter(libraryFooter)
-                        .padding(.top, FormMetrics.groupLabelGap - Space.section)
                 }
             }
 
@@ -129,6 +179,25 @@ struct HistoryPane: View {
         }
         .animation(motion.layout, value: store.entries)
         .searchable(text: $searchQuery, prompt: "Search transcripts")
+        .searchFocused($isSearchFocused)
+        // Return in the search field hands the results to the keys.
+        .onSubmit(of: .search) {
+            guard let first = visibleIDs.first else { return }
+            keyboardCursor.id = first
+            isListFocused = true
+        }
+        // ⌘F has no control of its own to sit on — the search field is the
+        // toolbar's — so an invisible button carries it, for as long as
+        // History is the pane on screen.
+        .background {
+            Button("Search Transcripts") { isSearchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .focusable(false)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .toolbar { toolbarContent }
         .onAppear {
             store.refreshDiskUsage()
@@ -145,7 +214,10 @@ struct HistoryPane: View {
         .onChange(of: hasFavoriteConversations) { _, has in
             if !has, filter == .favoriteConversations { filter = .all }
         }
-        .onChange(of: visibleIDs) { _, ids in rowSelection.prune(toVisible: ids) }
+        .onChange(of: visibleIDs) { old, new in
+            rowSelection.prune(toVisible: new)
+            keyboardCursor.id = HistoryKeyboardSelection.reconciling(keyboardCursor.id, from: old, to: new)
+        }
         .onChange(of: store.entries.isEmpty) { _, isEmpty in
             if isEmpty { endSelecting() }
         }
@@ -260,7 +332,8 @@ struct HistoryPane: View {
     private var visibleIDs: [UUID] { Self.ids(in: sections) }
 
     private func rowSelectionHooks(_ entry: RecordingHistoryEntry) -> RecordingRowSelection {
-        RecordingRowSelection(
+        let isFocused = isListFocused
+        return RecordingRowSelection(
             isSelecting: isSelecting,
             isSelected: rowSelection.contains(entry.id),
             onToggle: {
@@ -270,6 +343,13 @@ struct HistoryPane: View {
             onExtend: {
                 beginSelecting()
                 rowSelection.extend(to: entry.id, over: visibleIDs)
+            },
+            isCurrent: { [keyboardCursor] in isFocused && keyboardCursor.id == entry.id },
+            onClick: {
+                // As in the sidebar: a click hands the column focus, so the
+                // keys carry on from the row just clicked.
+                keyboardCursor.id = entry.id
+                isListFocused = true
             }
         )
     }
@@ -367,7 +447,7 @@ struct HistoryPane: View {
                 dateLine: RecordingDateFormat.rowLabel(entry.createdAt),
                 transcript: entry.transcriptIsPlaceholder
                     ? nil
-                    : SpeakerRelabeler.apply(names: entry.speakerNames ?? [:], to: entry.transcript)
+                    : entry.displayTranscript
             )
         }
         guard let text = HistorySelection.copyText(items) else { return }
@@ -390,6 +470,108 @@ struct HistoryPane: View {
 
     private func announce(_ text: String) {
         AccessibilityNotification.Announcement(text).post()
+    }
+
+    // MARK: - Keyboard
+
+    private var showsKeyLegend: Bool { isListFocused && !isSelecting }
+
+    /// The list as one focusable column, the way the sidebar takes its arrow
+    /// keys: ↑ ↓ move `keyboardCursor`, and Space, Return, ⌘C, F and ⌫ do
+    /// to that row what its play, open, copy, star and Delete do. Select…
+    /// keeps the keys to itself (⌘A, its bar), so they stand down while it runs.
+    private func keyboardControlled<List: View>(
+        _ list: List,
+        visibleIDs: [UUID],
+        proxy: ScrollViewProxy
+    ) -> some View {
+        list
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isListFocused)
+            .onKeyPress(.upArrow) { moveKeyboardSelection(by: -1, over: visibleIDs) }
+            .onKeyPress(.downArrow) { moveKeyboardSelection(by: 1, over: visibleIDs) }
+            // One press, one action: a held key must not star and unstar, or
+            // delete row after row.
+            .onKeyPress(.space, phases: .down) { _ in actOnKeyboardSelection(togglePlayback) }
+            .onKeyPress(.return, phases: .down) { _ in actOnKeyboardSelection(toggleExpanded) }
+            .onKeyPress(characters: CharacterSet(charactersIn: "fF"), phases: .down) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                return actOnKeyboardSelection { store.toggleFavorite(id: $0.id) }
+            }
+            .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { _ in actOnKeyboardSelection(delete) }
+            .modifier(FollowsKeyboardCursor(
+                cursor: keyboardCursor,
+                isFocused: $isListFocused,
+                proxy: proxy,
+                scrollAnimation: motion.select,
+                copy: { keyboardCopy }
+            ))
+            // Arriving by Tab with nothing to act on, start at the top.
+            .onChange(of: isListFocused) { _, focused in
+                guard focused else { return }
+                if let current = keyboardCursor.id, visibleIDs.contains(current) { return }
+                keyboardCursor.id = visibleIDs.first
+            }
+            .animation(motion.hover, value: showsKeyLegend)
+    }
+
+    private func moveKeyboardSelection(by delta: Int, over visibleIDs: [UUID]) -> KeyPress.Result {
+        guard !isSelecting else { return .ignored }
+        keyboardCursor.id = HistoryKeyboardSelection.moving(keyboardCursor.id, by: delta, in: visibleIDs)
+        return .handled
+    }
+
+    private var keyboardSelectedEntry: RecordingHistoryEntry? {
+        guard !isSelecting, let id = keyboardCursor.id else { return nil }
+        return store.entries.first { $0.id == id }
+    }
+
+    private func actOnKeyboardSelection(_ action: (RecordingHistoryEntry) -> Void) -> KeyPress.Result {
+        guard let entry = keyboardSelectedEntry else { return .ignored }
+        action(entry)
+        return .handled
+    }
+
+    /// The row's play button: plays, or stops what it is playing.
+    private func togglePlayback(_ entry: RecordingHistoryEntry) {
+        player.toggle(url: store.audioURL(for: entry), id: entry.id)
+    }
+
+    /// The row's disclosure, which a row without a transcript doesn't have.
+    private func toggleExpanded(_ entry: RecordingHistoryEntry) {
+        guard !entry.transcriptIsPlaceholder else { return }
+        withAnimation(motion.layout) { expandedID = expandedID == entry.id ? nil : entry.id }
+    }
+
+    /// The row's Delete — the same five-second undo. A take still being
+    /// transcribed has no Delete, so it has no ⌫ either.
+    private func delete(_ entry: RecordingHistoryEntry) {
+        guard !store.inFlightIDs.contains(entry.id) else { return }
+        if player.playingID == entry.id { player.stop() }
+        store.delete(id: entry.id)
+    }
+
+    /// The row's Copy: the active transcript with its speaker names. Nil —
+    /// Copy disabled — when the selected row has no transcript.
+    private var keyboardCopy: (() -> [NSItemProvider])? {
+        guard let entry = keyboardSelectedEntry, !entry.transcriptIsPlaceholder else { return nil }
+        return {
+            let text = entry.displayTranscript
+            confirmKeyCopy()
+            return [NSItemProvider(object: text as NSString)]
+        }
+    }
+
+    private func confirmKeyCopy() {
+        keyCopied = true
+        announce("Copied")
+        keyCopyResetTask?.cancel()
+        keyCopyResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            keyCopied = false
+        }
     }
 
     // MARK: - Empty states
@@ -419,6 +601,75 @@ struct HistoryPane: View {
             ) {
                 Button("Show All Recordings") { filter = .all }
                     .buttonTier(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Key legend
+
+/// "↑ ↓ Select   Space Play   ↩ Open   ⌘C Copy   F Favorite   ⌫ Delete" —
+/// under the list while it has focus, so the keys are learned where they
+/// work. One line where it fits, two at the narrowest window.
+private struct HistoryKeyLegend: View {
+    /// ⌘C just copied: its label says so, as the row's Copy button would.
+    let copied: Bool
+
+    private struct Hint: Identifiable {
+        /// One cap per entry; ↑ and ↓ are two keys, not a chord.
+        let caps: [[String]]
+        let label: String
+        /// The widest the label gets, so "Copied" doesn't shove the line.
+        var widestLabel: String?
+        var id: String { caps.flatMap { $0 }.joined() }
+    }
+
+    private var hints: [Hint] {
+        [
+            Hint(caps: [["↑"], ["↓"]], label: "Select"),
+            Hint(caps: [["Space"]], label: "Play"),
+            Hint(caps: [["↩"]], label: "Open"),
+            Hint(caps: [["⌘", "C"]], label: copied ? "Copied" : "Copy", widestLabel: "Copied"),
+            Hint(caps: [["F"]], label: "Favorite"),
+            Hint(caps: [["⌫"]], label: "Delete"),
+        ]
+    }
+
+    var body: some View {
+        let hints = hints
+        ViewThatFits(in: .horizontal) {
+            line(hints)
+            VStack(spacing: Space.s3) {
+                line(Array(hints.prefix(3)))
+                line(Array(hints.dropFirst(3)))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Keyboard shortcuts")
+    }
+
+    private func line(_ hints: [Hint]) -> some View {
+        HStack(spacing: Space.s5) {
+            ForEach(hints) { hint in
+                HStack(spacing: Space.s3) {
+                    HStack(spacing: Space.s1) {
+                        ForEach(hint.caps, id: \.self) { Keycap(keys: $0, size: .small) }
+                    }
+                    ZStack(alignment: .leading) {
+                        if let widest = hint.widestLabel {
+                            Text(widest).hidden()
+                        }
+                        Text(hint.label)
+                    }
+                    .typo(.caption)
+                    .foregroundStyle(Palette.inkMuted)
+                }
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    "\(hint.label): \(hint.caps.map(Keycap.spokenName(for:)).joined(separator: ", "))"
+                )
             }
         }
     }

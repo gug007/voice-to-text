@@ -1,0 +1,101 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// A recording's Export ▸ items: asks where to save through the system save
+/// panel, then writes the file. Nothing leaves the Mac — the panel is the
+/// only destination. What goes in each file is `TranscriptExport`'s job.
+@MainActor
+enum RecordingExport {
+    /// Writes the active transcript as `format`. `modelLabel` is the row's own
+    /// spelling of the model, so the document names it as the row does.
+    static func save(
+        _ entry: RecordingHistoryEntry,
+        as format: TranscriptExport.Format,
+        modelLabel: String?
+    ) {
+        let turns = TranscriptExport.turns(of: entry)
+        let text: String
+        switch format {
+        case .markdown:
+            text = TranscriptExport.markdown(entry, header: header(for: entry, modelLabel: modelLabel), turns: turns)
+        case .plainText:
+            text = TranscriptExport.plainText(turns)
+        }
+        guard let destination = chooseDestination(for: entry, fileExtension: format.fileExtension) else { return }
+        do {
+            try text.write(to: destination, atomically: true, encoding: .utf8)
+        } catch {
+            presentFailure(error)
+        }
+    }
+
+    /// Copies the recording's audio file as it is on disk — the format History
+    /// keeps it in, untouched.
+    static func saveAudio(_ entry: RecordingHistoryEntry) {
+        let source = RecordingHistoryStore.shared.audioURL(for: entry)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            presentFailure(CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: source.path]))
+            return
+        }
+        guard let destination = chooseDestination(for: entry, fileExtension: source.pathExtension) else { return }
+        // Off the main actor: an hour of audio copied to another volume takes
+        // long enough to stall the window.
+        Task.detached(priority: .userInitiated) {
+            do {
+                let fileManager = FileManager.default
+                // The panel has already asked before replacing; `copyItem`
+                // refuses an existing file.
+                if fileManager.fileExists(atPath: destination.path) {
+                    try fileManager.removeItem(at: destination)
+                }
+                try fileManager.copyItem(at: source, to: destination)
+            } catch {
+                await presentFailure(error)
+            }
+        }
+    }
+
+    /// The audio item's title, naming the file type it will save.
+    static func audioMenuTitle(for entry: RecordingHistoryEntry) -> String {
+        let fileExtension = (entry.audioFileName as NSString).pathExtension
+        return fileExtension.isEmpty ? "Audio…" : "Audio (.\(fileExtension))…"
+    }
+
+    // MARK: - Private
+
+    private static func header(for entry: RecordingHistoryEntry, modelLabel: String?) -> TranscriptExport.Header {
+        TranscriptExport.Header(
+            source: entry.source ?? .dictation,
+            dateLine: RecordingDateFormat.fullLabel(entry.createdAt),
+            duration: RecordingRow.durationLabel(entry.durationSeconds),
+            model: modelLabel
+        )
+    }
+
+    /// Nil when the user cancels.
+    private static func chooseDestination(for entry: RecordingHistoryEntry, fileExtension: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = TranscriptExport.fileName(
+            source: entry.source ?? .dictation,
+            createdAt: entry.createdAt,
+            fileExtension: fileExtension
+        )
+        if let type = UTType(filenameExtension: fileExtension) {
+            panel.allowedContentTypes = [type]
+        }
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    private static func presentFailure(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The recording couldn't be exported"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+}

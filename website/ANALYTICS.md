@@ -40,7 +40,7 @@ Allow up to 48 hours for the latest Search Console data to appear. The integrati
 The website emits the following exact event names:
 
 - `download_click`, with `placement`, `event_label`, and `link_url` when available
-- `demo_start`, with `placement`, `event_label` and `autoplay` for the product video. Sent once per page view, on the first playback start. The home demo plays muted by itself once half of it is on screen (not under reduced motion or Data Saver), so `autoplay=true` only means it was scrolled into view; `autoplay=false` means the visitor pressed play or a chapter first. Read engagement from `autoplay=false`.
+- `demo_start`, with `placement`, `event_label` and `autoplay` for the product video. Sent once per page view, on the first playback start. The home demo plays muted by itself once half of it is on screen (not under reduced motion or Data Saver), so `autoplay=true` only means it was scrolled into view; `autoplay=false` means the visitor pressed play or a chapter first. Read engagement from `autoplay=false`. On 2026-12-01 the demo moved from after **How it works** to directly under the hero, so far more visitors scroll it into view: expect `autoplay=true` counts to jump from that date without any change in interest, and compare `autoplay=false` across it instead.
 - `send_to_mac`, with `placement`. Sent when a visitor who is not on a Mac taps **Send to your Mac**
 - `github_outbound`, with `placement` and `link_url`, for links to the GitHub repository
 - `app_store_outbound`, with `placement` and `link_url`, for links to the iPhone app on the App Store
@@ -62,7 +62,7 @@ Do not create renamed copies in GA4. Event names are case-sensitive.
 
 `post_download` is the **Star** link in the note that appears for about 10 seconds after any `download_click` (added 2026-11-30). The note is shared by every download button, so the originating button is in that session's `download_click` placement, not here.
 
-`app_store_outbound` placements: `home_iphone` (the iPhone section), `home_download`, and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
+`app_store_outbound` placements: `home_iphone` (the iPhone section), `home_download`, `home_hero_trust` (the hero's "Also on iPhone" item, which links to the App Store only on an iPhone; added 2026-12-01), and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
 
 ### `send_to_mac`
 

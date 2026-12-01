@@ -158,6 +158,62 @@ nonisolated enum SpokenLanguages {
         return languages
     }
 
+    // MARK: - The Language setting
+
+    /// Whisper's languages as ISO 639-1 codes: what Settings → General →
+    /// Language offers for a model with no list of its own
+    /// (`ModelDescriptor.languageCodes` nil). Whisper's 99 less the three the
+    /// OpenAI and Groq models' code check (`OpenAIModelCapabilities
+    /// .validatedLanguageCode`) would quietly drop: Hawaiian and Javanese,
+    /// whose Whisper codes ("haw", "jw") aren't ISO 639-1, and Tagalog, whose
+    /// "tl" is missing from the ISO table the check reads.
+    static let whisperLanguageCodes = [
+        "en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl",
+        "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro",
+        "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy",
+        "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu",
+        "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km",
+        "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo",
+        "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "mg",
+        "as", "tt", "ln", "ha", "ba", "su",
+    ]
+
+    /// The languages the Language setting offers for a model: its own
+    /// (`modelLanguages`), or Whisper's. The user's own languages come first,
+    /// in the order of `preferredLanguages` (the Mac's, as BCP 47 tags), then
+    /// the rest by their names in themselves.
+    static func choices(modelLanguages: Set<String>?, preferredLanguages: [String]) -> [String] {
+        let offered = modelLanguages.map { Array($0) } ?? whisperLanguageCodes
+        var first: [String] = []
+        for code in preferredLanguages.compactMap(primarySubtag) where offered.contains(code) && !first.contains(code) {
+            first.append(code)
+        }
+        let rest = offered
+            .filter { !first.contains($0) }
+            .map { (code: $0, name: endonym($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map(\.code)
+        return first + rest
+    }
+
+    /// A language's name in itself, as a menu item starts it: "Deutsch",
+    /// "Español", "Русский". The code when the system has no name for it.
+    static func endonym(_ code: String) -> String {
+        name(of: code, in: Locale(identifier: code))
+    }
+
+    /// A language's name in the user's language: "German" on an English Mac.
+    static func localizedName(_ code: String, locale: Locale = .current) -> String {
+        name(of: code, in: locale)
+    }
+
+    private static func name(of code: String, in locale: Locale) -> String {
+        guard let name = locale.localizedString(forLanguageCode: code), let initial = name.first else {
+            return code
+        }
+        return String(initial).uppercased(with: locale) + name.dropFirst()
+    }
+
     /// The language part of a BCP 47 tag or a locale identifier, lowercased:
     /// "en-US" → "en", "pt_BR" → "pt", "yue-Hant" → "yue". nil for anything
     /// that isn't two or three ASCII letters.

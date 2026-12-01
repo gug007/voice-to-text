@@ -54,9 +54,20 @@ nonisolated enum HUDMetrics {
     static let inlineMeterHeight: CGFloat = 26
     /// Exactly three reserved lines of streaming transcript.
     static let streamTextHeight: CGFloat = 60
-    /// The resumed take's read-only transcript block.
-    static let resumeTextHeight: CGFloat = 120
+    /// The least the resumed take's read-only transcript block gets: two lines
+    /// in the transcript register (21pt each) inside the editor's 12pt insets.
+    /// `HUDLayout.editorFloor` keeps the review card tall enough to give it
+    /// this much without growing when Resume is pressed.
+    static let resumeTextHeight: CGFloat = 66
+    /// The review editor's reference height: what `reviewMinHeight` and
+    /// `reviewChipsMinHeight` are built around, and as tall as the editor may
+    /// grow on any screen. It is no longer a floor: a short take gets a
+    /// shorter editor (`HUDLayout.editorHeight(textHeight:cardCeiling:showsChips:)`).
     static let editorHeight: CGFloat = 172
+    /// The review editor at its shortest: two lines, so a one-word take still
+    /// reads as a field to type in, and the word count in its corner clears
+    /// the text.
+    static let editorMinHeight: CGFloat = 64
     static let chipRowHeight: CGFloat = 30
     static let bannerHeight: CGFloat = 34
     static let emptyStateHeight: CGFloat = 20
@@ -65,11 +76,25 @@ nonisolated enum HUDMetrics {
     /// Control row: one 28pt control, which is the macOS 26 regular metric.
     static let controlRowHeight: CGFloat = 28
 
+    /// The call prompt's text: a 16pt headline line, `Space.s1`, and two 14pt
+    /// caption lines held open whether the sentence wraps or not — so the
+    /// card is one height whichever app it names, and the panel's estimate
+    /// is exact.
+    static let callPromptTextHeight: CGFloat = 46
+    /// The call prompt card: as wide as the Large conversation card Record
+    /// can turn it into, and exactly its text and its control row tall.
+    static let callPromptCardSize = CGSize(
+        width: compactWidth,
+        height: inset * 2 + callPromptTextHeight + gap + controlRowHeight
+    )
+
     /// Minimum card heights — the spec's target sizes. Content never has to
     /// fill them; the compact layouts keep ~12pt of deliberate slack rather
     /// than hugging the meter.
     static let recordingMinHeight: CGFloat = 132
     static let recordingLiveMinHeight: CGFloat = 204
+    /// The review card with its editor at `editorHeight`. A review card is
+    /// these less that editor plus the one it actually has.
     static let reviewMinHeight: CGFloat = 236
     static let reviewChipsMinHeight: CGFloat = 278
 
@@ -199,11 +224,12 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     /// The session's snapshot of the size setting, never the live setting —
     /// see `LiveHUDState.hudSize`.
     let size: HUDSize
-    /// How much taller than `HUDMetrics.editorHeight` the review editor is,
-    /// so a long take shows more of itself before it scrolls. Zero for an
-    /// empty transcript, and never past `reviewCeilingShare` of the screen.
-    /// A resumed take keeps it, so its card stays the review's height.
-    let editorGrowth: CGFloat
+    /// The review editor's height: the transcript's own, so a one-sentence
+    /// take is not a sentence on top of four empty lines and a long one shows
+    /// more of itself before it scrolls. Never under `editorFloor`, never past
+    /// `reviewCeilingShare` of the screen. A resumed take keeps it, so its card
+    /// stays the review's height.
+    let editorHeight: CGFloat
     /// How wide the notice card is: see `HUDMetrics.noticeWidth(message:actionTitle:)`.
     let noticeWidth: CGFloat
 
@@ -225,21 +251,46 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         }
         resumedSession = state.resumedSession
         size = state.hudSize
-        editorGrowth = Self.editorGrowth(
+        editorHeight = Self.editorHeight(
             textHeight: state.reviewTextHeight,
             cardCeiling: state.reviewCardCeiling,
-            baseCardHeight: state.reviewShowsActions ? HUDMetrics.reviewChipsMinHeight : HUDMetrics.reviewMinHeight
+            showsChips: state.reviewShowsActions
         )
         noticeWidth = state.mode == .discarded ? state.noticeWidth : HUDMetrics.noticeWidth
     }
 
-    /// The editor's growth for text that needs `textHeight` to show without
-    /// scrolling, on a card that may be at most `cardCeiling` tall and is
-    /// `baseCardHeight` before it grows.
-    static func editorGrowth(textHeight: CGFloat, cardCeiling: CGFloat, baseCardHeight: CGFloat) -> CGFloat {
-        let wanted = max(0, textHeight - HUDMetrics.editorHeight)
-        let room = max(0, cardCeiling - baseCardHeight)
-        return min(wanted, room).rounded(.up)
+    /// The editor's height for text that needs `textHeight` to show without
+    /// scrolling, on a card that may be at most `cardCeiling` tall.
+    ///
+    /// `HUDMetrics.editorHeight` stays reachable on any screen, as it was
+    /// when it was the editor's only height; past it the ceiling decides.
+    static func editorHeight(textHeight: CGFloat, cardCeiling: CGFloat, showsChips: Bool) -> CGFloat {
+        let ceiling = max(HUDMetrics.editorHeight, cardCeiling - reviewChrome(showsChips: showsChips))
+        return min(max(textHeight, editorFloor(showsChips: showsChips)), ceiling).rounded(.up)
+    }
+
+    /// The shortest the editor gets: `HUDMetrics.editorMinHeight`, or taller
+    /// where Resume needs it to be.
+    ///
+    /// Resume swaps the editor (and the chip row, when there is one) for the
+    /// transcript plus the inline meter row, at the review card's exact
+    /// height, so the text does not move. That only holds while the review
+    /// card leaves the transcript its two lines once the meter row is in.
+    /// With the chip row there is room to spare; without it the editor has
+    /// to make up the meter row's height itself.
+    static func editorFloor(showsChips: Bool) -> CGFloat {
+        let resumeNeeds = HUDMetrics.resumeTextHeight + HUDMetrics.inlineMeterHeight + HUDMetrics.gap
+        let chipRow = showsChips ? HUDMetrics.chipRowHeight + HUDMetrics.gap : 0
+        return max(HUDMetrics.editorMinHeight, resumeNeeds - chipRow)
+    }
+
+    /// Everything on the review card but the editor and a banner: insets,
+    /// gaps, the chip row when it shows and the control row. The banner stays
+    /// out on purpose, as it always has: Resume clears it, and the resumed
+    /// take's card is this height, so the card sheds exactly the banner and
+    /// the text under it stays where it was.
+    static func reviewChrome(showsChips: Bool) -> CGFloat {
+        (showsChips ? HUDMetrics.reviewChipsMinHeight : HUDMetrics.reviewMinHeight) - HUDMetrics.editorHeight
     }
 
     /// A fresh take's recording card at `size` with nothing else on it — the
@@ -254,7 +305,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         hasSalvagedAudio = false
         salvagedSeconds = 0
         self.size = size
-        editorGrowth = 0
+        editorHeight = HUDMetrics.editorHeight
         noticeWidth = HUDMetrics.noticeWidth
     }
 
@@ -383,8 +434,13 @@ nonisolated struct HUDLayout: Equatable, Sendable {
             return showsLiveText ? HUDMetrics.recordingLiveMinHeight : HUDMetrics.recordingMinHeight
         // A resumed take keeps the review session's exact height so the
         // transcript underneath it does not shift by a pixel.
-        case .resumeRecording, .reviewing, .failed:
+        case .resumeRecording, .reviewing:
             return reviewHeight
+        // The failure card keeps the height it always had: it has no editor
+        // of its own to fit, only an empty state that absorbs the slack, and
+        // its banner was never part of its minimum.
+        case .failed:
+            return Self.reviewChrome(showsChips: showsChips) + max(HUDMetrics.editorHeight, editorHeight)
         // Just the control row: the notice is as small as a card gets.
         case .discarded:
             return 0
@@ -392,12 +448,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     }
 
     private var reviewHeight: CGFloat {
-        (showsChips ? HUDMetrics.reviewChipsMinHeight : HUDMetrics.reviewMinHeight) + editorGrowth
-    }
-
-    /// The review editor: its fixed height, plus whatever a long take grew it by.
-    var editorHeight: CGFloat {
-        HUDMetrics.editorHeight + editorGrowth
+        Self.reviewChrome(showsChips: showsChips) + editorHeight
     }
 
     /// The card's corner radius: half its height for a compact row, which is a

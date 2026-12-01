@@ -16,4 +16,15 @@ nonisolated enum AudioLevel {
         let norm = (Double(db) + 50) / 28
         return pow(max(0, min(1, norm)), 0.7)
     }
+
+    /// How many smoothed levels a level strip keeps, oldest → newest: the
+    /// dictation HUD's, the conversation card's and the microphone Test's.
+    static let historyCount = 140
+
+    /// The next point of a level strip: exponential smoothing, so the trace
+    /// doesn't jitter on every tap buffer. Every strip smooths this way, so
+    /// none can disagree with another about the same voice.
+    static func smoothed(previous: Double, raw: Double) -> Double {
+        previous * 0.6 + raw * 0.4
+    }
 }

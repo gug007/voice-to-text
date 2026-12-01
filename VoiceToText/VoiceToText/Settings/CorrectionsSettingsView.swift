@@ -4,11 +4,18 @@ import SwiftUI
 /// wrong, and what to write instead. Most are remembered from fixes on the
 /// review card, when the user says yes to the card's offer
 /// (`TermCorrectionLearner`); this is where they are checked, changed,
-/// removed, and added by hand.
+/// removed, and added by hand. Each says how often it has fixed a
+/// transcript, so one that no longer does can go.
+///
+/// Below them, the vocabulary: what the corrections write, and words added
+/// here, hinted to the model so it hears them right in the first place
+/// (`TranscriptionDecoderOptions.vocabulary`). Corrections still apply after.
 struct CorrectionsPane: View {
     @Bindable private var store = TermCorrectionStore.shared
+    private var registry: ModelRegistry { .shared }
 
     @State private var editorDraft: CorrectionDraft?
+    @State private var isAddingWord = false
     @State private var pendingUndo: PendingUndo?
 
     var body: some View {
@@ -27,6 +34,18 @@ struct CorrectionsPane: View {
             ) {
                 correctionRows
                 addRow
+            }
+
+            SettingsGroup(
+                "Vocabulary",
+                footer: "Filled from your corrections. With a cloud model, the words travel with the audio."
+            ) {
+                SettingsRow(
+                    "Hint these words to the model",
+                    caption: vocabularyCaption,
+                    isOn: $store.hintsVocabulary
+                )
+                vocabularyRow
             }
         }
         .overlay { UndoRemovalBar(pending: $pendingUndo) }
@@ -48,6 +67,12 @@ struct CorrectionsPane: View {
                 }
             )
         }
+        .sheet(isPresented: $isAddingWord) {
+            VocabularyWordSheet(
+                listedKeys: store.vocabularyKeys,
+                onAdd: { store.addWords($0) }
+            )
+        }
     }
 
     @ViewBuilder
@@ -65,22 +90,31 @@ struct CorrectionsPane: View {
     }
 
     private func correctionRow(_ correction: TermCorrection) -> some View {
-        HStack(alignment: .center, spacing: Space.s5) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
-                Text(correction.heard)
-                    .typo(.body)
-                    .foregroundStyle(Palette.inkMuted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Palette.inkFaint)
-                    .accessibilityHidden(true)
-                Text(correction.replacement)
-                    .typo(.headline)
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+        let usage = store.usage[correction.id]?.caption(now: .now)
+        return HStack(alignment: .center, spacing: Space.s5) {
+            VStack(alignment: .leading, spacing: Space.s1) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                    Text(correction.heard)
+                        .typo(.body)
+                        .foregroundStyle(Palette.inkMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.inkFaint)
+                        .accessibilityHidden(true)
+                    Text(correction.replacement)
+                        .typo(.headline)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if let usage {
+                    Text(usage)
+                        .typo(.mono)
+                        .foregroundStyle(Palette.inkFaint)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -93,6 +127,7 @@ struct CorrectionsPane: View {
             .help("Edit this correction")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("“\(correction.heard)” becomes “\(correction.replacement)”")
+            .accessibilityValue(usage ?? "")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { edit(correction) }
             .accessibilityHint("Opens the correction editor")
@@ -123,8 +158,9 @@ struct CorrectionsPane: View {
 
     private var addRow: some View {
         SettingsAddRow(title: "Add Correction…", help: "Add a correction (⌘N)") {
-            // ⌘N must not replace a draft that is already open.
-            guard editorDraft == nil else { return }
+            // ⌘N must not replace a draft that is already open, nor open
+            // over Add Word.
+            guard editorDraft == nil, !isAddingWord else { return }
             editorDraft = CorrectionDraft()
         }
     }
@@ -140,6 +176,158 @@ struct CorrectionsPane: View {
         pendingUndo = PendingUndo(title: "Correction deleted") {
             store.restore(previous)
         }
+    }
+
+    // MARK: - Vocabulary
+
+    /// Whether the dictation model is sent the words, and how — read from
+    /// what its engine sends (`ModelDescriptor.vocabularyHintKind`), so the
+    /// switch never claims more than happens.
+    private var vocabularyCaption: String {
+        guard let model = registry.activeModel else {
+            return "Whisper and most cloud models get them as a hint."
+        }
+        let name = model.sectionedDisplayName
+        switch model.vocabularyHintKind {
+        case .prompt: return "\(name) gets them as a prompt."
+        case .keywords: return "\(name) gets them as keywords."
+        case .none: return "\(name) can’t take them; Whisper and most cloud models can."
+        }
+    }
+
+    /// The words as tokens, each removed with a click, and Add Word.
+    private var vocabularyRow: some View {
+        TokenFlow(spacing: Space.s3) {
+            if store.vocabulary.isEmpty {
+                Text("No words yet.")
+                    .typo(.caption)
+                    .foregroundStyle(Palette.inkMuted)
+            }
+            ForEach(store.vocabulary, id: \.self) { word in
+                Button { removeWord(word) } label: {
+                    HStack(spacing: Space.s2) {
+                        Text(word)
+                            .typo(.caption)
+                            .lineLimit(1)
+                        Image(systemName: "xmark")
+                            .font(Typo.micro)
+                            .foregroundStyle(Palette.inkFaint)
+                    }
+                }
+                .buttonStyle(VocabularyTokenStyle())
+                .help("Remove “\(word)” from the vocabulary")
+                .accessibilityLabel("Remove \(word)")
+            }
+            Button {
+                isAddingWord = true
+            } label: {
+                Label("Add Word…", systemImage: "plus")
+            }
+            .buttonTier(.secondary)
+            .controlSize(.small)
+            .help("Add a word or name to the vocabulary")
+        }
+        .settingsRowPadding()
+    }
+
+    /// No confirmation, as for a correction: Undo puts the word back.
+    private func removeWord(_ word: String) {
+        let added = store.addedWords
+        let removed = store.removedWords
+        store.removeWord(word)
+        pendingUndo = PendingUndo(title: "Word removed") {
+            store.setVocabulary(added: added, removed: removed)
+        }
+    }
+}
+
+/// A vocabulary word in the Corrections pane: a capsule in the well fill,
+/// darker under the pointer, since a click removes it.
+private struct VocabularyTokenStyle: ButtonStyle {
+    @Environment(\.motion) private var motion
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Palette.ink)
+            .padding(.leading, Space.s4)
+            .padding(.trailing, Space.s3)
+            .padding(.vertical, Space.s2)
+            .background(Capsule(style: .continuous).fill(fill(isPressed: configuration.isPressed)))
+            .contentShape(Capsule(style: .continuous))
+            .onHover { isHovering = $0 }
+            .animation(motion.hover, value: isHovering)
+    }
+
+    private func fill(isPressed: Bool) -> Color {
+        if isPressed { return Palette.ink.opacity(0.14) }
+        return isHovering ? Palette.ink.opacity(0.08) : Palette.wellFill
+    }
+}
+
+/// Lays its subviews out in lines, left to right, wrapping when the next
+/// one would pass the trailing edge — the vocabulary tokens, which come in
+/// any number and length. Each line's items are centred on one another.
+private struct TokenFlow: Layout {
+    var spacing: CGFloat
+
+    /// Each subview's own size, measured once rather than on every pass.
+    func makeCache(subviews: Subviews) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
+        let available = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let lines = lines(for: subviews, ideals: cache, width: available ?? .infinity)
+        let width = lines.map(\.width).max() ?? 0
+        let height = lines.map(\.height).reduce(0, +) + spacing * CGFloat(max(lines.count - 1, 0))
+        return CGSize(width: available ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
+        var y = bounds.minY
+        for line in lines(for: subviews, ideals: cache, width: bounds.width) {
+            var x = bounds.minX
+            for item in line.items {
+                subviews[item.index].place(
+                    at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2),
+                    proposal: ProposedViewSize(item.size)
+                )
+                x += item.size.width + spacing
+            }
+            y += line.height + spacing
+        }
+    }
+
+    private struct Line {
+        var items: [(index: Int, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func lines(for subviews: Subviews, ideals: [CGSize], width: CGFloat) -> [Line] {
+        var lines: [Line] = []
+        var line = Line()
+        for index in subviews.indices {
+            let size = size(of: subviews[index], ideal: ideals[index], within: width)
+            let needed = line.items.isEmpty ? size.width : line.width + spacing + size.width
+            if !line.items.isEmpty, needed > width {
+                lines.append(line)
+                line = Line()
+            }
+            line.width = line.items.isEmpty ? size.width : line.width + spacing + size.width
+            line.height = max(line.height, size.height)
+            line.items.append((index, size))
+        }
+        if !line.items.isEmpty { lines.append(line) }
+        return lines
+    }
+
+    /// Its own size, or narrower when that won't fit on a line at all, so a
+    /// very long word truncates instead of running off the plate.
+    private func size(of subview: LayoutSubview, ideal: CGSize, within width: CGFloat) -> CGSize {
+        guard ideal.width > width else { return ideal }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 }
 
@@ -260,5 +448,68 @@ private struct CorrectionEditorSheet: View {
             .keyboardShortcut(.defaultAction)
             .disabled(!candidate.isUsable)
         }
+    }
+}
+
+/// Add Word: one word or name for the vocabulary, or several separated by
+/// commas (`TermCorrectionStore.addWords`).
+private struct VocabularyWordSheet: View {
+    /// The vocabulary's words as `TermCorrections.key`s, so a word already
+    /// in it is found whatever its case.
+    let listedKeys: Set<String>
+    let onAdd: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        let entries = TermCorrections.vocabularyEntries(in: text)
+        let hasNewEntry = entries.contains { !listedKeys.contains(TermCorrections.key($0)) }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Add Word")
+                .typo(.title)
+                .foregroundStyle(Palette.ink)
+                .padding(.bottom, Space.s6)
+
+            LabelledField(
+                "Word or name",
+                caption: !entries.isEmpty && !hasNewEntry
+                    ? "Already in your vocabulary."
+                    : "Written exactly as typed here. Separate several with commas."
+            ) {
+                TextField(
+                    "Word or name",
+                    text: $text,
+                    prompt: Text("e.g. Kubernetes").foregroundStyle(Palette.inkFaint)
+                )
+                .textFieldStyle(.plain)
+                .font(Typo.body)
+                .focused($isFocused)
+                .padding(.horizontal, Space.s4)
+                .frame(height: 28)
+                .framedTextField(isFocused: isFocused)
+                .accessibilityLabel("Word or name")
+            }
+
+            HStack(spacing: Space.s5) {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonTier(.secondary)
+                    .keyboardShortcut(.cancelAction)
+                Button("Add Word") {
+                    onAdd(text)
+                    dismiss()
+                }
+                .buttonTier(.primary)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!hasNewEntry)
+            }
+            .padding(.top, Space.s7)
+        }
+        .padding(Space.s7)
+        .frame(width: 460, alignment: .topLeading)
+        .presentationBackground(Palette.plate)
+        .defaultFocus($isFocused, true)
     }
 }

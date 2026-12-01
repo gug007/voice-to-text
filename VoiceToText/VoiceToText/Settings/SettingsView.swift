@@ -611,6 +611,33 @@ struct HotkeyPane: View {
     }
 }
 
+/// The shortcut fixes General's Permissions group and first-run setup share,
+/// so the two can't drift apart.
+enum HotkeyRegistrationFix {
+    /// Both shortcuts: either can be the one that didn't register.
+    static func retry() {
+        DictationController.shared.retryHotkeyRegistrationIfNeeded()
+        MeetingController.shared.retryHotkeyRegistrationIfNeeded()
+    }
+
+    /// A shortcut that failed to register is worth another try the moment
+    /// what it was missing arrives: Accessibility, or — for Right Control
+    /// alone — Input Monitoring.
+    static func shouldRetry(accessibilityArrived: Bool, inputMonitoringArrived: Bool) -> Bool {
+        accessibilityArrived || (inputMonitoringArrived && HotkeyStore.shared.binding == .rightControlBinding)
+    }
+
+    /// Input Monitoring, which Right Control alone needs: the system prompt,
+    /// or the pane it lives in once that has been answered. A grant shows up
+    /// on the caller's next permission refresh, which retries the shortcut.
+    static func requestInputMonitoring() {
+        _ = ListenEventPermission.request()
+        if !ListenEventPermission.isGranted {
+            ListenEventPermission.openSystemSettings()
+        }
+    }
+}
+
 struct GeneralPane: View {
     @State private var accessibilityGranted = AccessibilityPermission.isGranted
     @State private var listenEventGranted = ListenEventPermission.isGranted
@@ -664,6 +691,7 @@ struct GeneralPane: View {
             SettingsGroup("Dictation") {
                 dictationRow
                 MicrophoneRow()
+                SpokenLanguageRow()
                 ReviewBeforePasteRow()
                 HUDSizeRow()
             }
@@ -720,19 +748,16 @@ struct GeneralPane: View {
         accessibilityGranted = AccessibilityPermission.isGranted
         listenEventGranted = ListenEventPermission.isGranted
         micStatus = MicPermission.status
-        if accessibilityGranted && !wasAccessibilityGranted {
-            retryHotkeyRegistration()
-        }
-        if HotkeyStore.shared.binding == .rightControlBinding,
-           listenEventGranted,
-           !wasListenEventGranted {
+        if HotkeyRegistrationFix.shouldRetry(
+            accessibilityArrived: accessibilityGranted && !wasAccessibilityGranted,
+            inputMonitoringArrived: listenEventGranted && !wasListenEventGranted
+        ) {
             retryHotkeyRegistration()
         }
     }
 
     private func retryHotkeyRegistration() {
-        DictationController.shared.retryHotkeyRegistrationIfNeeded()
-        MeetingController.shared.retryHotkeyRegistrationIfNeeded()
+        HotkeyRegistrationFix.retry()
         hotkeyRegistrationRefreshID += 1
     }
 
@@ -953,17 +978,11 @@ struct GeneralPane: View {
                 : (needsListenEventAccess ? PermissionCopy.openSettingsShortButton : "Retry"),
             action: allRegistered ? nil : {
                 if needsListenEventAccess {
-                    _ = ListenEventPermission.request()
-                    refreshPermissions()
-                    if ListenEventPermission.isGranted {
-                        retryHotkeyRegistration()
-                    } else {
-                        ListenEventPermission.openSystemSettings()
-                    }
+                    HotkeyRegistrationFix.requestInputMonitoring()
                 } else {
                     retryHotkeyRegistration()
-                    refreshPermissions()
                 }
+                refreshPermissions()
             }
         )
     }
@@ -988,8 +1007,7 @@ struct GeneralPane: View {
             message: PermissionCopy.accessibilityPurpose,
             actionTitle: accessibilityGranted ? nil : PermissionCopy.openSettingsShortButton,
             action: accessibilityGranted ? nil : {
-                AccessibilityPermission.promptForPermission()
-                AccessibilityPermission.openSystemSettings()
+                PermissionAlert.accessibility.openSystemSettings()
             }
         )
     }

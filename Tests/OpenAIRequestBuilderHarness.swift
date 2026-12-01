@@ -72,7 +72,30 @@ struct OpenAIRequestBuilderHarness {
         try promptClamping()
         try combinedPromptPreservesRollingContext()
         try capabilityLookupCoversEveryModel()
+        try vocabularyFollowsTheUsersKeywords()
         print("OpenAI request builder harness passed")
+    }
+
+    // The vocabulary joins `keywords` after the user's own, through the same
+    // scrubbing, so the count limit drops vocabulary first and a stray `<` in
+    // a word can never fail the request.
+    private static func vocabularyFollowsTheUsersKeywords() throws {
+        for id in ["gpt-transcribe", "gpt-live-transcribe"] {
+            let caps = OpenAIModelCapabilities.forModel(id)
+            try expect(
+                caps.keywords(from: ["SwiftUI"], vocabulary: ["Claude Code", "<GitHub>", "SwiftUI"]) == ["SwiftUI", "Claude Code", "GitHub"],
+                "\(id): user's first, scrubbed, each once"
+            )
+            let full = (1...OpenAIModelCapabilities.keywordCountLimit).map { "Mine\($0)" }
+            try expect(caps.keywords(from: full, vocabulary: ["Claude Code"]) == full, "\(id): the limit drops vocabulary first")
+            try expect(caps.keywords(from: [], vocabulary: []).isEmpty, "\(id): nothing in, nothing sent")
+        }
+        for id in ["gpt-4o-transcribe", "whisper-1", "gpt-4o-transcribe-diarize", "gpt-realtime-whisper"] {
+            try expect(
+                OpenAIModelCapabilities.forModel(id).keywords(from: ["SwiftUI"], vocabulary: ["Claude Code"]).isEmpty,
+                "\(id) never gets keywords"
+            )
+        }
     }
 
     // 1. `languages` replaces the singular `language` — sending both is

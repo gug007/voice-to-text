@@ -104,7 +104,96 @@ struct TermCorrectionHarness {
         try wordsTheQuestion()
         try gathersEditsAroundRewrites()
         try survivesCoding()
+        try countsOnlyRealFixes()
+        try fillsTheVocabulary()
+        try captionsUsage()
         print("Term correction harness passed")
+    }
+
+    private static func countsOnlyRealFixes() throws {
+        let hub = rule("гид хаб", "GitHub")
+        let claude = rule("клод", "Claude")
+        let recase = rule("github", "GitHub")
+        var prepared = TermCorrections.Prepared([hub, claude, recase])
+        try expect(prepared.fixes.isEmpty, "nothing counted before a text")
+        _ = prepared.apply(to: "гид хаб и Гид Хаб, клод")
+        try expect(prepared.fixes == [hub.id: 2, claude.id: 1], "every replacement counts: \(prepared.fixes)")
+        _ = prepared.apply(to: "GitHub and github")
+        try expect(
+            prepared.fixes == [hub.id: 2, claude.id: 1, recase.id: 1],
+            "a match already spelled right isn't a fix; counts add up across texts: \(prepared.fixes)"
+        )
+        _ = prepared.apply(to: "клод код")
+        try expect(prepared.fixes[claude.id] == 2, "a later text adds to the count")
+
+        // The longer phrase wins an overlap, and only it counts.
+        let code = rule("клод код", "Claude Code")
+        var overlap = TermCorrections.Prepared([claude, code])
+        _ = overlap.apply(to: "открой клод код")
+        try expect(overlap.fixes == [code.id: 1], "only the winning phrase counts: \(overlap.fixes)")
+
+        // Through the post-processor, as the app counts them.
+        var processed = TermCorrections.Prepared([hub])
+        let text = TranscriptPostProcessor.process("залей на гид хаб", corrections: &processed)
+        try expect(text == "Залей на GitHub" && processed.fixes == [hub.id: 1], "post-processing counts: \(text) \(processed.fixes)")
+        var lines = TermCorrections.Prepared([hub])
+        _ = TranscriptPostProcessor.processPreservingLines("гид хаб\nи гид хаб", corrections: &lines)
+        try expect(lines.fixes == [hub.id: 2], "every line counts: \(lines.fixes)")
+    }
+
+    private static func fillsTheVocabulary() throws {
+        let corrections = [
+            rule("клод код", "Claude Code"),
+            rule("гид хаб", "GitHub"),
+            rule("get hub", "GitHub"),
+            rule("same", "same"),
+            rule("tail scale", "Tailscale"),
+        ]
+        try expect(
+            TermCorrections.vocabulary(from: corrections, added: [], removed: []) == ["Claude Code", "GitHub", "Tailscale"],
+            "each usable correction's replacement once, in order"
+        )
+        try expect(
+            TermCorrections.vocabulary(from: corrections, added: ["  Kubernetes ", "github", "Parakeet   TDT"], removed: [])
+                == ["Claude Code", "GitHub", "Tailscale", "Kubernetes", "Parakeet TDT"],
+            "added words follow, normalized, without repeating a correction's in another case"
+        )
+        try expect(
+            TermCorrections.vocabulary(from: corrections, added: ["Kubernetes"], removed: ["github", "kubernetes"])
+                == ["Claude Code", "Tailscale"],
+            "removed keys stay out, whichever side brought them"
+        )
+        try expect(TermCorrections.vocabulary(from: [], added: [], removed: []).isEmpty, "nothing in, nothing out")
+
+        try expect(
+            TermCorrections.vocabularyEntries(in: " Kubernetes, Parakeet  TDT;\nTailscale,, ") == ["Kubernetes", "Parakeet TDT", "Tailscale"],
+            "Add Word splits on commas, semicolons and lines"
+        )
+        try expect(TermCorrections.vocabularyEntries(in: " , ").isEmpty, "blank entries go")
+    }
+
+    private static func captionsUsage() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_790_000_000) // a fixed noon-ish instant
+        func daysAgo(_ days: Int) -> Date { now.addingTimeInterval(-Double(days) * 86_400) }
+        func caption(_ fixes: Int, last: Int?, since: Int) -> String {
+            TermCorrectionUsage(fixes: fixes, lastFixed: last.map(daysAgo), since: daysAgo(since))
+                .caption(now: now, calendar: calendar)
+        }
+
+        try expect(caption(14, last: 0, since: 90) == "Fixed 14 times · last today", "today")
+        try expect(caption(1, last: 1, since: 90) == "Fixed once · last yesterday", "once, yesterday")
+        try expect(caption(6, last: 3, since: 90) == "Fixed 6 times · last 3 days ago", "days ago")
+        try expect(caption(6, last: 59, since: 90) == "Fixed 6 times · last 59 days ago", "still within the window")
+        try expect(caption(6, last: 60, since: 90) == "Fixed 6 times · not needed in 60 days", "stale after 60 days")
+        try expect(caption(0, last: nil, since: 60) == "Not needed in 60 days", "never fixed in 60 days of counting")
+        try expect(caption(0, last: nil, since: 10) == "Not needed yet", "new and not fixed yet")
+        try expect(caption(1_204, last: 0, since: 90).hasPrefix("Fixed 1"), "large counts are formatted")
+
+        let stored = ["7E0E4C2E-6B0C-4B4E-9A51-0B3E1D2C3F40": TermCorrectionUsage(fixes: 3, lastFixed: now, since: daysAgo(5))]
+        let decoded = try JSONDecoder().decode([String: TermCorrectionUsage].self, from: JSONEncoder().encode(stored))
+        try expect(decoded == stored, "usage round-trips as the store keeps it")
     }
 
     private static func appliesWholePhrases() throws {

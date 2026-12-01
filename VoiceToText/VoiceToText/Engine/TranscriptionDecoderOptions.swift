@@ -1,7 +1,8 @@
 import Foundation
 
 // UserDefaults keys exposed to settings-ui:
-//   decoder.language                  – String? (e.g. "en"; nil = auto-detect)
+//   decoder.language                  – String? (e.g. "en"; nil = auto-detect;
+//                                       written by Settings → General → Language)
 //   decoder.initialPrompt             – String? (freeform context hint)
 //   decoder.keywords                  – String (comma-separated biasing hints,
 //                                       e.g. "SwiftUI,CoreAudio,AC-42"; OpenAI
@@ -21,6 +22,12 @@ struct TranscriptionDecoderOptions {
     /// value round-trips in settings. Illegal characters are stripped at the
     /// request boundary (`OpenAIModelCapabilities.sanitizedKeywords`), not here.
     var keywords: [String]
+    /// The user's vocabulary (Settings → Corrections), empty when they turned
+    /// hinting off. Not a key of its own: read from the corrections store's
+    /// (`TermCorrectionStore.hintedVocabulary`). Each engine that takes a
+    /// hint adds it to the prompt or keywords it already sends, after the
+    /// user's own (`VocabularyHint`, `OpenAIModelCapabilities.keywords`).
+    var vocabulary: [String]
     var temperatureFallbackCount: Int
     var compressionRatioThreshold: Float?
     var logProbThreshold: Float?
@@ -35,6 +42,7 @@ struct TranscriptionDecoderOptions {
             language: ud.nonEmptyString(forKey: "decoder.language"),
             initialPrompt: ud.nonEmptyString(forKey: "decoder.initialPrompt"),
             keywords: ud.stringListCSV(forKey: "decoder.keywords"),
+            vocabulary: TermCorrectionStore.hintedVocabulary(in: ud),
             temperatureFallbackCount: ud.int(forKey: "decoder.temperatureFallbackCount", default: 5),
             compressionRatioThreshold: ud.float(forKey: "decoder.compressionRatioThreshold", default: 2.4),
             logProbThreshold: ud.float(forKey: "decoder.logProbThreshold", default: -1.0),

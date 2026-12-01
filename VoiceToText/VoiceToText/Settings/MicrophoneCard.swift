@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// Which microphone dictation and conversations record from. Backed by the
@@ -9,24 +10,41 @@ import SwiftUI
 /// A pinned device that is unplugged stays selected and says so, rather than
 /// the setting quietly resetting itself: plugging it back in is then all it
 /// takes, and nobody comes back to find their choice gone.
+///
+/// Test answers "is it me or the app?" before a take does: ten seconds of the
+/// HUD's meter on the chosen device and a plain verdict (`MicrophoneCheck`).
+/// The microphone opens only on the click — the system's recording indicator
+/// never lights up because this pane is open.
 struct MicrophoneRow: View {
     /// Read from `MicrophonePreference`, which every write goes through, and
     /// re-read when it announces one. Not `@AppStorage`: its keys contain
     /// dots, and a dotted key is not observed when written from outside the
     /// property wrapper.
     @State private var stored = MicrophonePreference.stored(in: .standard)
+    @State private var showsPermissionAlert = false
     private let monitor = InputDeviceMonitor.shared
+    private var check: MicrophoneCheck { .shared }
+    @Environment(\.motion) private var motion
 
     var body: some View {
         let menu = MicrophoneMenu(storedUID: stored.uid, lastKnownName: stored.lastKnownName, snapshot: monitor.snapshot)
         SettingsRow("Microphone", caption: menu.subtitle) {
-            MinimalDropdown(
-                selection: Binding(get: { menu.selection }, set: { select($0) }),
-                sections: sections(for: menu),
-                title: "Microphone",
-                tooltip: "The microphone dictation and conversations record from"
-            )
+            HStack(spacing: Space.s4) {
+                MinimalDropdown(
+                    selection: Binding(get: { menu.selection }, set: { select($0) }),
+                    sections: sections(for: menu),
+                    title: "Microphone",
+                    tooltip: "The microphone dictation and conversations record from"
+                )
+                testButton
+            }
+        } below: {
+            if check.phase != .idle {
+                MicrophoneCheckReadout(check: check)
+                    .transition(.opacity)
+            }
         }
+        .animation(motion.layout, value: check.phase == .idle)
         // Listening only while the row is on screen; the monitor is shared
         // and counts its observers, so a reopened pane adds no listeners.
         .task { await monitor.observe() }
@@ -37,6 +55,78 @@ struct MicrophoneRow: View {
             guard let renamed else { return }
             MicrophonePreference.recordName(renamed, in: .standard)
             stored = MicrophonePreference.stored(in: .standard)
+        }
+        // A result is about the device it was taken on; another choice makes
+        // it stale, and a check still running is recording the old one.
+        .onChange(of: stored.uid) { _, _ in check.reset() }
+        // A take needs the microphone more than a check does.
+        .onChange(of: microphoneInUse) { _, inUse in
+            if inUse { check.stop() }
+        }
+        .onDisappear { check.reset() }
+        .alert(
+            GeneralPane.PermissionAlert.microphone.title,
+            isPresented: $showsPermissionAlert
+        ) {
+            Button(PermissionCopy.openSystemSettingsButton) {
+                GeneralPane.PermissionAlert.microphone.openSystemSettings()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(GeneralPane.PermissionAlert.microphone.message)
+        }
+    }
+
+    private var testButton: some View {
+        Button(check.isRunning ? "Stop" : "Test") {
+            if check.isRunning {
+                check.stop()
+            } else {
+                startCheck()
+            }
+        }
+        .buttonTier(.secondary)
+        .disabled(!check.isRunning && microphoneInUse)
+        .help(testHelp)
+        .accessibilityLabel(check.isRunning ? "Stop microphone test" : "Test microphone")
+    }
+
+    private var testHelp: String {
+        if check.isRunning { return "Stop the test" }
+        if microphoneInUse { return "The microphone is recording. Test it once the recording ends." }
+        return "Listen to this microphone for ten seconds. Nothing is recorded or saved."
+    }
+
+    /// A dictation or conversation is recording — or, preparing, about to.
+    private var microphoneInUse: Bool {
+        switch DictationController.shared.state {
+        case .preparing, .recording: return true
+        case .idle, .transcribing, .reviewing, .delivering, .error: break
+        }
+        return MeetingController.shared.state == .recording
+    }
+
+    /// The General pane's microphone handling, as its Start button does it:
+    /// denied gets the same alert; never asked gets asked, then tests or alerts.
+    private func startCheck() {
+        let deviceName = MicrophoneCheckMeter.deviceName(
+            storedUID: stored.uid,
+            lastKnownName: stored.lastKnownName,
+            snapshot: monitor.snapshot
+        )
+        switch MicPermission.status {
+        case .authorized:
+            check.start(deviceName: deviceName)
+        case .notDetermined:
+            Task {
+                if await MicPermission.request() {
+                    check.start(deviceName: deviceName)
+                } else {
+                    showsPermissionAlert = true
+                }
+            }
+        default:
+            showsPermissionAlert = true
         }
     }
 
@@ -62,5 +152,74 @@ struct MicrophoneRow: View {
         }
         guard let device = monitor.snapshot?.devices.first(where: { $0.uid == uid }) else { return }
         MicrophonePreference.select(device, in: .standard)
+    }
+}
+
+/// What a Test shows under the Microphone row: the HUD's level strip, the
+/// verdict beside it, and below them which microphone it is — with what to do
+/// when the verdict is bad. A finished check keeps its verdict over a frozen
+/// strip, so a result that arrived while the user looked away is still there.
+private struct MicrophoneCheckReadout: View {
+    let check: MicrophoneCheck
+    @Environment(\.increaseContrast) private var increaseContrast
+
+    /// The strip's height: a slim line under the row, not the HUD's card.
+    private static let meterHeight: CGFloat = 22
+
+    var body: some View {
+        if case .failed(let message) = check.phase {
+            Text(message)
+                .typo(.caption)
+                .foregroundStyle(Palette.signalWarn)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: Space.s2) {
+                HStack(spacing: Space.s5) {
+                    LevelBars(
+                        samples: check.meter.history,
+                        isFrozen: !check.isRunning,
+                        isOverloaded: check.isRunning && check.meter.level > LevelBars.overloadThreshold
+                    )
+                    .frame(height: Self.meterHeight)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                    verdict
+                }
+                if let caption = MicrophoneCheckMeter.caption(
+                    deviceName: check.deviceName,
+                    verdict: check.meter.verdict,
+                    isRunning: check.isRunning
+                ) {
+                    Text(caption)
+                        .typo(.caption)
+                        .foregroundStyle(Palette.inkFaint(increaseContrast: increaseContrast))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// A status, so the one place in this row with a signal colour — and only
+    /// on the glyph, which carries the state with its shape as well.
+    private var verdict: some View {
+        let verdict = check.meter.verdict
+        let level: StatusLevel? = switch verdict {
+        case .listening: nil
+        case .good: .ready
+        case .tooLoud, .noSignal: .warning
+        }
+        return HStack(spacing: Space.s2) {
+            if let level {
+                Image(systemName: level.symbol)
+                    .foregroundStyle(level.tint)
+                    .accessibilityHidden(true)
+            }
+            Text(verdict.title)
+                .foregroundStyle(level == nil ? Palette.inkMuted : Palette.ink)
+                .contentTransition(.opacity)
+        }
+        .typo(.captionMedium)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 }

@@ -56,7 +56,7 @@ private struct HUDCard: View {
             .animation(morph, value: layout)
             .animation(morph, value: state.reviewBanner)
             .onChange(of: layout) { old, new in
-                guard old.mode == new.mode, old.editorGrowth != new.editorGrowth else { return }
+                guard old.mode == new.mode, old.editorHeight != new.editorHeight else { return }
                 LiveHUDPanel.shared.contentHeightChanged()
             }
             .modifier(HUDPresentation(presentationCount: state.presentationCount))
@@ -146,6 +146,10 @@ private struct HUDCard: View {
                     // A long transcript must not collide with the banner above
                     // or the chip row below.
                     .mask { EdgeFade() }
+                    // Outside the mask, so the bottom fade cannot dim it.
+                    .overlay(alignment: .bottomTrailing) {
+                        ReviewWordCount(count: state.reviewWordCount)
+                    }
             }
 
             if layout.showsEmptyState {
@@ -329,34 +333,48 @@ private struct HUDCard: View {
 
 /// The drag surface behind the content, the hover grabber, the clip, the glass
 /// with its elevation, and the concentric radius for whatever sits inside —
-/// all at the layout's corner radius, so a card that changes shape turns its
-/// corners on the same spring as its size.
+/// all at one corner radius, so a card that changes shape turns its corners
+/// on the same spring as its size.
 struct HUDCardChrome: ViewModifier {
-    let layout: HUDLayout
+    let cornerRadius: CGFloat
+    let showsGrabber: Bool
     let placement: HUDPanelPlacement
+
+    /// The layout's radius, and the grabber everywhere but on a compact row:
+    /// 4pt above the bars of a 40pt pill, a 2pt line reads as part of the
+    /// meter rather than as a handle, and the whole capsule is a drag surface
+    /// anyway.
+    init(layout: HUDLayout, placement: HUDPanelPlacement) {
+        self.init(cornerRadius: layout.cornerRadius, showsGrabber: layout.compactRow == nil, placement: placement)
+    }
+
+    /// For content no `HUDLayout` describes — the conversation card's call
+    /// prompt.
+    init(cornerRadius: CGFloat, showsGrabber: Bool, placement: HUDPanelPlacement) {
+        self.cornerRadius = cornerRadius
+        self.showsGrabber = showsGrabber
+        self.placement = placement
+    }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isHovering = false
 
     func body(content: Content) -> some View {
         content
-            .background { HUDDragSurface(cornerRadius: layout.cornerRadius, placement: placement) }
+            .background { HUDDragSurface(cornerRadius: cornerRadius, placement: placement) }
             .overlay(alignment: .top) {
-                // Not on a compact row: 4pt above the bars of a 40pt pill, a
-                // 2pt line reads as part of the meter rather than as a handle,
-                // and the whole capsule is a drag surface anyway.
-                if layout.compactRow == nil { HUDGrabber(isVisible: isHovering) }
+                if showsGrabber { HUDGrabber(isVisible: isHovering) }
             }
             // The chip row deliberately overhangs its slot by 20pt on each side
             // so its fade band can start outside the content box (see
             // `HUDActionChipRow`). Without this clip a scrolled-away chip would
             // render faintly *outside* the card, floating on the desktop.
-            .clipShape(RoundedRectangle(cornerRadius: layout.cornerRadius, style: .continuous))
-            .glassCard(cornerRadius: layout.cornerRadius, reduceTransparency: reduceTransparency)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .glassCard(cornerRadius: cornerRadius, reduceTransparency: reduceTransparency)
             // Radius 22 published for the concentric law: every control inside
             // the 12pt inset derives 22 − 12 = 10 with no literal anywhere. A
             // compact row publishes its capsule's radius instead.
-            .environment(\.plateRadius, layout.cornerRadius)
+            .environment(\.plateRadius, cornerRadius)
             .onHover { isHovering = $0 }
     }
 }
@@ -468,6 +486,17 @@ extension View {
     func hudElevation(cornerRadius: CGFloat, reduceTransparency: Bool) -> some View {
         modifier(HUDElevation(cornerRadius: cornerRadius, reduceTransparency: reduceTransparency))
     }
+
+    /// The morph identity only where `isActive`: a control `ViewThatFits`
+    /// builds in two layouts claims it in one of them.
+    @ViewBuilder
+    fileprivate func matchedGeometryEffect(id: String, in namespace: Namespace.ID, if isActive: Bool) -> some View {
+        if isActive {
+            matchedGeometryEffect(id: id, in: namespace)
+        } else {
+            self
+        }
+    }
 }
 
 @available(macOS 26, *)
@@ -535,6 +564,34 @@ private struct EdgeFade: View {
             LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.height)
         }
+    }
+}
+
+/// "82 words" in the review editor's bottom-right corner. It describes the
+/// text, so it sits on the text's own surface; in the control row it competed
+/// with the buttons for width. The editor's sizing (`ReviewEditorSizing`)
+/// leaves 2pt under the last line and the text inset below that, so at rest
+/// the count clears the text. Hidden while the editor is empty.
+private struct ReviewWordCount: View {
+    let count: Int
+
+    @Environment(\.increaseContrast) private var increaseContrast
+
+    var body: some View {
+        if count > 0 {
+            Text(Self.label(count))
+                .typo(.caption)
+                .foregroundStyle(Palette.inkFaint(increaseContrast: increaseContrast))
+                .lineLimit(1)
+                .contentTransition(.numericText())
+                .padding(.trailing, ReviewTextEditor.lineFragmentPadding)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// "82 words", "1 word" (`LiveHUDState.reviewWordCount`).
+    static func label(_ count: Int) -> String {
+        count == 1 ? "1 word" : "\(count) words"
     }
 }
 
@@ -621,43 +678,16 @@ private struct HUDControlRow: View {
                 finishSlot
 
             case .reviewing:
-                cancelButton(title: "Cancel", hint: "esc")
-                // The count is the first thing to go when a long hotkey or
-                // Undo leaves the row no room for it.
+                // Key hints go before any label is cut. Left to share the
+                // width itself, the row once gave Resume an equal split with a
+                // flexible slot beside the word count and drew it as
+                // "Resu… ⌘R" with room to spare. Each layout below fixes its
+                // controls at their ideal width, so it fits whole or is passed
+                // over. The second is for a long shortcut beside Undo.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.s4) {
-                        Text(Self.wordCount(state.reviewWordCount))
-                            .typo(.caption)
-                            .foregroundStyle(Palette.inkFaint)
-                            .lineLimit(1)
-                            .contentTransition(.numericText())
-                        Spacer(minLength: Space.s4)
-                    }
-                    Spacer(minLength: Space.s4)
+                    reviewingControls(showsHints: true)
+                    reviewingControls(showsHints: false)
                 }
-                if !state.actionRevertStack.isEmpty, state.runningActionId == nil {
-                    HUDButton(
-                        title: "Undo",
-                        systemImage: "arrow.uturn.backward",
-                        role: .secondary
-                    ) { state.click { state.undoLastAction() } }
-                        .help("Undo last action")
-                        .transition(.opacity)
-                }
-                if state.offersCopy {
-                    HUDButton(title: "Copy", hint: "⇧⌘C", role: .secondary) { state.click(state.onCopy) }
-                        .help("Copy the text and close")
-                }
-                HUDButton(
-                    title: "Resume",
-                    systemImage: "mic.fill",
-                    hint: "⌘R",
-                    role: .accent
-                ) { state.click(state.onResume) }
-                primaryButton(
-                    title: "Paste",
-                    hint: HotkeyStore.shared.binding.displayKeys.joined()
-                ) { state.click(state.onPaste) }
 
             case .failed:
                 Spacer(minLength: Space.s4)
@@ -719,26 +749,69 @@ private struct HUDControlRow: View {
         .animation(motion.layout, value: state.actionRevertStack.count)
     }
 
-    private func cancelButton(title: String, hint: String?) -> some View {
+    /// The review row with or without its key hints.
+    ///
+    /// Copy is an icon: the three choices that decide the take (Cancel,
+    /// Resume, Paste) keep their names, and Copy's key is in its tooltip and
+    /// in Shortcut → In the Review Card. Only the hinted layout carries the
+    /// morph identities: `ViewThatFits` builds both, and two views claiming
+    /// one identity at once leave the morph undefined. Without hints, the
+    /// keys move into the tooltips.
+    private func reviewingControls(showsHints: Bool) -> some View {
+        let pasteKeys = HotkeyStore.shared.binding.displayKeys.joined()
+        return HStack(spacing: Space.s4) {
+            cancelButton(title: "Cancel", hint: showsHints ? "esc" : nil, morphs: showsHints)
+                .help(showsHints ? "" : "Cancel (esc)")
+                .fixedSize()
+            Spacer(minLength: Space.s4)
+            if !state.actionRevertStack.isEmpty, state.runningActionId == nil {
+                HUDButton(
+                    title: "Undo",
+                    systemImage: "arrow.uturn.backward",
+                    role: .secondary
+                ) { state.click { state.undoLastAction() } }
+                    .help("Undo last action")
+                    .fixedSize()
+                    .transition(.opacity)
+            }
+            if state.offersCopy {
+                HUDIconButton(title: "Copy", systemImage: "doc.on.doc", hint: "⇧⌘C", isCircle: false) {
+                    state.click(state.onCopy)
+                }
+                .accessibilityHint("Copies the text and closes the card")
+            }
+            HUDButton(
+                title: "Resume",
+                systemImage: "mic.fill",
+                hint: showsHints ? "⌘R" : nil,
+                role: .accent
+            ) { state.click(state.onResume) }
+                .help(showsHints ? "" : "Resume (⌘R)")
+                .fixedSize()
+            primaryButton(title: "Paste", hint: showsHints ? pasteKeys : nil, morphs: showsHints) {
+                state.click(state.onPaste)
+            }
+            .help(showsHints ? "" : "Paste (\(pasteKeys))")
+            .fixedSize()
+        }
+    }
+
+    private func cancelButton(title: String, hint: String?, morphs: Bool = true) -> some View {
         HUDButton(title: title, hint: hint, role: .secondary) { state.click(state.onCancel) }
-            .matchedGeometryEffect(id: "hud.cancel", in: namespace)
+            .matchedGeometryEffect(id: "hud.cancel", in: namespace, if: morphs)
     }
 
     private var escCancelHint: String? { HUDKeyHints.escCancel }
-
-    /// "82 words", "1 word" (`LiveHUDState.reviewWordCount`).
-    static func wordCount(_ count: Int) -> String {
-        count == 1 ? "1 word" : "\(count) words"
-    }
 
     private func primaryButton(
         title: String,
         systemImage: String? = nil,
         hint: String?,
+        morphs: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
         HUDButton(title: title, systemImage: systemImage, hint: hint, role: .primary, action: action)
-            .matchedGeometryEffect(id: "hud.primary", in: namespace)
+            .matchedGeometryEffect(id: "hud.primary", in: namespace, if: morphs)
     }
 
     /// Finish's exact footprint with nothing in it. Deliberately without the

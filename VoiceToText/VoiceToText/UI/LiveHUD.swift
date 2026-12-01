@@ -178,7 +178,7 @@ nonisolated enum HUDSize: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 final class LiveHUDState {
     static let shared = LiveHUDState()
-    static let levelHistoryCount = 140
+    static let levelHistoryCount = AudioLevel.historyCount
 
     var mode: LiveHUDMode = .recording {
         didSet {
@@ -216,7 +216,8 @@ final class LiveHUDState {
         }
     }
     /// How tall the review editor would have to be to show `reviewText`
-    /// without scrolling. The card grows toward it (`HUDLayout.editorGrowth`).
+    /// without scrolling. The editor is sized to it, within a floor and the
+    /// screen's ceiling (`HUDLayout.editorHeight(textHeight:cardCeiling:showsChips:)`).
     private(set) var reviewTextHeight: CGFloat = 0
     /// The words in `reviewText`, for the review card's count.
     private(set) var reviewWordCount = 0
@@ -815,8 +816,7 @@ final class LiveHUDPanel {
     }
 
     func setLevel(_ level: Double) {
-        // Exponential smoothing so the trace doesn't jitter on every tap buffer.
-        let smoothed = state.level * 0.6 + level * 0.4
+        let smoothed = AudioLevel.smoothed(previous: state.level, raw: level)
         state.level = smoothed
 
         var history = state.levelHistory

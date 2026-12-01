@@ -26,9 +26,12 @@ nonisolated enum TranscriptPostProcessor {
         return process(text, capitalizeFirst: capitalizeFirst, corrections: &prepared)
     }
 
-    private static func process(
+    /// `process` with corrections prepared by the caller, who reads what they
+    /// fixed afterwards (`TermCorrections.Prepared.fixes`) to count it, and
+    /// can carry them across every piece of a long recording.
+    static func process(
         _ text: String,
-        capitalizeFirst: Bool,
+        capitalizeFirst: Bool = true,
         corrections: inout TermCorrections.Prepared
     ) -> String {
         let nfc = text.precomposedStringWithCanonicalMapping
@@ -50,6 +53,16 @@ nonisolated enum TranscriptPostProcessor {
         corrections: [TermCorrection] = []
     ) -> String {
         var prepared = TermCorrections.Prepared(corrections)
+        return processPreservingLines(text, capitalizeFirst: capitalizeFirst, corrections: &prepared)
+    }
+
+    /// `processPreservingLines` with corrections prepared by the caller; see
+    /// `process(_:capitalizeFirst:corrections:)`.
+    static func processPreservingLines(
+        _ text: String,
+        capitalizeFirst: Bool = true,
+        corrections prepared: inout TermCorrections.Prepared
+    ) -> String {
         var lines: [String] = []
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let processed = process(

@@ -3,6 +3,7 @@ import Observation
 
 nonisolated enum OpenAIChat {
     static let endpoint = URL(string: "https://api.openai.com/v1/chat/completions")!
+    static let modelsEndpoint = URL(string: "https://api.openai.com/v1/models")!
     static let modelId = "gpt-5.5"
     static let chunkCharacterLimit = 60_000
 
@@ -58,21 +59,82 @@ nonisolated enum OpenAIChat {
     }
 
     static func errorMessage(status: Int, body: Data) -> String {
-        struct Envelope: Decodable {
-            struct ErrorBody: Decodable {
-                let message: String?
-                let code: String?
-            }
-            let error: ErrorBody
-        }
-        let parsed = try? JSONDecoder().decode(Envelope.self, from: body)
+        let parsed = errorBody(body)
         if status == 401 { return "OpenAI didn't accept your API key. Check it in Settings." }
-        if parsed?.error.code == "insufficient_quota" {
+        if parsed?.code == "insufficient_quota" {
             return "Your OpenAI account is out of credit. Add credit, then try again."
         }
         if status == 429 { return "OpenAI is rate-limiting this key. Wait a moment and try again." }
-        if let message = parsed?.error.message, !message.isEmpty { return "OpenAI: \(message)" }
+        if let message = parsed?.message, !message.isEmpty { return "OpenAI: \(message)" }
         return "OpenAI returned an error (HTTP \(status))."
+    }
+
+    private struct ErrorEnvelope: Decodable {
+        struct Body: Decodable {
+            let message: String?
+            let code: String?
+        }
+        let error: Body
+    }
+
+    private static func errorBody(_ data: Data) -> ErrorEnvelope.Body? {
+        (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
+    }
+
+    /// What checking a key found. Only `rejected` keeps a key from being saved.
+    enum KeyCheck: Equatable, Sendable {
+        /// The key works and can use `modelId`.
+        case works
+        /// OpenAI said the key itself is wrong.
+        case rejected(String)
+        /// The key is valid, but something will stop Summary and Action Items.
+        case problem(String)
+        /// The key couldn't be checked; it is saved as typed.
+        case unchecked(String)
+    }
+
+    static let rejectedKeyMessage = "OpenAI didn't accept this key. Check that you copied all of it."
+
+    /// Looks up `modelId` with the key: a request that spends no tokens but
+    /// fails the way a summary would for a wrong key or a model the key can't
+    /// use. Running out of credit only shows on a real request, so that is
+    /// not caught here.
+    static func checkKey(_ apiKey: String) async -> KeyCheck {
+        var request = URLRequest(url: modelsEndpoint.appending(path: modelId))
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where error.code == .notConnectedToInternet {
+            return .unchecked("Saved without a check: you're offline.")
+        } catch {
+            return .unchecked("Saved without a check: OpenAI couldn't be reached.")
+        }
+        guard let http = response as? HTTPURLResponse else {
+            return .unchecked("Saved without a check: OpenAI's answer couldn't be read.")
+        }
+        let status = http.statusCode
+        if (200..<300).contains(status) { return .works }
+
+        let body = errorBody(data)
+        // A restricted key without the Models permission can still summarize;
+        // OpenAI names the missing scope in its message.
+        if status == 401 || status == 403, body?.message?.localizedCaseInsensitiveContains("scope") == true {
+            return .unchecked("Saved. This key isn't allowed to look up models, so it couldn't be checked.")
+        }
+        switch status {
+        case 401:
+            return .rejected(rejectedKeyMessage)
+        case 404:
+            return .problem("This key can't use \(modelId), which Summary and Action Items need.")
+        case 500...:
+            return .unchecked("Saved without a check: OpenAI had a problem (HTTP \(status)).")
+        default:
+            return .problem(errorMessage(status: status, body: data))
+        }
     }
 }
 
@@ -83,6 +145,15 @@ final class Insights {
     nonisolated struct Job: Hashable, Sendable {
         let entryID: UUID
         let kind: InsightKind
+    }
+
+    /// The "Summarize new recordings" switch in Settings.
+    static let autoSummarizeKey = "insights.summarizeNewRecordings"
+    /// A take shorter than this is left alone: a test tap or a few words.
+    static let autoSummarizeMinimumSeconds: Double = 60
+
+    static var summarizesNewRecordings: Bool {
+        UserDefaults.standard.bool(forKey: autoSummarizeKey)
     }
 
     private(set) var running: Set<Job> = []
@@ -101,6 +172,20 @@ final class Insights {
 
     func progress(_ id: UUID, _ kind: InsightKind) -> Transcriber.Progress? {
         progress[Job(entryID: id, kind: kind)]
+    }
+
+    /// Called when a recording gets its first transcript. With the switch on
+    /// and a key saved, asks for the Summary and Action Items at once, so
+    /// they are waiting when the recording is opened.
+    func summarizeIfWanted(_ entryID: UUID) {
+        guard Self.summarizesNewRecordings,
+              OpenAIKeyStore.shared.hasKey,
+              let entry = Library.shared.entry(id: entryID),
+              !entry.transcriptIsPlaceholder,
+              entry.durationSeconds >= Self.autoSummarizeMinimumSeconds else { return }
+        for kind in InsightKind.builtIns where !entry.hasInsight(kind) {
+            Task { await generate(entryID: entryID, kind: kind) }
+        }
     }
 
     func generate(entryID: UUID, kind: InsightKind) async {

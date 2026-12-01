@@ -170,8 +170,22 @@ nonisolated struct OpenAIModelCapabilities: Sendable {
     /// they get the character clamp; the older OpenAI models have always sent the
     /// full concatenation, and clamping them would silently truncate a long user
     /// glossary that used to reach the API. Groq's models get their byte budget.
-    func batchPrompt(initial: String?, context: String?) -> String? {
+    ///
+    /// `vocabulary` is listed after the standing prompt in whatever the budget
+    /// leaves (`VocabularyHint`) — Groq's own, or `VocabularyHint`'s for the
+    /// models without one — so it never costs the user's prompt or the
+    /// context a byte. The models that take `keywords` get it there instead
+    /// (`keywords(from:vocabulary:)`), and their prompt stays as it was.
+    func batchPrompt(initial: String?, vocabulary: [String] = [], context: String?) -> String? {
         guard supportsPrompt else { return nil }
+        let initial = supportsKeywords
+            ? initial
+            : VocabularyHint.prompt(
+                initial: initial,
+                vocabulary: vocabulary,
+                context: context,
+                byteLimit: promptByteLimit ?? VocabularyHint.promptByteLimit
+            )
         if let promptByteLimit {
             return Self.byteBudgetedPrompt(initial: initial, context: context, byteLimit: promptByteLimit)
         }
@@ -180,6 +194,14 @@ nonisolated struct OpenAIModelCapabilities: Sendable {
             context: context,
             limit: usesPluralLanguages ? Self.promptCharacterLimit : nil
         )
+    }
+
+    /// The `keywords` to send, batch or realtime: the user's own
+    /// `decoder.keywords` first, so the count limit drops vocabulary before
+    /// any of them, then the vocabulary. None for a model without the field.
+    func keywords(from userKeywords: [String], vocabulary: [String]) -> [String] {
+        guard supportsKeywords else { return [] }
+        return Self.sanitizedKeywords(from: userKeywords + vocabulary)
     }
 
     // MARK: - Request-boundary sanitization
@@ -235,8 +257,9 @@ nonisolated struct OpenAIModelCapabilities: Sendable {
 
     /// Returns `raw` as a lowercased ISO 639-1 code, or nil if it isn't one.
     ///
-    /// `decoder.language` is free-form `UserDefaults` text with no in-app writer.
-    /// For the models that take `languages`, "The API rejects unsupported or
+    /// `decoder.language` is `UserDefaults` text: Settings → General → Language
+    /// writes only ISO 639-1 codes, but nothing stops a `defaults write` of
+    /// anything else. For the models that take `languages`, "The API rejects unsupported or
     /// incorrectly formatted language codes" — so a value that used to be a bad
     /// hint is now a hard 400. The guide accepts a wider set (ISO 639-3, regional
     /// `zh` locales) than the API reference's flat "ISO-639-1", so we send only

@@ -36,11 +36,7 @@ nonisolated enum SpeakerRelabeler {
     /// Returns the input unchanged when the map is empty or nothing it names is
     /// present. Names are trimmed; whitespace-only names are treated as absent.
     static func apply(names: [String: String], to transcript: String) -> String {
-        var effective: [String: String] = [:]
-        for (label, name) in names {
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { effective[label] = trimmed }
-        }
+        let effective = effectiveNames(names)
         guard !effective.isEmpty else { return transcript }
 
         enum Block {
@@ -76,11 +72,21 @@ nonisolated enum SpeakerRelabeler {
         }.joined(separator: "\n")
     }
 
+    /// The names that actually rename: each trimmed, whitespace-only ones dropped.
+    static func effectiveNames(_ names: [String: String]) -> [String: String] {
+        var effective: [String: String] = [:]
+        for (label, name) in names {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { effective[label] = trimmed }
+        }
+        return effective
+    }
+
     /// Splits a line into its canonical label and the text after the `Speaker N: `
     /// prefix, or nil when the line doesn't start with that exact shape. The label
     /// must be at the very start (`Speaker`, a space, one or more ASCII digits,
     /// then `": "`) so a mid-sentence mention never counts.
-    private static func parsePrefixedLine(_ line: String) -> (label: String, text: String)? {
+    static func parsePrefixedLine(_ line: String) -> (label: String, text: String)? {
         let speakerPrefix = "Speaker "
         guard line.hasPrefix(speakerPrefix) else { return nil }
         var index = line.index(line.startIndex, offsetBy: speakerPrefix.count)

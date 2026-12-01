@@ -243,8 +243,17 @@ actor WhisperKitEngine: TranscriptionEngine {
         // Combine user-supplied vocabulary hint with rolling context tail.
         // User prompt first so proper-noun spellings stay authoritative, then
         // the committed-tail context so Whisper keeps punctuation / casing.
+        // The vocabulary list goes after the user's prompt, in what Whisper's
+        // prompt budget leaves (`VocabularyHint`): WhisperKit keeps only the
+        // end of an over-long prompt, so a list that overran would cut the
+        // user's own words.
+        let standingPrompt = VocabularyHint.prompt(
+            initial: opts.initialPrompt,
+            vocabulary: opts.vocabulary,
+            context: contextPrompt
+        )
         let combinedPrompt: String?
-        switch (opts.initialPrompt, contextPrompt) {
+        switch (standingPrompt, contextPrompt) {
         case let (user?, ctx?):
             combinedPrompt = user + " " + ctx
         case let (user?, nil):

@@ -30,6 +30,9 @@ struct MeetingsPane: View {
     private var hudSetting: ConversationHUDSetting = ConversationHUDSetting.defaultValue
     @AppStorage(ConversationSilenceTrimmer.defaultsKey) private var removeSilence = false
     @AppStorage(ConversationSilenceTrimmer.keepOriginalDefaultsKey) private var keepOriginal = false
+    /// The same key `CallPromptController` reads; each switch is handed to it,
+    /// so the watching starts or stops at once.
+    @AppStorage(CallPromptSetting.defaultsKey) private var suggestsOnCalls = CallPromptSetting.defaultValue
     /// The microphone a conversation will record from, for the recorder's
     /// inputs line. Re-read when the preference announces a change.
     @State private var micPreference = MicrophonePreference.stored(in: .standard)
@@ -185,9 +188,10 @@ struct MeetingsPane: View {
 
     // MARK: - Recording options
 
-    /// The transcription model, Remove silence and the Recording HUD, folded
-    /// to one row that says what the next recording will use. The summary
-    /// shows only while folded; open, the rows say it themselves.
+    /// The transcription model, Remove silence, the call prompt and the
+    /// Recording HUD, folded to one row that says what the next recording
+    /// will use. The summary shows only while folded; open, the rows say it
+    /// themselves.
     private var recordingOptionsGroup: some View {
         SettingsGroup {
             recordingOptionsDisclosure
@@ -208,12 +212,18 @@ struct MeetingsPane: View {
                         isOn: $keepOriginal
                     )
                 }
+                SettingsRow(
+                    "Suggest recording when a call starts",
+                    caption: "Zoom, Teams, FaceTime, Webex, Slack, Discord and browser calls. Nothing records until you click Record.",
+                    isOn: $suggestsOnCalls
+                )
                 hudRow
             }
         }
         .animation(motion.layout, value: optionsExpanded)
         .animation(motion.layout, value: controller.isBusy)
         .animation(motion.layout, value: removeSilence)
+        .onChange(of: suggestsOnCalls) { _, _ in CallPromptController.shared.applySetting() }
     }
 
     /// The whole row is the disclosure button, chevron on the leading side.

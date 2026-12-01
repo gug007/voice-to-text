@@ -155,10 +155,17 @@ nonisolated enum WhisperRunOptions {
         var run = TranscribeSupervisor.RunOptions()
         run.language = options.language
         // As `WhisperKitEngine` combines them: the user's hint first so its
-        // proper-noun spellings stay authoritative, then the committed tail so
-        // Whisper keeps punctuation and casing. A blank prompt is none. Over
-        // Whisper's prompt budget, transcribe.cpp keeps the most recent text.
-        let combined = [options.initialPrompt, contextPrompt]
+        // proper-noun spellings stay authoritative, then the vocabulary list
+        // in what the budget leaves (`VocabularyHint`), then the committed
+        // tail so Whisper keeps punctuation and casing. A blank prompt is
+        // none. Over Whisper's prompt budget, transcribe.cpp keeps the most
+        // recent text.
+        let standing = VocabularyHint.prompt(
+            initial: options.initialPrompt,
+            vocabulary: options.vocabulary,
+            context: contextPrompt
+        )
+        let combined = [standing, contextPrompt]
             .compactMap { $0 }
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)

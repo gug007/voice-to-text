@@ -6,7 +6,7 @@ export function Demo() {
     <section className="section" id="demo" aria-labelledby="demo-title">
       <div className="wrap">
         <div className="sec-head">
-          <p className="kicker">Interlude &middot; one take, {DEMO_SPEED_LABEL}</p>
+          <p className="kicker">Prologue &middot; one take, {DEMO_SPEED_LABEL}</p>
           <h2 id="demo-title">One dictation, start to paste.</h2>
           <p className="lede">
             A screen recording of VoiceToText in {DEMO_TAKE.app}, {DEMO_SPEED_PHRASE}: press ⌥Space,

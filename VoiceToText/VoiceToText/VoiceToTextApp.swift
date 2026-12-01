@@ -11,6 +11,10 @@ struct VoiceToTextApp: App {
 
     init() {
         UserDefaults.standard.register(defaults: ["review.beforePaste": true])
+        // Before anything can ask for the microphone: whether it is already
+        // allowed is how an install that finished setup before the test-take
+        // step existed is told from a first run.
+        _ = FirstRunSetupStore.shared
         DictationController.shared.installHotkey()
         MeetingController.shared.installHotkey()
         ModelRegistry.shared.bootstrapActiveModelIfNeeded()
@@ -41,13 +45,18 @@ struct MainWindowView: View {
     let registry: ModelRegistry
     @Environment(\.openWindow) private var openWindow
     @State private var micStatus = MicPermission.status
+    private var setup: FirstRunSetupStore { .shared }
 
     var body: some View {
+        // Setup in order — the microphone, then whatever of it is left — and
+        // the settings once it is over.
         Group {
-            if micStatus == .authorized {
-                SettingsView(registry: registry)
-            } else {
+            if micStatus != .authorized {
                 PermissionGateView()
+            } else if let plan = setup.plan {
+                FirstRunSetupView(plan: plan)
+            } else {
+                SettingsView(registry: registry)
             }
         }
         // Resolve Reduce Motion once for the whole window and publish the motion
@@ -134,6 +143,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The floating conversation card follows MeetingController from here
         // on; it shows nothing until a conversation records.
         ConversationHUDPanel.shared.startObserving()
+        // Watches the microphone for calls only while "Suggest recording when
+        // a call starts" is on (off by default); its offer rides that card.
+        CallPromptController.shared.applySetting()
         // Reclaim any meeting recording stranded by a crash/force-quit/power loss.
         MeetingController.recoverOrphanedTempFiles()
         ExternalAPIController.shared.apply()

@@ -6,7 +6,9 @@ import OSLog
 /// model-sized chunks, transcribes each on the active engine while carrying a
 /// little context across boundaries, and joins the pieces. Reports progress as
 /// (completedChunks, totalChunks). `corrections` are the user's own fixes,
-/// made in every piece (`TermCorrections`); the iPhone app has none.
+/// made in every piece (`TermCorrections`); the iPhone app has none. What
+/// they fixed, by correction, goes to `onFixes` once the whole recording is
+/// done, for Settings to count.
 ///
 /// Chunks are streamed off disk via `AudioChunkReader` rather than split out of
 /// one big in-memory buffer, so peak memory is a chunk's worth regardless of
@@ -16,7 +18,8 @@ enum MeetingTranscriber {
         url: URL,
         engine: TranscriptionEngine,
         corrections: [TermCorrection],
-        onProgress: @escaping @MainActor (Int, Int) -> Void
+        onProgress: @escaping @MainActor (Int, Int) -> Void,
+        onFixes: @MainActor ([UUID: Int]) -> Void = { _ in }
     ) async throws -> String {
         // Engines that chunk internally (and carry their own cross-request
         // context or speaker numbering) must see the whole buffer — pre-chunking
@@ -36,9 +39,13 @@ enum MeetingTranscriber {
             )
             // The whole conversation in one string: off the main actor, as
             // the reads below are.
-            return await Task.detached(priority: .userInitiated) {
-                TranscriptPostProcessor.processPreservingLines(raw, corrections: corrections)
+            let (text, fixes) = await Task.detached(priority: .userInitiated) {
+                var prepared = TermCorrections.Prepared(corrections)
+                let text = TranscriptPostProcessor.processPreservingLines(raw, corrections: &prepared)
+                return (text, prepared.fixes)
             }.value
+            onFixes(fixes)
+            return text
         }
 
         let reader = try await Task.detached(priority: .userInitiated) {
@@ -52,6 +59,9 @@ enum MeetingTranscriber {
         // Aligned with `pieces`: for a piece that came back empty over speech,
         // where in the recording that speech was (see `MeetingChunkRecovery`).
         var gaps: [ClosedRange<Double>?] = []
+        // One set for every piece: each matcher is built once, and the fixes
+        // add up across the recording.
+        var prepared = TermCorrections.Prepared(corrections)
         let sampleRate = reader.sampleRate
         var chunkStart = 0.0
         while true {
@@ -93,7 +103,7 @@ enum MeetingTranscriber {
             pieces.append(TranscriptPostProcessor.processPreservingLines(
                 raw,
                 capitalizeFirst: isOpening,
-                corrections: corrections
+                corrections: &prepared
             ))
             gaps.append(gap)
             chunkStart += Double(chunk.count) / Double(sampleRate)
@@ -103,6 +113,7 @@ enum MeetingTranscriber {
         }
         guard !pieces.isEmpty else { return "" }
         onProgress(pieces.count, pieces.count)
+        onFixes(prepared.fixes)
         return MeetingTranscriptJoiner.join(MeetingChunkRecovery.fillingGaps(pieces, gaps: gaps))
     }
 

@@ -110,6 +110,13 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// user to free its space.
     let originalAudio: OriginalAudio?
 
+    /// Moments the user marked while recording, in seconds into
+    /// `audioFileName`, oldest first. Set once when the take is filed (the
+    /// iPhone's Mark button) and never edited, so it is carried through every
+    /// copy like the identity fields. Nil when none were marked, and absent
+    /// from every index written before marks existed.
+    let markers: [Double]?
+
     struct OriginalAudio: Codable, Hashable, Sendable {
         /// File name (not a path) inside the history directory, like `audioFileName`.
         let fileName: String
@@ -263,7 +270,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         customInsights: [CustomInsight]? = nil,
         status: Status? = nil,
         unprotectedAt: Date? = nil,
-        originalAudio: OriginalAudio? = nil
+        originalAudio: OriginalAudio? = nil,
+        markers: [Double]? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -283,6 +291,7 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         self.status = status
         self.unprotectedAt = unprotectedAt
         self.originalAudio = originalAudio
+        self.markers = markers
     }
 
     // MARK: - Copies
@@ -292,8 +301,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     // the point: each call site spelling out the full initializer is how a newly
     // added field gets silently dropped by an unrelated mutation (a star click
     // erasing a summary, say). The identity fields — id, createdAt,
-    // audioFileName, durationSeconds, sampleRate, source — are never copied
-    // through because nothing may ever change them.
+    // audioFileName, durationSeconds, sampleRate, source, markers — are never
+    // copied through because nothing may ever change them.
 
     /// The single place an entry is re-assembled from its mutable fields.
     /// Deliberately has no defaults: adding a field here forces every caller to
@@ -330,7 +339,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            markers: markers
         )
     }
 

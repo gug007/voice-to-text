@@ -4,14 +4,14 @@ import SwiftUI
 
 /// The first-run screen, shown until the microphone is allowed. It says where
 /// this step sits in setup, why the microphone is needed, and — once access
-/// was refused — sends the user to System Settings instead.
+/// was refused — sends the user to System Settings instead. The steps that
+/// follow it are `FirstRunSetupView`'s.
 struct PermissionGateView: View {
     @State private var micStatus = MicPermission.status
     @State private var accessibilityGranted = Self.isAccessibilityGranted
 
     private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    @Environment(\.colorScheme) private var colorScheme
+    private var setup: FirstRunSetupStore { .shared }
 
     var body: some View {
         // Centred, then lifted 24pt: optical centre sits a little above the
@@ -39,20 +39,10 @@ struct PermissionGateView: View {
 
     private var content: some View {
         VStack(spacing: Space.s7) {
-            appIcon
+            SetupHeroIcon()
 
             VStack(spacing: Space.s3) {
-                if showsSteps {
-                    Text("Step 1 of 2")
-                        .typo(.captionMedium)
-                        .foregroundStyle(Palette.inkMuted)
-                }
-                Text(title)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityLabel(showsSteps ? "Step 1 of 2. \(title)" : title)
+                SetupStepTitle(title: title, stepLabel: stepLabel)
                 if isDenied {
                     Text("Turn on VoiceToText in System Settings → Privacy & Security → Microphone, then come back.")
                         .typo(.body)
@@ -78,8 +68,8 @@ struct PermissionGateView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
 
-                if showsSteps {
-                    Text("Next: allow Accessibility, so text can be pasted.")
+                if let nextStep = FirstRunSetup.gateNextStep(plan: setup.plan, accessibilityAllowed: accessibilityGranted) {
+                    Text(nextStep)
                         .typo(.caption)
                         .foregroundStyle(Palette.inkMuted)
                 }
@@ -106,20 +96,6 @@ struct PermissionGateView: View {
         }
     }
 
-    /// The real icon. In dark mode its black tile would melt into the
-    /// window, so a hairline rim traced from the icon's own shape outlines it;
-    /// in light mode a soft shadow lifts it instead.
-    private var appIcon: some View {
-        let isDark = colorScheme == .dark
-        return Image(nsImage: NSApp.applicationIconImage)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: 80, height: 80)
-            .shadow(color: isDark ? Color.white.opacity(0.35) : .clear, radius: 0.5)
-            .shadow(color: Color.black.opacity(isDark ? 0 : 0.14), radius: 6, y: 2)
-            .accessibilityHidden(true)
-    }
-
     private var title: String {
         isDenied ? "Microphone access is off" : "VoiceToText needs your microphone"
     }
@@ -128,9 +104,15 @@ struct PermissionGateView: View {
         micStatus == .denied || micStatus == .restricted
     }
 
-    /// Setup is the microphone, then Accessibility (paste and the global
-    /// shortcut). Nothing to count when Accessibility is already allowed.
-    private var showsSteps: Bool { !accessibilityGranted }
+    /// "Step 1 of N". Setup is the microphone, then Accessibility (paste and
+    /// the global shortcut) when it counts as a step, then a first dictation
+    /// while that is still to come. `FirstRunSetup` does the counting, so this
+    /// screen and the ones after it always agree; nil when there is nothing to
+    /// count.
+    private var stepLabel: String? {
+        FirstRunSetup.gateStepCount(plan: setup.plan, accessibilityAllowed: accessibilityGranted)
+            .map { FirstRunSetup.stepLabel(1, of: $0) }
+    }
 
     private var statusName: String {
         switch micStatus {
@@ -169,6 +151,48 @@ struct PermissionGateView: View {
         let script = #"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; /usr/bin/open "$2""#
         Process.launchedProcess(launchPath: "/bin/sh", arguments: ["-c", script, "relaunch", pid, bundlePath])
         NSApp.terminate(nil)
+    }
+}
+
+/// The real icon, at the top of every setup step. In dark mode its black tile
+/// would melt into the window, so a hairline rim traced from the icon's own
+/// shape outlines it; in light mode a soft shadow lifts it instead.
+struct SetupHeroIcon: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: 80, height: 80)
+            .shadow(color: isDark ? Color.white.opacity(0.35) : .clear, radius: 0.5)
+            .shadow(color: Color.black.opacity(isDark ? 0 : 0.14), radius: 6, y: 2)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A setup step's title, under the step it belongs to ("Step 1 of 3") and
+/// read by VoiceOver with it. Both are children of the caller's stack, so
+/// its spacing sets them apart. Every step uses the gate's 22pt semibold —
+/// the one size outside the type scale: these screens have no toolbar to
+/// name them, and the title is what to read first.
+struct SetupStepTitle: View {
+    let title: String
+    var stepLabel: String?
+
+    var body: some View {
+        if let stepLabel {
+            Text(stepLabel)
+                .typo(.captionMedium)
+                .foregroundStyle(Palette.inkMuted)
+        }
+        Text(title)
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+            .multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityLabel(stepLabel.map { "\($0). \(title)" } ?? title)
     }
 }
 

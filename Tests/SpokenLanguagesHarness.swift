@@ -22,7 +22,50 @@ struct SpokenLanguagesHarness {
         try transcriptsAreReadForTheirLanguage()
         try theOwnersMacPicksTheParakeetItHas()
         try theLiveReadingIsWellFormed()
+        try theLanguageSettingOffersWhatTheModelKnows()
         print("Spoken languages harness passed")
+    }
+
+    /// Every language the setting offers is a code each engine that takes a
+    /// language accepts — two-letter ISO 639-1, which the OpenAI and Groq
+    /// models validate against — and, written as the override, is read back
+    /// as exactly that language for the local fallback.
+    private static func theLanguageSettingOffersWhatTheModelKnows() throws {
+        let whisper = SpokenLanguages.whisperLanguageCodes
+        try expect(whisper.count == 96 && Set(whisper).count == 96, "Whisper's 99 less three, each once: \(whisper.count)")
+        let iso = Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier))
+        for code in whisper {
+            try expect(code.count == 2 && code.allSatisfy { $0.isASCII && $0.isLowercase }, "\(code) is two lowercase letters")
+            try expect(iso.contains(code), "\(code) is an ISO 639 code the cloud models accept")
+            try expect(
+                SpokenLanguages.resolve(override: code, dictatedLanguages: ["en"], preferredLanguages: [], inputSourceLanguages: [])
+                    == SpokenLanguages.Reading(languages: [code], primary: nil),
+                "\(code), set, is the one language the fallback reads"
+            )
+        }
+        try expect(!whisper.contains("haw") && !whisper.contains("jw") && !whisper.contains("tl"), "codes the check would drop are left out")
+
+        let parakeet: Set<String> = [
+            "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it",
+            "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk",
+        ]
+        try expect(parakeet.isSubset(of: whisper), "Parakeet's languages are all Whisper's too")
+
+        let forParakeet = SpokenLanguages.choices(modelLanguages: parakeet, preferredLanguages: ["en-AM", "hy-AM", "ru-AM"])
+        try expect(Set(forParakeet) == parakeet && forParakeet.count == 25, "a model's own list, each once")
+        try expect(Array(forParakeet.prefix(2)) == ["en", "ru"], "the user's languages it knows lead, in their order: \(forParakeet.prefix(3))")
+        let rest = forParakeet.dropFirst(2).map(SpokenLanguages.endonym)
+        try expect(
+            zip(rest, rest.dropFirst()).allSatisfy { $0.localizedStandardCompare($1) != .orderedDescending },
+            "the rest by their own names: \(rest)"
+        )
+
+        let forWhisper = SpokenLanguages.choices(modelLanguages: nil, preferredLanguages: ["de-DE", "de-AT", "en", "xx"])
+        try expect(forWhisper.count == 96 && Array(forWhisper.prefix(2)) == ["de", "en"], "no list of its own means Whisper's, de and en first")
+
+        try expect(SpokenLanguages.endonym("de") == "Deutsch", "German in itself")
+        try expect(SpokenLanguages.endonym("es") == "Español", "a menu item starts with a capital")
+        try expect(SpokenLanguages.localizedName("de", locale: Locale(identifier: "en_US")) == "German", "German in English")
     }
 
     private static func identifiersReduceToTheirLanguage() throws {

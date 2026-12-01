@@ -214,6 +214,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Engine/OpenAIModelCapabilities.swift \
+  VoiceToText/VoiceToText/Engine/VocabularyHint.swift \
   VoiceToText/VoiceToText/Engine/OpenAIRequestBuilder.swift \
   Tests/OpenAIRequestBuilderHarness.swift \
   -o "$TMPDIR/openai-request-builder-harness"
@@ -221,6 +222,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Engine/OpenAIModelCapabilities.swift \
+  VoiceToText/VoiceToText/Engine/VocabularyHint.swift \
   VoiceToText/VoiceToText/Engine/OpenAIRequestBuilder.swift \
   VoiceToText/VoiceToText/Audio/AudioChunker.swift \
   VoiceToText/VoiceToText/Audio/WAVEncoder.swift \
@@ -310,6 +312,23 @@ swiftc -parse-as-library \
 "$TMPDIR/clipping-detector-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Audio/AudioLevel.swift \
+  VoiceToText/VoiceToText/Audio/ClippingDetector.swift \
+  VoiceToText/VoiceToText/Audio/MicrophoneSelection.swift \
+  VoiceToText/VoiceToText/Audio/MicrophoneCheckMeter.swift \
+  Tests/MicrophoneCheckHarness.swift \
+  -o "$TMPDIR/microphone-check-harness"
+"$TMPDIR/microphone-check-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Dictation/ReviewPolicy.swift \
+  VoiceToText/VoiceToText/Settings/FirstRunSetup.swift \
+  Tests/FirstRunSetupHarness.swift \
+  -o "$TMPDIR/first-run-setup-harness"
+"$TMPDIR/first-run-setup-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/DesignSystem/UndoCountdownTimeline.swift \
   Tests/UndoCountdownHarness.swift \
   -o "$TMPDIR/undo-countdown-harness"
@@ -375,6 +394,21 @@ swiftc -parse-as-library \
 "$TMPDIR/history-selection-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/HistoryKeyboardSelection.swift \
+  Tests/HistoryKeyboardSelectionHarness.swift \
+  -o "$TMPDIR/history-keyboard-selection-harness"
+"$TMPDIR/history-keyboard-selection-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
+  VoiceToText/VoiceToText/History/TranscriptExport.swift \
+  Tests/TranscriptExportHarness.swift \
+  -o "$TMPDIR/transcript-export-harness"
+"$TMPDIR/transcript-export-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Support/UpdateEligibility.swift \
   VoiceToText/VoiceToText/Support/UpdateCheckPolicy.swift \
   Tests/UpdateCheckPolicyHarness.swift \
@@ -386,6 +420,13 @@ swiftc -parse-as-library \
   Tests/StarPromptPolicyHarness.swift \
   -o "$TMPDIR/star-prompt-policy-harness"
 "$TMPDIR/star-prompt-policy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/CallApp.swift \
+  VoiceToText/VoiceToText/Meetings/CallPromptPolicy.swift \
+  Tests/CallPromptPolicyHarness.swift \
+  -o "$TMPDIR/call-prompt-policy-harness"
+"$TMPDIR/call-prompt-policy-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/API/ExternalAPIProtocol.swift \
@@ -443,3 +484,10 @@ swiftc -parse-as-library \
   Tests/LiveAudioHarness.swift \
   -o "$TMPDIR/live-audio-harness"
 "$TMPDIR/live-audio-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/DesignSystem/Tokens.swift \
+  VoiceToText/VoiceToText/UI/HUDLayout.swift \
+  Tests/HUDLayoutHarness.swift \
+  -o "$TMPDIR/hud-layout-harness"
+"$TMPDIR/hud-layout-harness"

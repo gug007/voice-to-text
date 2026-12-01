@@ -11,6 +11,19 @@ final class Library {
     private(set) var saveError: String?
     private var passthrough: [HistoryIndexCodec.PassthroughRow] = []
 
+    /// Recordings deleted from the list but still on disk and in the index
+    /// for a few seconds, so Undo can bring them back. One at a time, as on
+    /// the Mac: a new deletion commits the one before it.
+    struct PendingDeletion: Equatable {
+        let ids: [UUID]
+        let deadline: Date
+        let window: TimeInterval
+    }
+
+    private(set) var pendingDeletion: PendingDeletion?
+    @ObservationIgnored private var deletionCommit: Task<Void, Never>?
+    static let undoWindow: TimeInterval = 5
+
     static let waitingStatus = RecordingHistoryEntry.Status(kind: .failed, message: "Waiting to be transcribed.")
     static let modelName = "Parakeet TDT v3"
     static let modelId = "parakeet-tdt-v3"
@@ -34,6 +47,12 @@ final class Library {
         entries.first { $0.id == id }
     }
 
+    /// What the list shows: every entry except the ones waiting out Undo.
+    var visibleEntries: [RecordingHistoryEntry] {
+        guard let pending = pendingDeletion else { return entries }
+        return entries.filter { !pending.ids.contains($0.id) }
+    }
+
     func audioURL(for entry: RecordingHistoryEntry) -> URL {
         Self.directory.appendingPathComponent(entry.audioFileName)
     }
@@ -47,7 +66,8 @@ final class Library {
         id: UUID,
         durationSeconds: Double,
         createdAt: Date = Date(),
-        status: RecordingHistoryEntry.Status = Library.waitingStatus
+        status: RecordingHistoryEntry.Status = Library.waitingStatus,
+        markers: [Double] = []
     ) -> RecordingHistoryEntry {
         let entry = RecordingHistoryEntry(
             id: id,
@@ -59,7 +79,8 @@ final class Library {
             modelId: nil,
             modelName: nil,
             source: .meeting,
-            status: status
+            status: status,
+            markers: markers.isEmpty ? nil : markers
         )
         entries.insert(entry, at: 0)
         entries.sort { $0.createdAt > $1.createdAt }
@@ -75,9 +96,49 @@ final class Library {
     }
 
     func delete(id: UUID) {
-        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-        let entry = entries.remove(at: index)
-        try? FileManager.default.removeItem(at: audioURL(for: entry))
+        remove([id])
+    }
+
+    /// Hides the recordings from the list and deletes them for good once the
+    /// undo window passes. Nothing is removed from disk or from the index
+    /// until then, so a crash inside the window loses nothing.
+    func deleteWithUndo(ids: [UUID], window: TimeInterval = Library.undoWindow) {
+        let ids = ids.filter { entry(id: $0) != nil }
+        guard !ids.isEmpty else { return }
+        commitPendingDeletion()
+        pendingDeletion = PendingDeletion(ids: ids, deadline: Date().addingTimeInterval(window), window: window)
+        deletionCommit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(window))
+            guard !Task.isCancelled else { return }
+            self?.commitPendingDeletion()
+        }
+    }
+
+    /// Brings back the recordings inside the undo window. Their audio and
+    /// index rows were never touched, so this only unhides them.
+    func undoPendingDeletion() {
+        deletionCommit?.cancel()
+        deletionCommit = nil
+        pendingDeletion = nil
+    }
+
+    /// Deletes the recordings inside the undo window now: when it lapses, when
+    /// another deletion replaces it, or when the app leaves the screen.
+    func commitPendingDeletion() {
+        guard let pending = pendingDeletion else { return }
+        undoPendingDeletion()
+        remove(pending.ids)
+    }
+
+    private func remove(_ ids: [UUID]) {
+        let doomed = entries.filter { ids.contains($0.id) }
+        guard !doomed.isEmpty else { return }
+        entries.removeAll { ids.contains($0.id) }
+        for entry in doomed {
+            PlaybackMemory.forget(entry.id)
+            Transcriber.shared.forget(entry.id)
+            try? FileManager.default.removeItem(at: audioURL(for: entry))
+        }
         save()
     }
 

@@ -418,10 +418,10 @@ actor OpenAIRealtimeEngine: StreamingTranscriptionEngine {
                 transcription["prompt"] = sessionPrompt
             }
             let opts = TranscriptionDecoderOptions.current
-            if capabilities.supportsKeywords {
-                let keywords = OpenAIModelCapabilities.sanitizedKeywords(from: opts.keywords)
-                if !keywords.isEmpty { transcription["keywords"] = keywords }
-            }
+            // The vocabulary goes only in `keywords`: every model sent a
+            // realtime `prompt` takes them too, so the prompt stays as it was.
+            let keywords = capabilities.keywords(from: opts.keywords, vocabulary: opts.vocabulary)
+            if !keywords.isEmpty { transcription["keywords"] = keywords }
             if capabilities.usesPluralLanguages,
                let code = OpenAIModelCapabilities.validatedLanguageCode(opts.language) {
                 transcription["languages"] = [code]

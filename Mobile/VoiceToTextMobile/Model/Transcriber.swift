@@ -137,6 +137,7 @@ final class Transcriber {
             library.update(id: id) {
                 $0.resolvingPlaceholder(transcript: trimmed, modelId: Library.modelId, modelName: Library.modelName)
             }
+            Insights.shared.summarizeIfWanted(id)
         } catch {
             library.update(id: id) {
                 $0.updatingStatus(.init(kind: .failed, message: Self.describe(error)))

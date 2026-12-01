@@ -21,7 +21,8 @@ private func makeEntry(
     actionItems: TranscriptActionItems? = nil,
     customInsights: [CustomInsight]? = nil,
     status: RecordingHistoryEntry.Status? = nil,
-    originalAudio: RecordingHistoryEntry.OriginalAudio? = nil
+    originalAudio: RecordingHistoryEntry.OriginalAudio? = nil,
+    markers: [Double]? = nil
 ) -> RecordingHistoryEntry {
     RecordingHistoryEntry(
         id: id,
@@ -39,7 +40,8 @@ private func makeEntry(
         actionItems: actionItems,
         customInsights: customInsights,
         status: status,
-        originalAudio: originalAudio
+        originalAudio: originalAudio,
+        markers: markers
     )
 }
 
@@ -141,11 +143,54 @@ struct RecordingHistoryHarness {
         try removingOnlyTranscriptIsNoOp()
         try decodesIndexMissingOptionalModelFields()
         try keptOriginalSurvivesEveryEdit()
+        try markersSurviveEveryEditAndRoundTrip()
         try removingTheOriginalKeepsEverythingElse()
         try prunedEntryTakesItsOriginalWithIt()
         try joinsMeetingPiecesDroppingEmpties()
         try joinTrimsEachPiece()
         print("Recording history harness passed")
+    }
+
+    /// Marks are written once, when the take is filed; any edit that drops
+    /// them loses the user's place in the recording for good.
+    private static func markersSurviveEveryEditAndRoundTrip() throws {
+        let marks = [3.5, 700, 1_145.25]
+        let entry = makeEntry(offset: 1, source: .meeting, markers: marks)
+        let failed = makeEntry(
+            id: entry.id,
+            offset: 2,
+            transcript: RecordingHistoryEntry.placeholderTranscript,
+            source: .meeting,
+            status: .savedForLater,
+            markers: marks
+        )
+        let edits: [(String, RecordingHistoryEntry?)] = [
+            ("updatingTranscripts", entry.updatingTranscripts(transcript: "t2", modelId: nil, modelName: nil, alternates: nil)),
+            ("updatingSpeakerNames", entry.updatingSpeakerNames(["Speaker 1": "Kara"])),
+            ("updatingFavorite", entry.updatingFavorite(true)),
+            ("updatingSummary", entry.updatingSummary(sampleSummary)),
+            ("updatingActionItems", entry.updatingActionItems(sampleActionItems)),
+            ("updatingCustomInsights", entry.updatingCustomInsights([sampleCustomInsight])),
+            ("updatingUnprotectedAt", entry.updatingUnprotectedAt(Date())),
+            ("removingOriginalAudio", entry.removingOriginalAudio()),
+            ("resolvingPlaceholder", failed.resolvingPlaceholder(transcript: "real", modelId: nil, modelName: nil)),
+            ("updatingStatus", failed.updatingStatus(.init(kind: .failed, message: "other"))),
+        ]
+        for (name, edited) in edits {
+            try expect(edited?.markers == marks, "\(name) keeps the marks")
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let round = try decoder.decode([RecordingHistoryEntry].self, from: encoder.encode([entry])).first
+        try expect(round?.markers == marks, "marks round-trip through Codable")
+
+        let plain = String(decoding: try encoder.encode(makeEntry(offset: 3)), as: UTF8.self)
+        try expect(!plain.contains("markers"), "an entry without marks writes no markers key")
+        let legacy = #"{"id":"0D9C8B7A-6F5E-4D3C-8B2A-190817161514","createdAt":"2026-01-01T00:00:00Z","transcript":"t","audioFileName":"a.wav","durationSeconds":1,"sampleRate":16000}"#
+        try expect(try decoder.decode(RecordingHistoryEntry.self, from: Data(legacy.utf8)).markers == nil, "an older row decodes with no marks")
     }
 
     private static let original = RecordingHistoryEntry.OriginalAudio(fileName: "x-original.wav", durationSeconds: 3_730)

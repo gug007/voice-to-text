@@ -70,6 +70,8 @@ export default function RootLayout({
               .nav__in > .btn, .nav__inner > .btn, .nav__right > .btn { display: none !important; }
               .nav__fallback { display: flex !important; }
             }
+            .cloud__grid[data-folded] > .cm--extra { display: grid !important; }
+            .cloud__more { display: none !important; }
           `}</style>
         </noscript>
       </head>

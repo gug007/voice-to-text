@@ -214,7 +214,19 @@ final class AudioRecorder: @unchecked Sendable {
     /// samples are still accumulated into the buffer for VAD and retry.
     var onAudioChunk: (@Sendable ([Float]) -> Void)?
 
-    init() {
+    /// Whether a capture engine is kept ready between takes: built ahead of
+    /// the next press, rebuilt after a wake or a new microphone in Settings.
+    /// See `init(warmsAhead:)` for the recorder that does not.
+    private let warmsAhead: Bool
+
+    /// `warmsAhead` false is for a recorder that runs rarely, briefly and only
+    /// on request — the Settings microphone check. Nothing is built before its
+    /// `start()`, and whatever a run built is released as it stops, so between
+    /// runs it holds no hardware: a Bluetooth headset is never asked for its
+    /// handsfree route by a check nobody is running, and dictation's own
+    /// recorder pays for its warm engine alone.
+    init(warmsAhead: Bool = true) {
+        self.warmsAhead = warmsAhead
         // Waking invalidates the engine's cached hardware format. Rebuilding
         // here (off-main, ahead of the next hotkey press) keeps that cost off
         // the press itself. Long-lived object — no deinit teardown needed.
@@ -278,6 +290,7 @@ final class AudioRecorder: @unchecked Sendable {
         let ownsCallback = stateLock.withLock { configCallbackArmings == armingAtEntry }
         if ownsCallback { onConfigurationChange = nil }
         if prewarming { prewarm() }
+        if !warmsAhead { releaseIdleGraph() }
         return samples
     }
 
@@ -294,7 +307,11 @@ final class AudioRecorder: @unchecked Sendable {
     /// queue, so the next hotkey press doesn't have to wait for it. Fire and
     /// forget; debounced and rate-limited, and a no-op when the cached engine is
     /// already good.
+    ///
+    /// Never for a recorder that does not warm ahead — whichever of the wake,
+    /// the Settings change or an idle configuration change asked.
     func prewarm() {
+        guard warmsAhead else { return }
         let item = DispatchWorkItem { [weak self] in self?.performPrewarm() }
         let superseded: DispatchWorkItem? = prewarmLock.withLock {
             let previous = pendingPrewarm
@@ -366,6 +383,21 @@ final class AudioRecorder: @unchecked Sendable {
         guard graph != nil else { return }
         AppLog.audio.notice("Released the cached capture engine: it was built for a different microphone")
         discardOnEngineQueue(graph, observer: observer)
+    }
+
+    /// Lets go of whatever graph the last run built, for a recorder that does
+    /// not warm ahead. Queued behind the stop that asked for it, and skipped if
+    /// a start queued in between has the graph recording again — that run's
+    /// own stop releases it.
+    private func releaseIdleGraph() {
+        let (queue, generation) = stateLock.withLock { (engineQueue, engineGeneration) }
+        queue.async {
+            let (observer, graph) = self.stateLock.withLock { () -> (NSObjectProtocol?, CaptureGraph?) in
+                guard self.engineGeneration == generation, !self.isRecording else { return (nil, nil) }
+                return self.detachGraphLocked()
+            }
+            self.discardOnEngineQueue(graph, observer: observer)
+        }
     }
 
     /// Takes the current graph and its observer out of the recorder. Caller

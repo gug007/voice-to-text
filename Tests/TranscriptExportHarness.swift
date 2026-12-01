@@ -1,0 +1,345 @@
+import Foundation
+
+struct TranscriptExportHarnessFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
+private func expect<T: Equatable>(_ actual: T, _ expected: T, _ message: String) throws {
+    if actual != expected {
+        throw TranscriptExportHarnessFailure(
+            description: "\(message):\n--- expected ---\n\(expected)\n--- got ---\n\(actual)"
+        )
+    }
+}
+
+private typealias Turn = TranscriptExport.Turn
+
+private let utc = TimeZone(identifier: "UTC")!
+
+/// 2026-11-26 10:02:15 UTC.
+private let createdAt: Date = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = utc
+    return calendar.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 10, minute: 2, second: 15))!
+}()
+
+private func entry(
+    transcript: String,
+    source: RecordingHistoryEntry.Source = .meeting,
+    speakerNames: [String: String]? = nil,
+    summary: TranscriptSummary? = nil,
+    actionItems: TranscriptActionItems? = nil,
+    customInsights: [CustomInsight]? = nil
+) -> RecordingHistoryEntry {
+    let id = UUID()
+    return RecordingHistoryEntry(
+        id: id,
+        createdAt: createdAt,
+        transcript: transcript,
+        audioFileName: "\(id.uuidString).wav",
+        durationSeconds: 1920,
+        sampleRate: 16_000,
+        modelId: "gpt-4o-transcribe-diarize",
+        modelName: "GPT-4o Transcribe Diarize",
+        source: source,
+        speakerNames: speakerNames,
+        summary: summary,
+        actionItems: actionItems,
+        customInsights: customInsights
+    )
+}
+
+private let header = TranscriptExport.Header(
+    source: .meeting,
+    dateLine: "Thursday, 26 November 2026 at 10:02",
+    duration: "32 min",
+    model: "GPT-4o Transcribe Diarize · OpenAI"
+)
+
+@main
+struct TranscriptExportHarness {
+    static func main() throws {
+        try unlabeledTranscriptIsOneTurn()
+        try labelsBecomeNamedTurns()
+        try sharedNamesMergeAdjacentTurns()
+        try labelPrefixesDontCollide()
+        try unlabeledLinesInsideADiarizedTranscriptStayApart()
+        try speakersAreListedOnceInOrder()
+        try conversationMarkdownCarriesEverything()
+        try dictationMarkdownIsJustTheFacts()
+        try staleInsightsSaySo()
+        try plainTextIsJustTheWords()
+        try fileNames()
+        try checklistShape()
+        try formats()
+        print("TranscriptExportHarness: all checks passed")
+    }
+
+    // MARK: - Turns
+
+    private static func unlabeledTranscriptIsOneTurn() throws {
+        try expect(
+            TranscriptExport.turns(in: "  Draft a reply.\nThen send it. \n", speakerNames: [:]),
+            [Turn(speaker: nil, text: "Draft a reply.\nThen send it.")],
+            "a dictation is one unlabeled turn, its own newlines kept"
+        )
+        try expect(TranscriptExport.turns(in: " \n ", speakerNames: [:]), [], "nothing said is no turns")
+    }
+
+    private static func labelsBecomeNamedTurns() throws {
+        let transcript = "Speaker 1: Let's start.\nSpeaker 2: Sure.\nSpeaker 1: Numbers first."
+        try expect(
+            TranscriptExport.turns(in: transcript, speakerNames: ["Speaker 1": " Ana ", "Speaker 2": "   "]),
+            [
+                Turn(speaker: "Ana", text: "Let's start."),
+                Turn(speaker: "Speaker 2", text: "Sure."),
+                Turn(speaker: "Ana", text: "Numbers first."),
+            ],
+            "names are trimmed; a blank name falls back to the label"
+        )
+    }
+
+    private static func sharedNamesMergeAdjacentTurns() throws {
+        let transcript = "Speaker 1: Hi.\nSpeaker 2: Same person.\nSpeaker 3: Someone else."
+        try expect(
+            TranscriptExport.turns(in: transcript, speakerNames: ["Speaker 1": "Ana", "Speaker 2": "Ana"]),
+            [
+                Turn(speaker: "Ana", text: "Hi. Same person."),
+                Turn(speaker: "Speaker 3", text: "Someone else."),
+            ],
+            "two labels given one name read as one speaker, as on screen"
+        )
+        let entry = entry(transcript: transcript, speakerNames: ["Speaker 1": "Ana", "Speaker 2": "Ana"])
+        try expect(
+            TranscriptExport.plainText(TranscriptExport.turns(of: entry)),
+            entry.displayTranscript
+                .replacingOccurrences(of: "\n", with: "\n\n") + "\n",
+            "the exported words are Copy Transcript's, a paragraph per turn"
+        )
+    }
+
+    private static func labelPrefixesDontCollide() throws {
+        let transcript = (1...12).map { "Speaker \($0): line \($0)" }.joined(separator: "\n")
+        let turns = TranscriptExport.turns(in: transcript, speakerNames: ["Speaker 1": "One", "Speaker 12": "Twelve"])
+        try expect(turns.count, 12, "every speaker keeps their turn")
+        try expect(turns[0], Turn(speaker: "One", text: "line 1"), "Speaker 1 is named")
+        try expect(turns[11], Turn(speaker: "Twelve", text: "line 12"), "Speaker 12 is not read as Speaker 1")
+        try expect(turns[9], Turn(speaker: "Speaker 10", text: "line 10"), "Speaker 10 keeps its label")
+    }
+
+    private static func unlabeledLinesInsideADiarizedTranscriptStayApart() throws {
+        let transcript = "Speaker 1: Hello.\n\nMusic plays.\nSpeaker 2 said something.\nSpeaker 2: Hi."
+        try expect(
+            TranscriptExport.turns(in: transcript, speakerNames: [:]),
+            [
+                Turn(speaker: "Speaker 1", text: "Hello."),
+                Turn(speaker: nil, text: "Music plays."),
+                Turn(speaker: nil, text: "Speaker 2 said something."),
+                Turn(speaker: "Speaker 2", text: "Hi."),
+            ],
+            "blank lines drop; unlabeled lines and mid-sentence mentions stay their own turns"
+        )
+    }
+
+    private static func speakersAreListedOnceInOrder() throws {
+        let turns = [
+            Turn(speaker: "Ben", text: "a"),
+            Turn(speaker: nil, text: "b"),
+            Turn(speaker: "Ana", text: "c"),
+            Turn(speaker: "Ben", text: "d"),
+        ]
+        try expect(TranscriptExport.speakers(in: turns), ["Ben", "Ana"], "first appearance, no repeats")
+    }
+
+    // MARK: - Markdown
+
+    private static func conversationMarkdownCarriesEverything() throws {
+        let transcript = "Speaker 1: Let's start with the onboarding numbers.\nSpeaker 2: Crash rate is down.\nSpeaker 3: Ship it."
+        let digest = TranscriptDigest.of(transcript)
+        let generated = Date(timeIntervalSince1970: 1_800_000_000)
+        let recording = entry(
+            transcript: transcript,
+            speakerNames: ["Speaker 1": "Ana", "Speaker 2": "Ben", "Speaker 3": "Chloe"],
+            summary: TranscriptSummary(
+                text: "Keep the beta flag on until Friday; ship the new copy.\n",
+                generatedAt: generated,
+                modelId: "gpt-5-mini",
+                sourceDigest: digest
+            ),
+            actionItems: TranscriptActionItems(
+                items: [
+                    ActionItem(text: "Check crash numbers", owner: "Ana", due: "Thu"),
+                    ActionItem(text: "Draft the release notes", owner: "Ben", isDone: true),
+                    ActionItem(text: "Book the room"),
+                ],
+                generatedAt: generated,
+                modelId: "gpt-5-mini",
+                sourceDigest: digest
+            ),
+            customInsights: [
+                CustomInsight(
+                    title: "Risks",
+                    instruction: "List the risks",
+                    text: "- The beta flag hides a crash.",
+                    generatedAt: generated,
+                    modelId: "gpt-5-mini",
+                    sourceDigest: digest
+                ),
+                CustomInsight(
+                    title: "Empty",
+                    instruction: "Say nothing",
+                    text: "  ",
+                    generatedAt: generated,
+                    modelId: "gpt-5-mini",
+                    sourceDigest: digest
+                ),
+            ]
+        )
+        let expected = """
+        # Conversation · Thursday, 26 November 2026 at 10:02
+
+        - Duration: 32 min
+        - Model: GPT-4o Transcribe Diarize · OpenAI
+        - Speakers: Ana, Ben, Chloe
+
+        ## Summary
+
+        Keep the beta flag on until Friday; ship the new copy.
+
+        ## Action Items
+
+        - [ ] Check crash numbers — Ana (Thu)
+        - [x] Draft the release notes — Ben
+        - [ ] Book the room
+
+        ## Risks
+
+        - The beta flag hides a crash.
+
+        ## Transcript
+
+        **Ana:** Let's start with the onboarding numbers.
+
+        **Ben:** Crash rate is down.
+
+        **Chloe:** Ship it.
+
+        """
+        try expect(
+            TranscriptExport.markdown(recording, header: header, turns: TranscriptExport.turns(of: recording)),
+            expected,
+            "a conversation exports title, facts, insights in tab order, then named turns"
+        )
+    }
+
+    private static func dictationMarkdownIsJustTheFacts() throws {
+        let recording = entry(transcript: "Move the retry logic into the upload client.", source: .dictation)
+        let dictationHeader = TranscriptExport.Header(
+            source: .dictation,
+            dateLine: "Thursday, 26 November 2026 at 10:02",
+            duration: "7 sec",
+            model: nil
+        )
+        try expect(
+            TranscriptExport.markdown(recording, header: dictationHeader, turns: TranscriptExport.turns(of: recording)),
+            """
+            # Dictation · Thursday, 26 November 2026 at 10:02
+
+            - Duration: 7 sec
+
+            ## Transcript
+
+            Move the retry logic into the upload client.
+
+            """,
+            "no speakers, no model it never named, no empty insight sections"
+        )
+    }
+
+    private static func staleInsightsSaySo() throws {
+        let recording = entry(
+            transcript: "Speaker 1: Current words.\nSpeaker 2: Yes.",
+            summary: TranscriptSummary(
+                text: "About the old words.",
+                generatedAt: Date(timeIntervalSince1970: 0),
+                modelId: nil,
+                sourceDigest: TranscriptDigest.of("an earlier transcript")
+            )
+        )
+        let markdown = TranscriptExport.markdown(recording, header: header, turns: TranscriptExport.turns(of: recording))
+        try expect(
+            markdown.contains("## Summary\n\n\(TranscriptExport.staleNote)\n\nAbout the old words."),
+            true,
+            "a summary of an earlier transcript carries the stale banner's sentence"
+        )
+    }
+
+    // MARK: - Plain text
+
+    private static func plainTextIsJustTheWords() throws {
+        try expect(
+            TranscriptExport.plainText([Turn(speaker: nil, text: "Just a dictation.")]),
+            "Just a dictation.\n",
+            "a dictation is its text and a final newline"
+        )
+        try expect(
+            TranscriptExport.plainText([Turn(speaker: "Ana", text: "Hi."), Turn(speaker: "Ben", text: "Hello.")]),
+            "Ana: Hi.\n\nBen: Hello.\n",
+            "a conversation is one named paragraph per turn"
+        )
+        try expect(TranscriptExport.plainText([]), "", "nothing to say writes nothing")
+    }
+
+    // MARK: - File names
+
+    private static func fileNames() throws {
+        try expect(
+            TranscriptExport.fileName(source: .meeting, createdAt: createdAt, fileExtension: "md", timeZone: utc),
+            "Conversation 2026-11-26 at 10.02.15.md",
+            "date and time, sortable, no colon or slash"
+        )
+        try expect(
+            TranscriptExport.fileName(source: .dictation, createdAt: createdAt, fileExtension: "wav", timeZone: utc),
+            "Dictation 2026-11-26 at 10.02.15.wav",
+            "a dictation says so"
+        )
+        try expect(
+            TranscriptExport.fileName(
+                source: .meeting,
+                createdAt: createdAt,
+                fileExtension: "txt",
+                timeZone: TimeZone(identifier: "Asia/Tokyo")!
+            ),
+            "Conversation 2026-11-26 at 19.02.15.txt",
+            "in the user's own time zone"
+        )
+        let name = TranscriptExport.fileName(source: .meeting, createdAt: createdAt, fileExtension: "txt")
+        try expect(name.contains(":") || name.contains("/"), false, "filesystem-safe in any time zone")
+    }
+
+    // MARK: - Checklist and formats
+
+    private static func checklistShape() throws {
+        try expect(
+            InsightClipboard.markdownChecklist([
+                ActionItem(text: "Ship", owner: "Ana", due: "Friday", isDone: true),
+                ActionItem(text: "Review", owner: "", due: ""),
+            ]),
+            "- [x] Ship — Ana (Friday)\n- [ ] Review",
+            "copy and export share one checklist shape; empty owner and due are left out"
+        )
+    }
+
+    private static func formats() throws {
+        try expect(
+            TranscriptExport.Format.allCases.map(\.fileExtension),
+            ["md", "txt"],
+            "extensions"
+        )
+        try expect(
+            TranscriptExport.Format.allCases.map(\.menuTitle),
+            ["Markdown (.md)…", "Plain Text (.txt)…"],
+            "menu titles"
+        )
+    }
+}

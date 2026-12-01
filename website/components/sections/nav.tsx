@@ -17,8 +17,8 @@ const onBar = <T extends object>(links: readonly T[]) => links.filter((link) => 
 /* Listed in the order the sections appear in the document, so the nav reads as
  * a table of contents rather than jumping the visitor back and forth. */
 const HASH_LINKS = [
-  { href: "#how-it-works", label: "How it works" },
   { href: "#demo", label: "Demo" },
+  { href: "#how-it-works", label: "How it works" },
   { href: "#features", label: "Privacy" },
   { href: "#models", label: "Models" },
 ] as const;

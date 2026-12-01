@@ -910,24 +910,3 @@ nonisolated enum InsightTimestamp {
         date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
     }
 }
-
-/// What lands on the pasteboard when action items are copied.
-nonisolated enum InsightClipboard {
-    /// A markdown checklist — one line per item, done state preserved, owner
-    /// and due appended when the transcript named them. Markdown because the
-    /// destination is almost always a notes app or a ticket, both of which
-    /// render "- [ ]" as a real checkbox.
-    static func markdownChecklist(_ items: [ActionItem]) -> String {
-        items.map { item in
-            var line = item.isDone ? "- [x] \(item.text)" : "- [ ] \(item.text)"
-            if let owner = item.owner, !owner.isEmpty {
-                line += " — \(owner)"
-            }
-            if let due = item.due, !due.isEmpty {
-                line += " (\(due))"
-            }
-            return line
-        }
-        .joined(separator: "\n")
-    }
-}

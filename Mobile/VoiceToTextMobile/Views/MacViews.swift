@@ -425,6 +425,7 @@ struct MacConversationView: View {
     @State private var entry: RecordingHistoryEntry?
     @State private var failure: String?
     @State private var tab: DetailTab = .transcript
+    @State private var showShare = false
     @State private var player = RecordingPlayer()
 
     private var remote: MacRemote { MacRemote.shared }
@@ -518,11 +519,14 @@ struct MacConversationView: View {
         }
         .refreshable { await load() }
         .toolbar {
-            if !entry.transcriptIsPlaceholder {
+            if !MeetingNotes.available(in: entry).isEmpty || remote.hasAudio(id) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: entry.transcript) { Label("Share transcript", systemImage: "square.and.arrow.up") }
+                    Button("Share", systemImage: "square.and.arrow.up") { showShare = true }
                 }
             }
+        }
+        .sheet(isPresented: $showShare) {
+            ShareNotesSheet(entry: entry, audioURL: remote.hasAudio(id) ? remote.audioURL(id) : nil)
         }
     }
 

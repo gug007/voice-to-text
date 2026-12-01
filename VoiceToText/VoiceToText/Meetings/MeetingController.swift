@@ -49,7 +49,7 @@ final class MeetingController {
     /// waveform the dictation HUD shows. The newest sample is the current level.
     private(set) var levelHistory: [Double] = Array(repeating: 0, count: levelHistoryCount)
 
-    static let levelHistoryCount = 140
+    static let levelHistoryCount = AudioLevel.historyCount
     private(set) var transcribedChunks = 0
     private(set) var totalChunks = 0
     /// True while "Remove silence" cuts the recording, before transcription
@@ -140,15 +140,7 @@ final class MeetingController {
         switch MeetingHotkeyPolicy.action(state: hotkeyState) {
         case .start:
             AppLog.audio.info("Conversation shortcut: starting recording")
-            Task { @MainActor in
-                await start()
-                // A start can fail on a permission or recorder error, and the
-                // user is in another app with nothing but the menu bar glyph to
-                // go on. Surface the pane, where the error card explains it.
-                if case .error = state {
-                    WindowOpener.shared.showMain(section: .meetings)
-                }
-            }
+            Task { @MainActor in await startFromAnotherApp() }
         case .stopAndTranscribe:
             AppLog.audio.info("Conversation shortcut: stopping and transcribing")
             Task { @MainActor in
@@ -166,6 +158,18 @@ final class MeetingController {
     }
 
     // MARK: - Start
+
+    /// A start asked for from outside the pane — the conversation shortcut,
+    /// the menu bar, the call prompt's Record. It can fail on a permission or
+    /// recorder error, and the user is in another app with nothing but the
+    /// menu bar glyph to go on, so a failure surfaces the pane, where the
+    /// error card explains it.
+    func startFromAnotherApp() async {
+        await start()
+        if case .error = state {
+            WindowOpener.shared.showMain(section: .meetings)
+        }
+    }
 
     /// `promptForPermissions` false fails with the same error card instead of
     /// asking: the iPhone's Start can't answer a dialog on the Mac, and an
@@ -428,7 +432,8 @@ final class MeetingController {
                     onProgress: { [weak self] done, total in
                         self?.transcribedChunks = done
                         self?.totalChunks = total
-                    }
+                    },
+                    onFixes: { TermCorrectionStore.shared.noteFixes($0) }
                 )
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     transcript = "(No speech detected.)"
@@ -610,7 +615,7 @@ final class MeetingController {
     /// Smooths the incoming level the same way the dictation HUD does and pushes
     /// it onto the rolling history that drives the waveform.
     private func pushLevel(_ level: Double) {
-        let smoothed = (levelHistory.last ?? 0) * 0.6 + level * 0.4
+        let smoothed = AudioLevel.smoothed(previous: levelHistory.last ?? 0, raw: level)
         var history = levelHistory
         history.removeFirst()
         history.append(smoothed)

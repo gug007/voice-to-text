@@ -104,7 +104,8 @@ final class TranscriptRegenerator {
                 onProgress: { [weak self] done, total in
                     self?.transcribedChunks = done
                     self?.totalChunks = total
-                }
+                },
+                onFixes: { TermCorrectionStore.shared.noteFixes($0) }
             )
             // The provider answered, so its balance isn't empty — even when
             // what it heard was silence.

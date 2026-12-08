@@ -713,7 +713,8 @@ export default function VoiceToTextGuidePage() {
               <p className="section__deck">
                 The default setup needs Microphone and Accessibility. Input Monitoring is requested only when
                 you choose Right Control as a standalone shortcut. Recording meetings adds Screen Recording,
-                which is used for system audio only.
+                which is how macOS shares system audio. The screen itself is recorded only if you choose Screen +
+                Audio.
               </p>
               <div className="guide__choices">
                 {PERMISSIONS.map(({ icon, title, body }) => (

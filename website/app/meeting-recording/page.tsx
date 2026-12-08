@@ -125,7 +125,7 @@ const STEPS: Step[] = [
           The first time, macOS asks for permission to record screen and system audio; Microphone was already
           granted when you first opened the app. Turn VoiceToText on in System Settings → Privacy &amp;
           Security → Screen &amp; System Audio Recording, then start the recording again. That permission is
-          how an app gets system audio; VoiceToText records only the audio, never the screen.
+          how an app gets system audio; VoiceToText records the screen itself only if you choose Screen + Audio.
         </p>
       </>
     ),
@@ -204,7 +204,7 @@ const CAPABILITIES: Capability[] = [
 ];
 
 const PRIVACY_BULLETS = [
-  "Microphone records your voice. Screen Recording is how macOS exposes system audio through ScreenCaptureKit; VoiceToText never records the screen, only the audio. Accessibility is used only by dictation, not by meeting recording.",
+  "Microphone records your voice. Screen Recording is how macOS exposes system audio through ScreenCaptureKit; VoiceToText records the screen itself only if you choose Screen + Audio, and that video stays on your Mac. Accessibility is used only by dictation, not by meeting recording.",
   "With a local model (Parakeet, the default, or Whisper), the recording is transcribed on your Mac and the audio never leaves it.",
   "Audio goes to a provider only when a cloud model transcribes it: an OpenAI model you choose in Conversations, or a cloud dictation model while the setting is “Same as dictation”. It goes directly to that provider under your own API key. VoiceToText has no server in that path.",
   "Summaries, action items, and custom prompts send the transcript text, never the audio, to OpenAI, and only when you generate one.",

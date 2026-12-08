@@ -32,7 +32,12 @@ struct CallPrompt: Equatable, Identifiable {
     var isStarting = false
 
     var title: String { "\(app.promptLabel) is using the microphone" }
-    static let caption = "Record this call? Your mic and the call's audio. No bot joins."
+    /// What Record would capture, the screen included when that is on.
+    static var caption: String {
+        ConversationVideoSetting.isOn
+            ? "Record this call? Your screen, mic and the call's audio. No bot joins."
+            : "Record this call? Your mic and the call's audio. No bot joins."
+    }
 }
 
 // MARK: - Controller

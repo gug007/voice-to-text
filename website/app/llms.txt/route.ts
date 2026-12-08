@@ -156,7 +156,7 @@ Facts below describe ${CATALOG_SNAPSHOT}.
 - iPhone app: "${IPHONE_APP.storeName}" on the App Store, ${APP_STORE_URL} (free, ${IPHONE_APP.os}, iPhone). Details under "iPhone app" below.
 - Website: ${SITE_URL}
 - App shape: a regular Mac window (panes: General, Conversations, History, Shortcut, Models, Actions, Cloud, Updates) with a Dock icon, plus a menu bar item. Menu-bar-only is optional (turn off "Show in Dock"). Launch at login is on after first run. Appearance: System, Light or Dark.
-- Permissions: Microphone; Accessibility (required to start recording and to paste); Input Monitoring only when Right Control alone is the shortcut; Screen Recording only for Conversations, to capture system audio (the screen is never recorded).
+- Permissions: Microphone; Accessibility (required to start recording and to paste); Input Monitoring only when Right Control alone is the shortcut; Screen Recording only for Conversations, to capture system audio (the screen itself is recorded only if the user chooses Screen + Audio, which is off by default; that video stays on the Mac).
 
 ## Dictation
 

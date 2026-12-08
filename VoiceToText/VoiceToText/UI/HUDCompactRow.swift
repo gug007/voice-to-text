@@ -32,9 +32,19 @@ struct HUDCompactRow: View {
         case counter(String)
     }
 
-    struct Badge: Equatable {
+    /// A small symbol beside the readout, named where there is room.
+    struct Badge: Equatable, Identifiable {
+        enum Tone { case live, neutral, warning }
+
         let title: String
         let systemImage: String
+        var tone: Tone = .live
+        /// The tooltip and what VoiceOver says, when the title alone is too
+        /// short to mean anything. The title otherwise.
+        var detail: String?
+
+        var id: String { systemImage }
+        var spoken: String { detail ?? title }
     }
 
     /// One trailing control. A circle on the pill, a named capsule on the bar.
@@ -75,7 +85,8 @@ struct HUDCompactRow: View {
     /// the warning colour and the sentence goes in the tooltip and the
     /// accessibility value.
     var warning: String?
-    var readoutBadge: Badge?
+    /// Recording: what the take captures, and who is listening in.
+    var readoutBadges: [Badge] = []
     /// Before the finish slot in every phase, in the same spot: the dictation
     /// card's Cancel. Nil on the conversation card, which has no Cancel on
     /// purpose — one stray click must not throw away an hour of meeting.
@@ -107,9 +118,9 @@ struct HUDCompactRow: View {
                             samples: samples,
                             isFrozen: phase == .transcribing,
                             isOverloaded: isOverloaded,
-                            barCount: metrics.meterBars,
+                            barCount: metrics.meterBars / meterDivisor,
                             barSpacing: metrics.meterSpacing,
-                            window: metrics.meterWindow
+                            window: metrics.meterWindow / meterDivisor
                         )
                         .frame(height: metrics.meterHeight)
                         .frame(maxWidth: .infinity)
@@ -118,10 +129,12 @@ struct HUDCompactRow: View {
                         // The meter gives way, never the readout: a conversation's
                         // clock grows to "1:02:33" past the hour.
                         .fixedSize()
-                    if phase == .recording, let readoutBadge {
-                        HUDReadoutBadge(badge: readoutBadge, showsTitle: false)
-                            .fixedSize()
-                            .transition(.opacity)
+                    if phase == .recording {
+                        ForEach(readoutBadges) { badge in
+                            HUDReadoutBadge(badge: badge, showsTitle: false)
+                                .fixedSize()
+                                .transition(.opacity)
+                        }
                     }
                 }
                 .help(phase == .recording ? (warning ?? "") : "")
@@ -149,6 +162,10 @@ struct HUDCompactRow: View {
         }
     }
 
+    /// A second badge takes half the meter's room, past the hour. It then draws
+    /// half the bars, over half the time, rather than bars too thin to see.
+    private var meterDivisor: Int { readoutBadges.count > 1 ? 2 : 1 }
+
     private var readoutText: String {
         switch readout {
         case .clock(let text), .counter(let text): return text
@@ -157,7 +174,7 @@ struct HUDCompactRow: View {
 
     private var leadingAccessibilityValue: String {
         guard phase == .recording else { return readoutText }
-        let parts = [readoutText, readoutBadge?.title, warning].compactMap { $0 }
+        let parts = [readoutText] + readoutBadges.map(\.spoken) + [warning].compactMap { $0 }
         return parts.joined(separator: ". ")
     }
 
@@ -243,7 +260,7 @@ struct HUDReadoutBadge: View {
         HStack(spacing: Space.s2) {
             Image(systemName: badge.systemImage)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.signalLive)
+                .foregroundStyle(tint)
             if showsTitle {
                 Text(badge.title)
                     .typo(.captionMedium)
@@ -251,14 +268,39 @@ struct HUDReadoutBadge: View {
                     .lineLimit(1)
             }
         }
-        .help(badge.title)
+        .help(badge.spoken)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(badge.title)
+        .accessibilityLabel(badge.spoken)
+    }
+
+    private var tint: Color {
+        switch badge.tone {
+        case .live: return Palette.signalLive
+        case .neutral: return Palette.inkMuted
+        case .warning: return Palette.signalWarn
+        }
     }
 }
 
 extension HUDCompactRow.Badge {
     static let phoneListening = Self(title: "iPhone listening", systemImage: "iphone.radiowaves.left.and.right")
+
+    /// What a conversation records. Red only while the screen is filmed: the
+    /// mic is what every recording has.
+    static func capture(_ capture: ConversationCapture) -> Self {
+        let tone: Tone
+        switch capture {
+        case .audioOnly: tone = .neutral
+        case .screenAndAudio: tone = .live
+        case .screenFailed: tone = .warning
+        }
+        return Self(
+            title: capture.title,
+            systemImage: capture.symbolName,
+            tone: tone,
+            detail: capture.warning ?? "Recording \(capture.phrase)"
+        )
+    }
 }
 
 // MARK: - The controls each card offers

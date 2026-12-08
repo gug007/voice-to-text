@@ -37,6 +37,13 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     // Mix FIFOs (touched only on processingQueue): paired by arrival order.
     private var micQueue: [Float] = []
     private var systemQueue: [Float] = []
+    /// When the newest sample in each FIFO ended, on the clock screen video's
+    /// frames are dated by (touched only on processingQueue).
+    private var micEnd = CMTime.invalid
+    private var systemEnd = CMTime.invalid
+    /// Takes the mix for a screen video's soundtrack (touched only on
+    /// processingQueue). Nil for an audio-only conversation.
+    private var video: ScreenVideoRecorder?
     /// Latches the writer's failure so it's reported once, not per buffer
     /// (touched only on processingQueue).
     private var reportedWriteFailure = false
@@ -94,6 +101,9 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             self.writer = writer
             self.micQueue.removeAll(keepingCapacity: true)
             self.systemQueue.removeAll(keepingCapacity: true)
+            self.micEnd = .invalid
+            self.systemEnd = .invalid
+            self.video = nil
             self.reportedWriteFailure = false
         }
 
@@ -114,6 +124,11 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         AppLog.audio.info("Meeting recording started → \(outputURL.lastPathComponent, privacy: .public)")
     }
 
+    /// Feeds the mix to `video` from here on, as its soundtrack.
+    func attach(video: ScreenVideoRecorder) {
+        processingQueue.async { self.video = video }
+    }
+
     /// Stops capture, flushes the mix, and finalizes the WAV. Returns the
     /// playable file URL plus its duration in seconds, or nil if nothing was
     /// captured or the file couldn't be finalized (it's left in place then).
@@ -129,6 +144,7 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         // final flush + finalize on the (now idle) processing queue is race-free.
         return processingQueue.sync {
             flushRemaining()
+            video = nil
             guard let writer else { return nil }
             self.writer = nil
             let duration = writer.durationSeconds
@@ -174,13 +190,14 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     func cancel() async {
         defer { LiveAudioHub.shared.endSession() }
         guard let stream = takeStream() else {
-            processingQueue.sync { writer?.discard(); writer = nil }
+            processingQueue.sync { writer?.discard(); writer = nil; video = nil }
             return
         }
         try? await stream.stopCapture()
         processingQueue.sync {
             writer?.discard()
             writer = nil
+            video = nil
             micQueue.removeAll(keepingCapacity: false)
             systemQueue.removeAll(keepingCapacity: false)
         }
@@ -194,11 +211,13 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         case .audio:
             if let samples = convertToTarget(sampleBuffer, isMic: false) {
                 systemQueue.append(contentsOf: samples)
+                systemEnd = Self.endTime(of: sampleBuffer)
                 drainMix()
             }
         case .microphone:
             if let samples = convertToTarget(sampleBuffer, isMic: true) {
                 micQueue.append(contentsOf: samples)
+                micEnd = Self.endTime(of: sampleBuffer)
                 drainMix()
             }
         default:
@@ -224,16 +243,20 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             for index in 0..<paired {
                 mixed[index] = max(-1.0, min(1.0, micQueue[index] + systemQueue[index]))
             }
+            // Dated by the system audio alone: the two sources start a moment
+            // apart, and switching between their clocks would show up in a
+            // screen video as sound that keeps jumping.
+            let time = startTime(of: systemQueue, endingAt: systemEnd)
             micQueue.removeFirst(paired)
             systemQueue.removeFirst(paired)
-            emit(mixed)
+            emit(mixed, at: time)
         }
         // One source stalled: don't let the other back up forever.
         if micQueue.isEmpty, systemQueue.count > starveThresholdSamples {
-            emit(systemQueue)
+            emit(systemQueue, at: startTime(of: systemQueue, endingAt: systemEnd))
             systemQueue.removeAll(keepingCapacity: true)
         } else if systemQueue.isEmpty, micQueue.count > starveThresholdSamples {
-            emit(micQueue)
+            emit(micQueue, at: startTime(of: micQueue, endingAt: micEnd))
             micQueue.removeAll(keepingCapacity: true)
         }
     }
@@ -243,21 +266,33 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private func flushRemaining() {
         drainMix()
         if !micQueue.isEmpty {
-            emit(micQueue)
+            emit(micQueue, at: startTime(of: micQueue, endingAt: micEnd))
             micQueue.removeAll(keepingCapacity: false)
         }
         if !systemQueue.isEmpty {
-            emit(systemQueue)
+            emit(systemQueue, at: startTime(of: systemQueue, endingAt: systemEnd))
             systemQueue.removeAll(keepingCapacity: false)
         }
     }
 
-    private func emit(_ samples: [Float]) {
+    /// `time` is when the first of `samples` was captured.
+    private func emit(_ samples: [Float], at time: CMTime) {
         guard !samples.isEmpty else { return }
         writer?.append(samples)
+        video?.append(samples: samples, at: time)
         reportWriteFailureIfNeeded()
         emitLevelIfNeeded(samples)
         LiveAudioHub.shared.submit(samples)
+    }
+
+    /// When the oldest sample waiting in a FIFO was captured, given when its
+    /// newest one ended.
+    private func startTime(of queue: [Float], endingAt end: CMTime) -> CMTime {
+        end - CMTime(value: CMTimeValue(queue.count), timescale: CMTimeScale(sampleRate))
+    }
+
+    private static func endTime(of sampleBuffer: CMSampleBuffer) -> CMTime {
+        CMSampleBufferGetPresentationTimeStamp(sampleBuffer) + CMSampleBufferGetDuration(sampleBuffer)
     }
 
     /// The writer drops every buffer after its first failed write, so a

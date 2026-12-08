@@ -135,7 +135,7 @@ final class ConversationQuitGuard {
     private func askHowToQuit(_ moment: Moment) -> Choice {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        let aftermath = "If you quit anyway, the audio is kept and appears in History without a transcript the next time VoiceToText opens."
+        let aftermath = "If you quit anyway, the recording is kept and appears in History without a transcript the next time VoiceToText opens."
         switch moment {
         case .recording:
             alert.messageText = "A conversation is still recording"

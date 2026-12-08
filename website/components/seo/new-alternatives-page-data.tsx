@@ -191,8 +191,9 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
             <>
               It records your microphone and the Mac’s system audio together, so it works with Zoom, Meet, Teams,
               FaceTime, Webex or any app that plays sound. macOS asks for Microphone and Screen Recording
-              permission; the app uses the second one for audio only and never records your screen. Start from
-              the Conversations pane, the menu bar, or an optional Conversation shortcut.{" "}
+              permission; the second one is for system audio, and your screen is recorded only if you choose
+              Screen + Audio. Start from the Conversations pane, the menu bar, or an optional Conversation
+              shortcut.{" "}
               <Link href="/record-meetings-without-a-bot-mac">How it works in Zoom, Meet and Teams</Link>.
             </>
           ),
@@ -341,7 +342,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
     {
       question: "Does either app join the call as a bot?",
       answer:
-        "No. Both capture audio on your computer. VoiceToText needs Microphone and Screen Recording permission on macOS. It uses Screen Recording only to capture system audio and never records your screen.",
+        "No. Both capture audio on your computer. VoiceToText needs Microphone and Screen Recording permission on macOS. It uses Screen Recording to capture system audio, and records your screen only if you choose Screen + Audio.",
     },
     {
       question: "Where does my meeting audio go?",

@@ -159,8 +159,8 @@ export const meetingRecordingSdkConfig: SeoLandingConfig = {
           Settings the list is called Screen & System Audio Recording, under Privacy & Security. The microphone is
           a separate permission, which needs an <code>NSMicrophoneUsageDescription</code> string in your
           Info.plist. Many users are surprised that an audio app asks to record the screen, so VoiceToText’s
-          permission card says so directly: it captures other participants’ audio through Screen Recording and
-          never records the screen.
+          permission card says so directly: it captures other participants’ audio through Screen Recording, and
+          records the screen itself only when the user chooses Screen + Audio.
         </>,
         <>
           VoiceToText checks both before every recording, microphone first. <code>CGPreflightScreenCaptureAccess()</code>{" "}
@@ -203,7 +203,9 @@ try await recorder.start(outputURL: Self.makeWorkingURL())`,
           On macOS 15 and later, a single <code>SCStream</code> delivers system audio and the microphone as two
           outputs. A content filter still needs a display, even for audio only, so VoiceToText takes the first
           display from <code>SCShareableContent</code> and keeps the video settings tiny (128 × 128 at one frame a
-          second). It never registers a screen output; only the two audio outputs are consumed.
+          second). This stream never registers a screen output; only the two audio outputs are consumed. When the
+          user chooses Screen + Audio, a second stream films the display, so a video that fails can’t take the
+          audio down with it.
         </>,
         <>
           Two settings matter for meetings. <code>excludesCurrentProcessAudio</code> keeps the app’s own sound

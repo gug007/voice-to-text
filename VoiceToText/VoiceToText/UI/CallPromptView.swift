@@ -70,10 +70,12 @@ struct CallPromptContent: View {
         }
     }
 
+    private var recordsScreen: Bool { ConversationVideoSetting.isOn }
+
     private var recordButton: some View {
         HUDButton(title: "Record", systemImage: "record.circle", role: .primary, action: onRecord)
             .fixedSize()
-            .help("Record this call as a conversation: your mic and everything you hear")
-            .accessibilityHint("Starts recording a conversation: your microphone and the call's audio")
+            .help("Record this call as a conversation: \(recordsScreen ? "your screen, your mic" : "your mic") and everything you hear")
+            .accessibilityHint("Starts recording a conversation: \(recordsScreen ? "your screen, your microphone" : "your microphone") and the call's audio")
     }
 }

@@ -28,6 +28,9 @@ struct MeetingsPane: View {
     /// on a recording already running too.
     @AppStorage(ConversationHUDSetting.defaultsKey)
     private var hudSetting: ConversationHUDSetting = ConversationHUDSetting.defaultValue
+    /// Screen + Audio rather than Audio Only. The same key the menu bar's
+    /// "Record Screen Video" sets, read as a recording starts.
+    @AppStorage(ConversationVideoSetting.defaultsKey) private var recordsScreen = ConversationVideoSetting.defaultValue
     @AppStorage(ConversationSilenceTrimmer.defaultsKey) private var removeSilence = false
     @AppStorage(ConversationSilenceTrimmer.keepOriginalDefaultsKey) private var keepOriginal = false
     /// The same key `CallPromptController` reads; each switch is handed to it,
@@ -70,7 +73,7 @@ struct MeetingsPane: View {
 
             VStack(alignment: .leading, spacing: FormMetrics.groupLabelGap) {
                 stateCard
-                SettingsGroupFooter("Records your microphone and everything playing on this Mac. Stop & Save keeps the audio so you can transcribe it later.")
+                SettingsGroupFooter(captureFooter)
             }
 
             recordingOptionsGroup
@@ -83,6 +86,7 @@ struct MeetingsPane: View {
         }
         .animation(motion.layout, value: controller.state)
         .animation(motion.layout, value: conversations)
+        .animation(motion.layout, value: controller.capture)
         // The whole pane is a drop target for a single audio/video file.
         .onDrop(of: acceptedDropTypes, isTargeted: $isDropTargeted) { providers in
             handleDrop(providers)
@@ -114,6 +118,15 @@ struct MeetingsPane: View {
             player.stop()
         }
         .overlay { UndoDeletionBar(store: store) }
+    }
+
+    /// What the choice on the card means, or what is being recorded now.
+    private var captureFooter: String {
+        guard isRecording ? controller.capture.recordsScreen : recordsScreen else {
+            return "Records your microphone and everything playing on this Mac. Stop & Save keeps the audio so you can transcribe it later."
+        }
+        let screen = NSScreen.screens.count > 1 ? "the display you start on" : "your screen"
+        return "Records \(screen), your microphone and everything playing on this Mac. The video takes about 1 GB an hour and stays on this Mac."
     }
 
     // MARK: - Recorded conversations
@@ -202,7 +215,9 @@ struct MeetingsPane: View {
                 }
                 SettingsRow(
                     "Remove silence",
-                    caption: "Cuts stretches with no speech out of the saved audio before transcribing.",
+                    caption: recordsScreen
+                        ? "Cuts stretches with no speech out of the saved audio before transcribing. Screen video keeps its full length."
+                        : "Cuts stretches with no speech out of the saved audio before transcribing.",
                     isOn: $removeSilence
                 )
                 if removeSilence {
@@ -377,8 +392,9 @@ struct MeetingsPane: View {
     // MARK: - Session card
     //
     // One plate for the whole record → transcribe cycle. At rest it is two
-    // lines: what will be captured, and the two ways to start. Recording adds
-    // the clock and the live meter in place; stopping freezes the meter and
+    // lines: what will be captured, and the two ways to start, with the choice
+    // of audio or screen + audio between them. Recording adds the clock and the
+    // live meter in place, and names what it captures; stopping freezes the meter and
     // hands the row to the transcription progress.
 
     private var isRecording: Bool { controller.state == .recording }
@@ -399,6 +415,12 @@ struct MeetingsPane: View {
                     .transition(.opacity)
                     .accessibilityHidden(true)
                 }
+
+                if let warning = isRecording ? controller.capture.warning : nil {
+                    captureWarning(warning)
+                }
+
+                if canChooseCapture { capturePicker }
 
                 sessionActions
 
@@ -460,7 +482,7 @@ struct MeetingsPane: View {
 
     private var sessionTitle: String {
         switch controller.state {
-        case .recording: return "Recording"
+        case .recording: return "Recording \(controller.capture.phrase)"
         case .transcribing:
             if controller.isRemovingSilence { return "Removing silence…" }
             return controller.isSavingWithoutTranscript ? "Saving…" : "Transcribing…"
@@ -468,14 +490,15 @@ struct MeetingsPane: View {
         }
     }
 
-    /// What will be captured: "MacBook Pro Microphone + system audio". The
-    /// model is named once, in Recording Options. While transcribing, what is
+    /// What will be captured: "MacBook Pro Microphone + system audio", and
+    /// "+ screen" when that is too. The model is named once, in Recording Options. While transcribing, what is
     /// happening instead.
     private var sessionDetail: Text {
         if isTranscribing { return Text(transcribingDetail) }
         let mic = microphoneName ?? "Microphone"
+        let filmsScreen = isRecording ? controller.capture.recordsScreen : recordsScreen
         return Text(screenGranted
-            ? "\(mic) + system audio"
+            ? "\(mic) + system audio\(filmsScreen ? " + screen" : "")"
             : "\(mic) · system audio needs Screen Recording access")
     }
 
@@ -493,6 +516,44 @@ struct MeetingsPane: View {
             return row.title
         }
         return inputMonitor.snapshot?.defaultInputName ?? micPreference.lastKnownName
+    }
+
+    /// Between recordings: one in progress captures what it started with.
+    private var canChooseCapture: Bool {
+        switch controller.state {
+        case .idle, .error: return true
+        case .recording, .transcribing, .importing: return false
+        }
+    }
+
+    /// Audio Only / Screen + Audio, right above the button it changes — both
+    /// spelled out, so it is never a guess what Start will record.
+    private var capturePicker: some View {
+        Picker("What to record", selection: $recordsScreen) {
+            Text(ConversationCapture.audioOnly.title).tag(false)
+            Text(ConversationCapture.screenAndAudio.title).tag(true)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .help("Choose whether a conversation also records a video of your screen")
+        .accessibilityHint("Screen + Audio also records a video of your screen")
+    }
+
+    /// The screen video failed and the audio didn't: say so where the clock is
+    /// still counting.
+    private func captureWarning(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(Typo.caption)
+                .foregroundStyle(Palette.signalWarn)
+                .accessibilityHidden(true)
+            Text(message)
+                .typo(.caption)
+                .foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -531,7 +592,7 @@ struct MeetingsPane: View {
                     Label("Stop & Save", systemImage: "square.and.arrow.down")
                 }
                 .buttonTier(.secondary)
-                .help("Stop and keep the audio without transcribing it. Transcribe it later from this list or from History.")
+                .help("Stop and keep the recording without transcribing it. Transcribe it later from this list or from History.")
 
                 // Apart from the two that keep the recording: this one
                 // throws it away.
@@ -609,7 +670,9 @@ struct MeetingsPane: View {
     }
 
     private var startRecordingHelp: String {
-        let base = "Record a conversation — your mic plus everything you hear"
+        let base = recordsScreen
+            ? "Record a conversation — your screen, your mic and everything you hear"
+            : "Record a conversation — your mic plus everything you hear"
         guard let binding = hotkeyStore.meetingBinding else { return base }
         return "\(base) (\(Keycap.spokenName(for: binding.displayKeys)) from any app)"
     }

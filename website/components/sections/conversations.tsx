@@ -24,7 +24,7 @@ const STEPS: Step[] = [
         so it works with Zoom, Google Meet, Teams, FaceTime, Webex or Discord. No bot joins the call.
       </>
     ),
-    note: "Needs Microphone and Screen Recording permission. Screen Recording is how macOS shares call audio — the screen itself is never recorded.",
+    note: "Needs Microphone and Screen Recording permission. Screen Recording is how macOS shares call audio — the screen itself is recorded only if you choose Screen + Audio.",
   },
   {
     title: "Or drop in a file.",

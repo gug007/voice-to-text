@@ -66,6 +66,8 @@ final class ConversationHUDState {
     var levels: [Double] = Array(repeating: 0, count: MeetingController.levelHistoryCount)
     var transcribedChunks = 0
     var totalChunks = 0
+    /// What the recording captures, for the badge by the clock.
+    var capture: ConversationCapture = .audioOnly
     var isPhoneListening = false
     /// The call prompt the card carries instead of a recording, mirrored from
     /// `CallPromptController` — and, like the rest, held while the card fades
@@ -161,6 +163,7 @@ final class ConversationHUDPanel {
             _ = meeting.transcribedChunks
             _ = meeting.totalChunks
             _ = meeting.isSavingWithoutTranscript
+            _ = meeting.capture
             _ = RemoteControlController.shared.liveListeners
             _ = CallPromptController.shared.prompt
         } onChange: { [weak self] in
@@ -208,6 +211,7 @@ final class ConversationHUDPanel {
         if !isTranscribing { state.levels = meeting.levelHistory }
         state.isTranscribing = isTranscribing
         state.isSaving = isTranscribing && meeting.isSavingWithoutTranscript
+        state.capture = meeting.capture
         state.isPhoneListening = !isTranscribing && RemoteControlController.shared.liveListeners > 0
         state.elapsed = meeting.elapsed
         state.transcribedChunks = meeting.transcribedChunks

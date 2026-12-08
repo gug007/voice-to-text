@@ -220,8 +220,10 @@ export default function PrivacyPage() {
                 <h3>Recordings and transcripts</h3>
                 <p>
                   Dictation uses the microphone. Conversations also record the Mac’s system audio, which macOS
-                  allows through the Screen Recording permission; the app captures audio only, never the screen.
-                  The Accessibility permission lets the app run its shortcut and paste the text.
+                  allows through the Screen Recording permission. The app records the screen itself only when you
+                  choose Screen + Audio for conversations, which is off by default. That video is saved on your
+                  Mac with the recording and is never uploaded. The Accessibility permission lets the app run its
+                  shortcut and paste the text.
                 </p>
                 <p>
                   Recordings and transcripts are saved on your Mac, in{" "}

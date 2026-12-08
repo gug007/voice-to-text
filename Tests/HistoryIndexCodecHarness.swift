@@ -75,6 +75,7 @@ struct HistoryIndexCodecHarness {
         try nonArrayOrGarbageIsUnclean()
         try referencedAudioIncludesPassthroughRows()
         try keptOriginalsRoundTripAndStayReferenced()
+        try screenVideosRoundTripAndStayReferenced()
         try indexWithoutOriginalsDecodesWithNone()
         try emptyArrayIsClean()
         try quarantineBlocksReaping()
@@ -194,6 +195,35 @@ struct HistoryIndexCodecHarness {
         )
     }
 
+    private static func screenVideosRoundTripAndStayReferenced() throws {
+        let id = UUID()
+        let filmed = RecordingHistoryEntry(
+            id: id,
+            createdAt: Date(timeIntervalSinceReferenceDate: 5),
+            transcript: "filmed",
+            audioFileName: "\(id.uuidString).wav",
+            durationSeconds: 750,
+            sampleRate: 16_000,
+            modelId: nil,
+            modelName: nil,
+            source: .meeting,
+            videoFileName: "\(id.uuidString).mp4"
+        )
+        let decoded = try HistoryIndexCodec.decode(HistoryIndexCodec.encode(entries: [filmed], passthrough: []))
+        try expect(decoded.entries == [filmed], "a screen video round-trips")
+
+        let futureWithVideo = futureRow.replacingOccurrences(
+            of: "\"note\": null",
+            with: "\"note\": null, \"videoFileName\": \"future.mp4\""
+        )
+        let mixed = try HistoryIndexCodec.decode(index(entries: [filmed], rawRows: [futureWithVideo]))
+        let referenced = HistoryIndexCodec.referencedAudio(entries: mixed.entries, passthrough: mixed.passthrough)
+        try expect(
+            referenced == [filmed.audioFileName, "\(id.uuidString).mp4", "future.wav", "future.mp4"],
+            "every screen video is referenced, so the launch sweep never reaps one (\(referenced))"
+        )
+    }
+
     private static func indexWithoutOriginalsDecodesWithNone() throws {
         let legacy = #"[{"id":"0D9C8B7A-6F5E-4D3C-8B2A-190817161514","createdAt":"2026-01-01T00:00:00Z","transcript":"t","audioFileName":"a.wav","durationSeconds":1,"sampleRate":16000,"source":"meeting"}]"#
         let decoded = try HistoryIndexCodec.decode(Data(legacy.utf8))
@@ -202,6 +232,7 @@ struct HistoryIndexCodecHarness {
         try expect(decoded.entries[0].audioFileNames == ["a.wav"], "and owns only its audio")
         let rewritten = String(decoding: try HistoryIndexCodec.encode(entries: decoded.entries, passthrough: []), as: UTF8.self)
         try expect(!rewritten.contains("originalAudio"), "writing it back adds no originalAudio key")
+        try expect(!rewritten.contains("videoFileName"), "and an audio-only row no videoFileName key")
     }
 
     private static func emptyArrayIsClean() throws {

@@ -117,6 +117,14 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// from every index written before marks existed.
     let markers: [Double]?
 
+    /// The screen video recorded with a conversation, sound and all, as a file
+    /// name like `audioFileName`. Nil when only audio was recorded — absent from
+    /// every older index, or removed by the user to free its space.
+    let videoFileName: String?
+
+    /// What a screen video's file ends in. Its name is otherwise the entry's id.
+    nonisolated static let videoExtension = "mp4"
+
     struct OriginalAudio: Codable, Hashable, Sendable {
         /// File name (not a path) inside the history directory, like `audioFileName`.
         let fileName: String
@@ -134,10 +142,15 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// Non-optional view of `isFavorite` for call sites.
     var isFavorited: Bool { isFavorite ?? false }
 
-    /// Every file this entry owns in the history directory: the audio, and
-    /// the original beside it when one was kept.
+    /// Every file this entry owns in the history directory: the audio, the
+    /// original beside it when one was kept, and the screen video.
     var audioFileNames: [String] {
-        [audioFileName] + (originalAudio.map { [$0.fileName] } ?? [])
+        [audioFileName, originalAudio?.fileName, videoFileName].compactMap { $0 }
+    }
+
+    /// The name a screen video of the entry `id` is filed under.
+    static func videoFileName(for id: UUID) -> String {
+        "\(id.uuidString).\(videoExtension)"
     }
 
     /// Non-optional view of `customInsights`, newest first.
@@ -271,7 +284,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         status: Status? = nil,
         unprotectedAt: Date? = nil,
         originalAudio: OriginalAudio? = nil,
-        markers: [Double]? = nil
+        markers: [Double]? = nil,
+        videoFileName: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -292,6 +306,7 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         self.unprotectedAt = unprotectedAt
         self.originalAudio = originalAudio
         self.markers = markers
+        self.videoFileName = videoFileName
     }
 
     // MARK: - Copies
@@ -319,7 +334,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         customInsights: [CustomInsight]?,
         status: Status?,
         unprotectedAt: Date?,
-        originalAudio: OriginalAudio?
+        originalAudio: OriginalAudio?,
+        videoFileName: String?
     ) -> RecordingHistoryEntry {
         RecordingHistoryEntry(
             id: id,
@@ -340,7 +356,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            markers: markers
+            markers: markers,
+            videoFileName: videoFileName
         )
     }
 
@@ -369,7 +386,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -388,7 +406,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -406,7 +425,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -425,7 +445,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -447,7 +468,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -476,7 +498,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: nil,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -499,7 +522,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -517,7 +541,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -536,7 +561,28 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: nil
+            originalAudio: nil,
+            videoFileName: videoFileName
+        )
+    }
+
+    /// Returns a copy with the screen video replaced: nil once the user deleted
+    /// it to free the space, or it was missing on load. Everything else is kept.
+    func updatingVideo(fileName videoFileName: String?) -> RecordingHistoryEntry {
+        replacing(
+            transcript: transcript,
+            modelId: modelId,
+            modelName: modelName,
+            alternates: alternates,
+            speakerNames: speakerNames,
+            isFavorite: isFavorite,
+            summary: summary,
+            actionItems: actionItems,
+            customInsights: customInsights,
+            status: status,
+            unprotectedAt: unprotectedAt,
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 
@@ -557,7 +603,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             customInsights: customInsights,
             status: status,
             unprotectedAt: unprotectedAt,
-            originalAudio: originalAudio
+            originalAudio: originalAudio,
+            videoFileName: videoFileName
         )
     }
 }

@@ -17,8 +17,8 @@ export type PageRecord = {
 export const PAGES = {
   "/": { published: "2026-05-21", modified: "2026-11-23", changeFrequency: "monthly", priority: 1.0 },
   "/how-to-use-voice-to-text-on-mac": { published: "2026-07-11", modified: "2026-11-13", changeFrequency: "monthly", priority: 0.9 },
-  "/meeting-recording": { published: "2026-06-30", modified: "2026-11-13", changeFrequency: "monthly", priority: 0.9 },
-  "/record-meetings-without-a-bot-mac": { published: "2026-11-13", modified: "2026-11-23", sourcesReviewed: "2026-11-13", changeFrequency: "monthly", priority: 0.8 },
+  "/meeting-recording": { published: "2026-06-30", modified: "2026-12-08", changeFrequency: "monthly", priority: 0.9 },
+  "/record-meetings-without-a-bot-mac": { published: "2026-11-13", modified: "2026-12-08", sourcesReviewed: "2026-11-13", changeFrequency: "monthly", priority: 0.8 },
   "/free-meeting-recorder-mac": { published: "2026-11-13", modified: "2026-11-23", changeFrequency: "monthly", priority: 0.8 },
   "/offline-speech-to-text-mac": { published: "2026-07-27", modified: "2026-11-13", changeFrequency: "monthly", priority: 0.85 },
   "/voice-to-text-for-coding": { published: "2026-07-27", modified: "2026-11-29", sourcesReviewed: "2026-11-29", changeFrequency: "monthly", priority: 0.85 },
@@ -34,7 +34,7 @@ export const PAGES = {
   "/macos-meeting-recording-sdk": { published: "2026-11-29", modified: "2026-11-29", changeFrequency: "monthly", priority: 0.7 },
   "/compare": { published: "2026-09-23", modified: "2026-11-13", changeFrequency: "monthly", priority: 0.8 },
   "/compare/best-dictation-apps-for-mac": { published: "2026-08-12", modified: "2026-11-29", sourcesReviewed: "2026-08-12", changeFrequency: "monthly", priority: 0.9 },
-  "/privacy": { published: "2026-11-19", modified: "2026-11-19", changeFrequency: "yearly", priority: 0.3 },
+  "/privacy": { published: "2026-11-19", modified: "2026-12-08", changeFrequency: "yearly", priority: 0.3 },
 } as const satisfies Record<string, PageRecord>;
 
 export type PagePath = keyof typeof PAGES;

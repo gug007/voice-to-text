@@ -166,6 +166,15 @@ final class HUDPanelPlacement {
         return NSScreen.main ?? NSScreen.screens[0]
     }
 
+    /// The display the user is working on, for a recording that films it: the
+    /// one a floating card would appear on.
+    static func focusedDisplayID() -> CGDirectDisplayID? {
+        let screen = focusedWindowScreen() ?? NSScreen.screens.first {
+            NSMouseInRect(NSEvent.mouseLocation, $0.frame, false)
+        } ?? NSScreen.main
+        return screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    }
+
     /// The screen containing the frontmost window of the frontmost application.
     ///
     /// Read from the window server rather than the Accessibility API: bounds and

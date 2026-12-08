@@ -98,13 +98,14 @@ Conversations is VoiceToText's meeting recorder.
 
 - **Mic + system audio.** Records your microphone and whatever your Mac plays, so it captures the other people on Zoom, Google Meet, Teams, FaceTime, Webex, Discord, or any other app. No bot joins the call.
 - **Start it three ways:** Start Recording in the Conversations pane, the menu bar item, or an optional **Conversation shortcut** (no default key; press to start, press again to stop and transcribe).
+- **Audio only, or screen + audio.** Off by default: choose **Screen + Audio** above the Start button, or turn on **Record Screen Video** in the menu bar, to also save a video of your screen. The pane, the floating HUD and the menu bar always say which one is recording. The video is an MP4 kept on your Mac beside the audio (about 1 GB an hour), and is never uploaded; watch, export or delete it from the recording's row. VoiceToText's own windows are left out of it, and with more than one display it films the one you start on. If the video can't go on, say because the disk is filling up, the audio still does.
 - **Transcribed when you stop,** not live. Long recordings are split at quiet points and transcribed in parts. There's no pause.
 - **Or stop without transcribing.** **Stop & Save** — in the pane, on the floating HUD, and in the menu bar — keeps the audio and skips the transcript. The recording waits in History marked "Not transcribed yet"; transcribe it there whenever you like, with any model. The shortcut always stops and transcribes.
 - **Its own model.** Conversations and uploads have a separate Transcription model setting (default: same as dictation). Live models aren't offered here.
 - **Upload a file.** Choose **Upload File…** or drag one audio or video file onto the pane — anything macOS can read, such as MP3, M4A, WAV, AIFF, FLAC, MP4, or MOV. With the default local model it's transcribed on your Mac. History keeps the extracted audio, not the original video.
 - **Speaker labels.** Only with the cloud model GPT-4o Transcribe Diarize (OpenAI key, $0.36/hr). Turns are labeled Speaker 1, Speaker 2…; use **Name speakers** to rename them, and the names carry into copies, AI insights, and search. Local models produce one unlabeled transcript.
 - **Crash-safe.** Audio is written to disk as it records. If the app quits unexpectedly, the recording appears in History on the next launch; use Regenerate to transcribe it.
-- Needs **Screen Recording** permission, because that's how macOS provides system audio. VoiceToText records audio only, never the screen.
+- Needs **Screen Recording** permission, because that's how macOS provides system audio. The screen itself is recorded only when you choose Screen + Audio.
 
 ### History
 
@@ -190,7 +191,7 @@ For a language outside Parakeet's 25, choose a Whisper model or a cloud model. O
 | Microphone | Recording dictation and your side of a conversation. |
 | Accessibility | Pasting into other apps. Recording won't start without it. |
 | Input Monitoring | Only if you use Right Control on its own as the shortcut. |
-| Screen Recording | Only for Conversations, to capture system audio. The screen is never recorded. |
+| Screen Recording | Only for Conversations, to capture system audio. The screen itself is recorded only when you choose Screen + Audio. |
 
 ## Privacy and network
 

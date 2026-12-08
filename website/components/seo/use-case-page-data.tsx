@@ -89,7 +89,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
         {
           title: "Grant only the needed permissions",
           body:
-            "Microphone captures speech. Accessibility is needed to start a recording and to paste at the cursor. Recording a meeting also needs Screen Recording, which is how macOS hands apps the system audio. The app records audio only, never the screen.",
+            "Microphone captures speech. Accessibility is needed to start a recording and to paste at the cursor. Recording a meeting also needs Screen Recording, which is how macOS hands apps the system audio. The screen itself is recorded only if you choose Screen + Audio.",
         },
         {
           title: "Run the three-check local test",
@@ -354,6 +354,20 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
           title: "In the terminal",
           body:
             "The only key VoiceToText sends is ⌘V. It never presses Return, so a dictated command or agent prompt waits at the prompt until you read it and run it yourself.",
+        },
+        {
+          title: "In lpm",
+          body: (
+            <>
+              <a href="https://lpm.cx" target="_blank" rel="noopener">
+                lpm
+              </a>
+              , a free, open-source app that runs Claude Code and Codex next to a project’s dev servers, records
+              through VoiceToText. Click the mic in its prompt box or press ⌥⌘V: lpm shows its own recorder, and
+              the transcript goes into the prompt or the terminal you were typing in, using the model you picked
+              in VoiceToText.
+            </>
+          ),
         },
         {
           title: "The editor keeps focus while you review",

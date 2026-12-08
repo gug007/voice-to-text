@@ -135,8 +135,8 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         <>
           macOS puts system audio under the same permission as screen recording, listed in System Settings →
           Privacy &amp; Security → Screen &amp; System Audio Recording, so that is what the app asks for the first
-          time, along with Microphone. VoiceToText records only the audio, never the screen, and it leaves out
-          its own sounds, such as playing back an earlier recording.
+          time, along with Microphone. VoiceToText records the screen itself only if you choose Screen + Audio.
+          It leaves out its own sounds, such as playing back an earlier recording.
         </>,
         <>
           Because it records everything the Mac plays, a notification chime or a video in another tab ends up
@@ -328,7 +328,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
     {
       question: "Does it record video or my screen?",
       answer:
-        "No. VoiceToText records only the audio, never the screen. macOS puts system audio under the same permission as screen recording (Screen & System Audio Recording in System Settings → Privacy & Security), which is why the app asks for it.",
+        "Only if you ask it to. Conversations record audio only until you choose Screen + Audio, which also saves an MP4 video of your screen. The video stays on your Mac, is never uploaded, and takes about 1 GB an hour. Either way, macOS puts system audio under the same permission as screen recording (Screen & System Audio Recording in System Settings → Privacy & Security), which is why the app asks for it.",
     },
     {
       question: "Can it tell who said what?",
@@ -350,7 +350,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
     {
       label: "Apple Developer: ScreenCaptureKit",
       href: "https://developer.apple.com/documentation/screencapturekit",
-      detail: "Apple’s framework for capturing screen content and audio on macOS. VoiceToText uses it for audio only.",
+      detail: "Apple’s framework for capturing screen content and audio on macOS. VoiceToText uses it for audio, and for screen video when you choose Screen + Audio.",
     },
     {
       label: "Apple Support: Control access to screen and system audio recording on Mac",

@@ -44,6 +44,10 @@ final class MeetingController {
     private(set) var importingFileName: String?
     /// Wall-clock seconds since recording began (drives the timer in the UI).
     private(set) var elapsed: TimeInterval = 0
+    /// What the recording in progress captures, for everything that says so.
+    /// Fixed as it starts, unless its screen video fails along the way. Only
+    /// meaningful while a conversation records.
+    private(set) var capture: ConversationCapture = .audioOnly
     /// Live mic+system level, 0…1, for the recording indicator.
     /// Rolling smoothed level history (oldest → newest), driving the same
     /// waveform the dictation HUD shows. The newest sample is the current level.
@@ -76,6 +80,8 @@ final class MeetingController {
     private(set) var erroredRecording: SavedRecording?
 
     private let recorder = MeetingRecorder()
+    /// Films the screen, for a recording that does; nil for audio only.
+    private var screenVideo: ScreenVideoRecorder?
     private var elapsedTask: Task<Void, Never>?
     private var workingURL: URL?
     /// Held true while a start/stop/cancel is mid-flight across its awaits, so
@@ -193,16 +199,23 @@ final class MeetingController {
 
         let url = Self.makeWorkingURL()
         workingURL = url
+        capture = .upcoming
+        let recordsScreen = capture.recordsScreen
         recorder.onLevel = { [weak self] level in self?.pushLevel(level) }
         recorder.onStopWithError = { [weak self] error in self?.handleStreamError(error) }
 
+        // Alongside the audio, so that neither waits for the other.
+        async let video = recordsScreen ? startScreenVideo(for: url) : nil
         do {
             try await recorder.start(outputURL: url)
         } catch {
+            await video?.discard()
             discardWorkingFile()
             state = .error("Couldn't start recording: \(error.localizedDescription)")
             return
         }
+        screenVideo = await video
+        if let screenVideo { recorder.attach(video: screenVideo) }
 
         let start = Date()
         elapsed = 0
@@ -210,6 +223,27 @@ final class MeetingController {
         state = .recording
         startElapsedTicker(from: start)
         AppLog.audio.info("Meeting recording running")
+    }
+
+    /// Starts filming the screen for the recording at `url`. Returns nil when
+    /// it couldn't, which `capture` then says: the conversation records without
+    /// its video rather than not at all.
+    private func startScreenVideo(for url: URL) async -> ScreenVideoRecorder? {
+        do {
+            return try await ScreenVideoRecorder.start(
+                url: Self.videoURL(besideAudio: url),
+                displayID: HUDPanelPlacement.focusedDisplayID(),
+                audioSampleRate: Int(AudioConfig.targetSampleRate)
+            ) { [weak self] error in
+                // Nothing once that recording has been filed or thrown away.
+                guard let self, self.workingURL == url else { return }
+                self.capture = .screenFailed(reason: ScreenVideoError.reason(for: error))
+            }
+        } catch {
+            AppLog.audio.error("Recording without screen video: \(String(describing: error), privacy: .public)")
+            capture = .screenFailed(reason: ScreenVideoError.reason(for: error))
+            return nil
+        }
     }
 
     // MARK: - Stop & transcribe
@@ -256,6 +290,9 @@ final class MeetingController {
             isSavingWithoutTranscript = false
         }
         let result = await recorder.stop()
+        // After the audio, whose last words are its soundtrack's too.
+        let videoURL = await screenVideo?.stop()
+        screenVideo = nil
         guard let result, MeetingInterruption.shouldSalvage(capturedSeconds: result.duration) else {
             // nil also means finalize and the header repair both failed (the disk
             // erroring as the file closed), yet the file can hold the whole
@@ -280,7 +317,13 @@ final class MeetingController {
             return
         }
         // The recorder finalized the file at the same working URL.
-        let archived = await archive(url: result.url, duration: result.duration, transcribe: transcribe)
+        let archived = await archive(
+            url: result.url,
+            duration: result.duration,
+            video: videoURL,
+            videoOutcome: ScreenVideoOutcome(capture: capture, hasVideo: videoURL != nil),
+            transcribe: transcribe
+        )
         workingURL = nil
         guard let interruption else {
             finish(archived)
@@ -388,9 +431,14 @@ final class MeetingController {
     /// `transcribe` false is Stop & Save: no engine is loaded and nothing is
     /// uploaded; the audio (silence still removed, when that is on) is filed
     /// as a row saved for later, which is a success, not an issue.
+    ///
+    /// `video` is the conversation's screen video, filed with the row as it
+    /// was recorded: "Remove silence" cuts only the audio.
     private func archive(
         url: URL,
         duration: Double,
+        video: URL? = nil,
+        videoOutcome: ScreenVideoOutcome = .notRequested,
         sourceLabel: String? = nil,
         transcribe: Bool = true
     ) async -> Archived {
@@ -461,7 +509,8 @@ final class MeetingController {
             model: model,
             source: .meeting,
             status: status,
-            original: original
+            original: original,
+            video: video
         )
         // Not filed: the original stays in MeetingsTemp for launch recovery,
         // as an unfiled recording always has; the trimmed copy is redundant.
@@ -482,9 +531,10 @@ final class MeetingController {
         case (nil, nil):
             summary = "Saved a \(duration.formattedClock) recording to History."
         }
+        let notes = [videoOutcome.note, transcribe ? nil : "Not transcribed yet."].compactMap { $0 }
         return Archived(
             issue: nil,
-            summary: transcribe ? summary : "\(summary) Not transcribed yet.",
+            summary: ([summary] + notes).joined(separator: " "),
             saved: saved
         )
     }
@@ -542,6 +592,8 @@ final class MeetingController {
         elapsed = 0
         state = .idle
         await recorder.cancel()
+        await screenVideo?.discard()
+        screenVideo = nil
         discardWorkingFile()
         AppLog.audio.info("Meeting recording cancelled")
     }
@@ -608,7 +660,10 @@ final class MeetingController {
     }
 
     private func discardWorkingFile() {
-        if let url = workingURL { try? FileManager.default.removeItem(at: url) }
+        if let url = workingURL {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: Self.videoURL(besideAudio: url))
+        }
         workingURL = nil
     }
 
@@ -653,6 +708,12 @@ final class MeetingController {
         return dir.appendingPathComponent("\(UUID().uuidString).wav", isDirectory: false)
     }
 
+    /// Where a recording's screen video is written: beside its audio, under the
+    /// same name, which is how launch recovery knows they belong together.
+    private static func videoURL(besideAudio url: URL) -> URL {
+        url.deletingPathExtension().appendingPathExtension(RecordingHistoryEntry.videoExtension)
+    }
+
     /// Reclaims meeting recordings stranded in the temp directory by a crash,
     /// force quit, or power loss (mid-recording or mid-transcribe). Repairs the
     /// WAV header from the bytes on disk and files the audio into History,
@@ -662,6 +723,7 @@ final class MeetingController {
     /// (never reclaimed).
     /// The entry is dated when the recording began (the WAV was created at
     /// start), not when it was found, so it files beside that day's work.
+    /// A screen video left beside the audio is filed with it, if it plays.
     static func recoverOrphanedTempFiles() {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(
@@ -674,22 +736,48 @@ final class MeetingController {
             ConversationSilenceTrimmer.scratchFolderName,
             isDirectory: true
         ))
+        let videos = Set(files.filter { $0.pathExtension == RecordingHistoryEntry.videoExtension }.map(\.lastPathComponent))
         for url in files where url.pathExtension == "wav" {
             let recordedAt = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
             let repaired = StreamingWAVWriter.repairHeaderInPlace(at: url)
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             let duration = Double(max(0, size - 44) / 2) / AudioConfig.targetSampleRate
-            if repaired, duration >= 1.0 {
-                RecordingHistoryStore.shared.ingest(
+            let videoURL = videoURL(besideAudio: url)
+            guard repaired, duration >= 1.0 else {
+                try? fm.removeItem(at: url)
+                try? fm.removeItem(at: videoURL)
+                continue
+            }
+            let file = { (video: URL?) in
+                _ = RecordingHistoryStore.shared.ingest(
                     fileURL: url,
                     transcript: RecordingHistoryEntry.placeholderTranscript,
                     durationSeconds: duration,
                     model: nil,
                     source: .meeting,
                     createdAt: recordedAt,
-                    status: .init(kind: .failed, message: "Recovered after VoiceToText quit before transcribing it.")
+                    status: .init(kind: .failed, message: "Recovered after VoiceToText quit before transcribing it."),
+                    video: video
                 )
-            } else {
+            }
+            guard videos.contains(videoURL.lastPathComponent) else {
+                file(nil)
+                continue
+            }
+            // Only a video waits to be filed: opening one takes a moment.
+            Task {
+                if await ScreenVideoWriter.isPlayable(videoURL) {
+                    file(videoURL)
+                } else {
+                    try? FileManager.default.removeItem(at: videoURL)
+                    file(nil)
+                }
+            }
+        }
+        // A video whose audio is already in History, or gone.
+        for url in files where videos.contains(url.lastPathComponent) {
+            let audio = url.deletingPathExtension().appendingPathExtension("wav")
+            if !files.contains(where: { $0.lastPathComponent == audio.lastPathComponent }) {
                 try? fm.removeItem(at: url)
             }
         }

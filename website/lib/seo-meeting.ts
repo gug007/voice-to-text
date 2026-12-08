@@ -83,7 +83,7 @@ export const meetingFaqEntries: FaqEntry[] = [
   {
     question: "Is meeting recording private, and which permissions does it need?",
     answer:
-      "With a local model, the recording is transcribed on your Mac and the audio stays there. Conversations use the “Same as dictation” model by default, which is on-device Parakeet unless you changed it. Audio goes to a provider only when a cloud model transcribes it, directly under your own API key. AI summaries and action items send the transcript text, not the audio, to OpenAI, and only when you ask for one. macOS asks for two permissions: Microphone, for your voice, and Screen & System Audio Recording, which is how an app gets system audio. VoiceToText records only the audio, never the screen. Accessibility is used only by dictation.",
+      "With a local model, the recording is transcribed on your Mac and the audio stays there. Conversations use the “Same as dictation” model by default, which is on-device Parakeet unless you changed it. Audio goes to a provider only when a cloud model transcribes it, directly under your own API key. AI summaries and action items send the transcript text, not the audio, to OpenAI, and only when you ask for one. macOS asks for two permissions: Microphone, for your voice, and Screen & System Audio Recording, which is how an app gets system audio. VoiceToText records the screen itself only if you choose Screen + Audio, and that video stays on your Mac. Accessibility is used only by dictation.",
   },
   {
     question: "Can VoiceToText identify and label different speakers?",

@@ -27,7 +27,8 @@ nonisolated enum HistoryIndexCodec {
             return name
         }
 
-        /// Its audio plus the original kept beside it, when it names either.
+        /// Its audio, the original kept beside it and its screen video —
+        /// whichever it names.
         var audioFileNames: [String] {
             guard case .object(let fields) = json else { return [] }
             var names = audioFileName.map { [$0] } ?? []
@@ -35,6 +36,7 @@ nonisolated enum HistoryIndexCodec {
                case .string(let name)? = original["fileName"] {
                 names.append(name)
             }
+            if case .string(let video)? = fields["videoFileName"] { names.append(video) }
             return names
         }
     }
@@ -66,8 +68,8 @@ nonisolated enum HistoryIndexCodec {
         return try encoder().encode(rows)
     }
 
-    /// Every WAV the index still points at — kept originals and passthrough
-    /// rows included.
+    /// Every file the index still points at — kept originals, screen videos and
+    /// passthrough rows included.
     static func referencedAudio(entries: [RecordingHistoryEntry], passthrough: [PassthroughRow]) -> Set<String> {
         Set(entries.flatMap(\.audioFileNames)).union(passthrough.flatMap(\.audioFileNames))
     }

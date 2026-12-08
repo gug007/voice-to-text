@@ -22,7 +22,8 @@ private func makeEntry(
     customInsights: [CustomInsight]? = nil,
     status: RecordingHistoryEntry.Status? = nil,
     originalAudio: RecordingHistoryEntry.OriginalAudio? = nil,
-    markers: [Double]? = nil
+    markers: [Double]? = nil,
+    videoFileName: String? = nil
 ) -> RecordingHistoryEntry {
     RecordingHistoryEntry(
         id: id,
@@ -41,7 +42,8 @@ private func makeEntry(
         customInsights: customInsights,
         status: status,
         originalAudio: originalAudio,
-        markers: markers
+        markers: markers,
+        videoFileName: videoFileName
     )
 }
 
@@ -142,9 +144,10 @@ struct RecordingHistoryHarness {
         try removingAlternateDropsItOnly()
         try removingOnlyTranscriptIsNoOp()
         try decodesIndexMissingOptionalModelFields()
-        try keptOriginalSurvivesEveryEdit()
+        try keptFilesSurviveEveryEdit()
         try markersSurviveEveryEditAndRoundTrip()
         try removingTheOriginalKeepsEverythingElse()
+        try removingTheVideoKeepsEverythingElse()
         try prunedEntryTakesItsOriginalWithIt()
         try joinsMeetingPiecesDroppingEmpties()
         try joinTrimsEachPiece()
@@ -195,16 +198,18 @@ struct RecordingHistoryHarness {
 
     private static let original = RecordingHistoryEntry.OriginalAudio(fileName: "x-original.wav", durationSeconds: 3_730)
 
-    /// A dropped field here strands a 100 MB+ file the launch sweep then deletes.
-    private static func keptOriginalSurvivesEveryEdit() throws {
-        let entry = makeEntry(offset: 1, source: .meeting, originalAudio: original)
+    /// A dropped field here strands a 100 MB+ file the launch sweep then
+    /// deletes: the kept original's, or the screen video's.
+    private static func keptFilesSurviveEveryEdit() throws {
+        let entry = makeEntry(offset: 1, source: .meeting, originalAudio: original, videoFileName: "x.mp4")
         let failed = makeEntry(
             id: entry.id,
             offset: 2,
             transcript: RecordingHistoryEntry.placeholderTranscript,
             source: .meeting,
             status: .init(kind: .failed, message: "no key"),
-            originalAudio: original
+            originalAudio: original,
+            videoFileName: "x.mp4"
         )
         let regenerated = TranscriptEditor.addingRegeneration(
             to: entry, transcript: "again", modelId: "m", modelName: "M", newAlternateID: UUID()
@@ -228,6 +233,7 @@ struct RecordingHistoryHarness {
         for (name, edited) in edits {
             try expect(edited != nil, "\(name) applies")
             try expect(edited?.originalAudio == original, "\(name) keeps the original")
+            try expect(edited?.videoFileName == "x.mp4", "\(name) keeps the screen video")
             try expect(edited?.audioFileName == entry.audioFileName, "\(name) keeps the audio")
         }
         let encoder = JSONEncoder()
@@ -235,7 +241,24 @@ struct RecordingHistoryHarness {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let round = try decoder.decode([RecordingHistoryEntry].self, from: encoder.encode([entry])).first
-        try expect(round == entry, "an entry with an original round-trips through Codable")
+        try expect(round == entry, "an entry with an original and a video round-trips through Codable")
+    }
+
+    private static func removingTheVideoKeepsEverythingElse() throws {
+        let entry = makeEntry(
+            offset: 1, source: .meeting, isFavorite: true, summary: sampleSummary,
+            originalAudio: original, videoFileName: "x.mp4"
+        )
+        try expect(
+            entry.audioFileNames == [entry.audioFileName, "x-original.wav", "x.mp4"],
+            "an entry owns its audio, its original and its screen video"
+        )
+        let removed = entry.updatingVideo(fileName: nil)
+        try expect(removed.audioFileNames == [entry.audioFileName, "x-original.wav"], "only the video goes")
+        try expect(removed.updatingVideo(fileName: "x.mp4") == entry, "and nothing else changes")
+        try expect(entry.removingOriginalAudio().videoFileName == "x.mp4", "removing the original leaves the video")
+        let id = UUID()
+        try expect(RecordingHistoryEntry.videoFileName(for: id) == "\(id.uuidString).mp4", "a video is named for its entry")
     }
 
     private static func removingTheOriginalKeepsEverythingElse() throws {
@@ -249,10 +272,11 @@ struct RecordingHistoryHarness {
     }
 
     private static func prunedEntryTakesItsOriginalWithIt() throws {
-        let old = makeEntry(offset: 1, originalAudio: original)
+        let old = makeEntry(offset: 1, originalAudio: original, videoFileName: "x.mp4")
         let outcome = RecordingHistoryPruner.prune([old, makeEntry(offset: 2)], maxUnprotected: 1, pinned: [])
         try expect(outcome.removed == [old], "the oldest plain entry is pruned")
         try expect(outcome.removed.flatMap(\.audioFileNames).contains("x-original.wav"), "and its original's file with it")
+        try expect(outcome.removed.flatMap(\.audioFileNames).contains("x.mp4"), "and its screen video's")
     }
 
     private static func joinsMeetingPiecesDroppingEmpties() throws {

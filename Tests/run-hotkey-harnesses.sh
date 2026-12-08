@@ -197,6 +197,15 @@ swiftc -parse-as-library \
 "$TMPDIR/meeting-interruption-harness"
 
 swiftc -parse-as-library \
+  -target "$(uname -m)-apple-macos15.0" \
+  VoiceToText/VoiceToText/Support/AppLogger.swift \
+  VoiceToText/VoiceToText/Meetings/ConversationVideo.swift \
+  VoiceToText/VoiceToText/Meetings/ScreenVideoWriter.swift \
+  Tests/ScreenVideoHarness.swift \
+  -o "$TMPDIR/screen-video-harness"
+"$TMPDIR/screen-video-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Audio/WAVEncoder.swift \
   VoiceToText/VoiceToText/Audio/StreamingWAVWriter.swift \
   VoiceToText/VoiceToText/Support/AppConstants.swift \

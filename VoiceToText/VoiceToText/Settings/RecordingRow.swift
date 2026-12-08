@@ -139,6 +139,9 @@ struct RecordingRow: View {
     /// committed to the store when the popover closes.
     @State private var speakerNameDrafts: [String: String] = [:]
     @State private var confirmingDeleteOriginal = false
+    @State private var confirmingDeleteVideo = false
+    /// What deleting the screen video frees, measured as the dialog is asked for.
+    @State private var videoBytes: Int64 = 0
     /// The pointer is over the row, or keyboard focus is on one of its
     /// secondary controls: either reveals the empty star and ⋯.
     @State private var isHovering = false
@@ -286,6 +289,9 @@ struct RecordingRow: View {
         .accessibilityActions {
             if !isSelecting {
                 Button(isPlaying ? "Stop playback" : "Play recording", action: onPlay)
+                if entry.videoFileName != nil {
+                    Button("Watch screen video", action: watchVideo)
+                }
                 if !entry.transcriptIsPlaceholder {
                     Button("Copy transcript", action: copyActiveTranscript)
                     Button(isExpanded ? "Close recording" : "Open recording", action: toggleExpanded)
@@ -303,6 +309,16 @@ struct RecordingRow: View {
             Button("Delete Original", role: .destructive, action: deleteOriginal)
         } message: {
             Text("The recording with silence removed and its transcript stay. This can't be undone.")
+        }
+        .confirmationDialog(
+            "Delete the screen video?",
+            isPresented: $confirmingDeleteVideo
+        ) {
+            Button("Delete Video", role: .destructive, action: deleteVideo)
+        } message: {
+            Text(videoBytes > 0
+                ? "This frees \(videoBytes.formattedDiskSize). The audio and its transcript stay. This can't be undone."
+                : "The audio and its transcript stay. This can't be undone.")
         }
         .onDisappear { copyResetTask?.cancel() }
     }
@@ -379,13 +395,14 @@ struct RecordingRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "31 min · 3 action items · GPT Transcribe · OpenAI", most useful first so
+    /// "31 min · Screen video · 3 action items · GPT Transcribe · OpenAI", most useful first so
     /// a narrow row loses the provider, not the count; the kind is the glyph
     /// (VoiceOver names it) and the whole line is the tooltip. A row without
     /// a transcript leaves its model out — the notice names it where it can
     /// be acted on.
     private var metaLine: String {
         var parts = [Self.durationLabel(entry.durationSeconds)]
+        if entry.videoFileName != nil { parts.append("Screen video") }
         if let count = entry.actionItems?.items.count, count > 0 {
             parts.append(count == 1 ? "1 action item" : "\(count) action items")
         }
@@ -506,8 +523,8 @@ struct RecordingRow: View {
 
     // MARK: - Actions
 
-    /// ⋯ · star · Copy · disclosure. The star (outline or filled), Copy and the
-    /// disclosure are always shown; ⋯ appears on hover, keyboard focus or an
+    /// ⋯ · screen video, on a row that has one · star · Copy · disclosure. All
+    /// but ⋯ are always shown, the star as an outline or filled; ⋯ appears on hover, keyboard focus or an
     /// open row (its slot is kept, so columns line up down the list).
     /// Everything is also in the context menu and the VoiceOver actions. A row
     /// still in flight offers neither re-transcription nor delete.
@@ -539,6 +556,9 @@ struct RecordingRow: View {
                     .popover(isPresented: $showCustomPromptFromMenu, arrowEdge: .bottom) {
                         customPromptPopover { showCustomPromptFromMenu = false }
                     }
+                if entry.videoFileName != nil {
+                    IconButton("play.rectangle", label: "Watch screen video", action: watchVideo)
+                }
                 IconToggle(
                     isOn: Binding(get: { entry.isFavorited }, set: { _ in onToggleFavorite() }),
                     on: ("star.fill", "Remove from Favorites"),
@@ -629,6 +649,17 @@ struct RecordingRow: View {
             }
         }
 
+        if entry.videoFileName != nil {
+            Section("Screen Video") {
+                Button("Watch Video", action: watchVideo)
+                Button("Show Video in Finder", action: revealVideo)
+                Button("Delete Video…", role: .destructive) {
+                    videoBytes = RecordingHistoryStore.shared.videoBytes(for: entry)
+                    presentAfterMenu { confirmingDeleteVideo = true }
+                }
+            }
+        }
+
         if !isInFlight {
             Divider()
             Button("Delete", role: .destructive, action: onDelete)
@@ -636,8 +667,8 @@ struct RecordingRow: View {
     }
 
     /// Export ▸: the active transcript as a document or as text, and the audio
-    /// as it is on disk. A row without a transcript has only its audio to
-    /// give.
+    /// and screen video as they are on disk. A row without a transcript has
+    /// only its recording to give.
     private var exportMenu: some View {
         Menu("Export") {
             Group {
@@ -647,6 +678,9 @@ struct RecordingRow: View {
             .disabled(entry.transcriptIsPlaceholder)
             Divider()
             Button(RecordingExport.audioMenuTitle(for: entry)) { RecordingExport.saveAudio(entry) }
+            if entry.videoFileName != nil {
+                Button(RecordingExport.videoMenuTitle) { RecordingExport.saveVideo(entry) }
+            }
         }
     }
 
@@ -692,6 +726,38 @@ struct RecordingRow: View {
         let player = HistoryAudioPlayer.shared
         if player.playingID == entry.id { player.stop() }
         RecordingHistoryStore.shared.removeOriginalAudio(entryID: entry.id)
+    }
+
+    /// Opens the conversation's screen video in the Mac's own video player:
+    /// full screen, scrubbing and picture in picture, all where the user knows
+    /// them. The row's audio stops first, as they are the same words.
+    private func watchVideo() {
+        guard let url = existingVideo() else { return }
+        let player = HistoryAudioPlayer.shared
+        if player.playingID == entry.id { player.stop() }
+        if !NSWorkspace.shared.open(url) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
+    private func revealVideo() {
+        guard let url = existingVideo() else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// The video's file, or nil — and the folder it should be in, opened — when
+    /// it has been moved or deleted behind the app's back.
+    private func existingVideo() -> URL? {
+        guard let url = RecordingHistoryStore.shared.videoURL(for: entry),
+              FileManager.default.fileExists(atPath: url.path) else {
+            HistoryFolder.reveal()
+            return nil
+        }
+        return url
+    }
+
+    private func deleteVideo() {
+        RecordingHistoryStore.shared.removeVideo(entryID: entry.id)
     }
 
     private func copyActiveTranscript() {

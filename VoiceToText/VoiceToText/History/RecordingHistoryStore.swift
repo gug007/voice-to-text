@@ -127,6 +127,17 @@ final class RecordingHistoryStore {
         entry.originalAudio.map { Self.directory.appendingPathComponent($0.fileName, isDirectory: false) }
     }
 
+    /// The screen video recorded with a conversation, if any.
+    func videoURL(for entry: RecordingHistoryEntry) -> URL? {
+        entry.videoFileName.map { Self.directory.appendingPathComponent($0, isDirectory: false) }
+    }
+
+    /// What a conversation's screen video takes on disk; 0 without one.
+    func videoBytes(for entry: RecordingHistoryEntry) -> Int64 {
+        let values = try? videoURL(for: entry)?.resourceValues(forKeys: [.totalFileAllocatedSizeKey])
+        return Int64(values?.totalFileAllocatedSize ?? 0)
+    }
+
     // MARK: - Recording
 
     /// Saves one finished dictation. `samples` is the mono 16 kHz Float buffer
@@ -213,7 +224,8 @@ final class RecordingHistoryStore {
     }
 
     /// Builds a new entry with a fresh id and matching `<id>.wav` file name —
-    /// and `<id>-original.wav` for a kept original of `originalDurationSeconds`.
+    /// plus `<id>-original.wav` for a kept original of `originalDurationSeconds`
+    /// and `<id>.mp4` for a screen video.
     private func makeEntry(
         transcript: String,
         durationSeconds: Double,
@@ -222,7 +234,8 @@ final class RecordingHistoryStore {
         source: RecordingHistoryEntry.Source,
         createdAt: Date = Date(),
         status: RecordingHistoryEntry.Status? = nil,
-        originalDurationSeconds: Double? = nil
+        originalDurationSeconds: Double? = nil,
+        hasVideo: Bool = false
     ) -> RecordingHistoryEntry {
         let id = UUID()
         return RecordingHistoryEntry(
@@ -238,7 +251,8 @@ final class RecordingHistoryStore {
             status: status,
             originalAudio: originalDurationSeconds.map {
                 RecordingHistoryEntry.OriginalAudio(fileName: "\(id.uuidString)-original.wav", durationSeconds: $0)
-            }
+            },
+            videoFileName: hasVideo ? RecordingHistoryEntry.videoFileName(for: id) : nil
         )
     }
 
@@ -719,7 +733,8 @@ final class RecordingHistoryStore {
     /// `status` marks a recording saved without a real transcript — its
     /// transcription failed — exactly as `recordFailed` does for a dictation.
     /// `original` is the untouched recording "Remove silence" kept beside a
-    /// trimmed `fileURL`; it is filed with the same row.
+    /// trimmed `fileURL`; it is filed with the same row. So is `video`, the
+    /// screen video recorded with a conversation.
     @discardableResult
     func ingest(
         fileURL: URL,
@@ -729,12 +744,14 @@ final class RecordingHistoryStore {
         source: RecordingHistoryEntry.Source,
         createdAt: Date = Date(),
         status: RecordingHistoryEntry.Status? = nil,
-        original: (fileURL: URL, durationSeconds: Double)? = nil
+        original: (fileURL: URL, durationSeconds: Double)? = nil,
+        video: URL? = nil
     ) -> UUID? {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
         let original = original.flatMap { FileManager.default.fileExists(atPath: $0.fileURL.path) ? $0 : nil }
+        let video = video.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
 
         let entry = makeEntry(
             transcript: trimmed,
@@ -744,20 +761,27 @@ final class RecordingHistoryStore {
             source: source,
             createdAt: createdAt,
             status: status,
-            originalDurationSeconds: original?.durationSeconds
+            originalDurationSeconds: original?.durationSeconds,
+            hasVideo: video != nil
         )
-        let originalName = entry.originalAudio?.fileName
-        let originalSource = original?.fileURL
-        return insert(entry) { dest in
-            // The row's own audio first. If it can't land, the original stays
+        // What is filed beside the row's own audio: its name there, and where
+        // it is now.
+        var companions: [(name: String, source: URL)] = []
+        if let name = entry.originalAudio?.fileName, let source = original?.fileURL {
+            companions.append((name, source))
+        }
+        if let name = entry.videoFileName, let video { companions.append((name, video)) }
+        return insert(entry) { [companions] dest in
+            // The row's own audio first. If it can't land, the rest stays
             // where it is: in MeetingsTemp launch recovery files it, whole, as
             // the one row this conversation gets.
-            guard Self.landFile(from: fileURL, to: dest),
-                  let originalName, let originalSource else { return }
-            Self.landFile(
-                from: originalSource,
-                to: dest.deletingLastPathComponent().appendingPathComponent(originalName, isDirectory: false)
-            )
+            guard Self.landFile(from: fileURL, to: dest) else { return }
+            for companion in companions {
+                Self.landFile(
+                    from: companion.source,
+                    to: dest.deletingLastPathComponent().appendingPathComponent(companion.name, isDirectory: false)
+                )
+            }
         }
     }
 
@@ -794,6 +818,19 @@ final class RecordingHistoryStore {
         mutateEntry(entryID) { entry in
             fileName = entry.originalAudio?.fileName
             return fileName == nil ? nil : entry.removingOriginalAudio()
+        }
+        guard let fileName else { return }
+        removeAudioFiles([fileName])
+        refreshDiskUsage()
+    }
+
+    /// Deletes a conversation's screen video, freeing its space; the row, its
+    /// audio and its transcript stay. In the same order as `removeOriginalAudio`.
+    func removeVideo(entryID: UUID) {
+        var fileName: String?
+        mutateEntry(entryID) { entry in
+            fileName = entry.videoFileName
+            return fileName == nil ? nil : entry.updatingVideo(fileName: nil)
         }
         guard let fileName else { return }
         removeAudioFiles([fileName])
@@ -895,17 +932,23 @@ final class RecordingHistoryStore {
         // write) so a dangling, unplayable row self-heals instead of lingering
         // forever; the on-disk index is rewritten on the next mutation. Also
         // re-sort to the newest-first invariant the rest of the store relies on.
-        // A kept original that is gone only loses the original, not the row.
+        // A kept original that is gone only loses the original, not the row, and
+        // so does a screen video. One on disk that its row doesn't name is put
+        // back: an older build doesn't know the field and drops it when it
+        // rewrites the index, and the sweep would then take the video.
         let dir = directory
         let exists = { (name: String) in
             FileManager.default.fileExists(atPath: dir.appendingPathComponent(name, isDirectory: false).path)
         }
         let present = decoded.entries.compactMap { entry -> RecordingHistoryEntry? in
             guard exists(entry.audioFileName) else { return nil }
+            var entry = entry
             if let original = entry.originalAudio, !exists(original.fileName) {
-                return entry.removingOriginalAudio()
+                entry = entry.removingOriginalAudio()
             }
-            return entry
+            let videoName = RecordingHistoryEntry.videoFileName(for: entry.id)
+            let video = exists(videoName) ? videoName : nil
+            return entry.videoFileName == video ? entry : entry.updatingVideo(fileName: video)
         }
         return LoadedIndex(
             // Nothing can be running before the store exists, so nothing is pinned.
@@ -954,6 +997,10 @@ final class RecordingHistoryStore {
     private nonisolated static func ensureDirectoryExists(_ dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
+
+    /// The files the sweep below counts and reaps. "WAV" in what follows means
+    /// a screen video too: one lands, and is orphaned, in exactly the same way.
+    private nonisolated static let mediaExtensions: Set<String> = ["wav", RecordingHistoryEntry.videoExtension]
 
     /// Sums the allocated size of every history WAV. When `referenced` is given
     /// (launch only), WAVs no surviving row — entry or passthrough — references
@@ -1005,7 +1052,7 @@ final class RecordingHistoryStore {
             options: [.skipsHiddenFiles]
         ) else { return 0 }
         var total: Int64 = 0
-        for case let fileURL as URL in enumerator where fileURL.pathExtension == "wav" {
+        for case let fileURL as URL in enumerator where mediaExtensions.contains(fileURL.pathExtension) {
             let values = try? fileURL.resourceValues(forKeys: keys)
             let landed = [values?.contentModificationDate, values?.attributeModificationDate].compactMap { $0 }.max()
             if let referenced, !referenced.contains(fileURL.lastPathComponent),

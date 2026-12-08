@@ -29,7 +29,7 @@ const PERMISSIONS: Permission[] = [
   { name: "Microphone", when: "so it can hear you" },
   { name: "Accessibility", when: "for the global shortcut, Esc and pasting — dictation won’t start without it" },
   { name: "Input Monitoring", when: "only if your shortcut is Right Control on its own" },
-  { name: "Screen Recording", when: "only for Conversations — it carries the call audio; the screen is never recorded" },
+  { name: "Screen Recording", when: "only for Conversations — it carries the call audio; the screen is recorded only if you choose Screen + Audio" },
 ];
 
 type LedgerRow = {

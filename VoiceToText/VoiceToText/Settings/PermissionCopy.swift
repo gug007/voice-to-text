@@ -62,5 +62,5 @@ nonisolated enum PermissionCopy {
 
     static let screenRecordingTitle = "Screen Recording permission needed"
     static let screenRecordingPurpose =
-        "Capturing other participants' audio uses Screen Recording. VoiceToText never records the screen — only the audio."
+        "Capturing other participants' audio uses Screen Recording. VoiceToText records the screen itself only when you choose Screen + Audio."
 }

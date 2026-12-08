@@ -32,13 +32,23 @@ enum RecordingExport {
     /// Copies the recording's audio file as it is on disk — the format History
     /// keeps it in, untouched.
     static func saveAudio(_ entry: RecordingHistoryEntry) {
-        let source = RecordingHistoryStore.shared.audioURL(for: entry)
+        copyFile(RecordingHistoryStore.shared.audioURL(for: entry), of: entry)
+    }
+
+    /// Copies a conversation's screen video as it is on disk.
+    static func saveVideo(_ entry: RecordingHistoryEntry) {
+        guard let source = RecordingHistoryStore.shared.videoURL(for: entry) else { return }
+        copyFile(source, of: entry)
+    }
+
+    /// Asks where, then copies one of the recording's own files there.
+    private static func copyFile(_ source: URL, of entry: RecordingHistoryEntry) {
         guard FileManager.default.fileExists(atPath: source.path) else {
             presentFailure(CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: source.path]))
             return
         }
         guard let destination = chooseDestination(for: entry, fileExtension: source.pathExtension) else { return }
-        // Off the main actor: an hour of audio copied to another volume takes
+        // Off the main actor: an hour of audio or video copied to another volume takes
         // long enough to stall the window.
         Task.detached(priority: .userInitiated) {
             do {
@@ -60,6 +70,8 @@ enum RecordingExport {
         let fileExtension = (entry.audioFileName as NSString).pathExtension
         return fileExtension.isEmpty ? "Audio…" : "Audio (.\(fileExtension))…"
     }
+
+    static let videoMenuTitle = "Screen Video (.\(RecordingHistoryEntry.videoExtension))…"
 
     // MARK: - Private
 

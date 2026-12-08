@@ -83,6 +83,7 @@ private struct ConversationCard: View {
         .animation(morph, value: layout)
         .animation(morph, value: state.isTranscribing)
         .animation(morph, value: state.isPhoneListening)
+        .animation(morph, value: state.capture)
         .animation(morph, value: isPrompt)
         .modifier(HUDPresentation(presentationCount: state.presentationCount, isDismissing: state.isDismissing))
     }
@@ -98,6 +99,7 @@ private struct ConversationCard: View {
             clock: state.elapsed.formattedClock,
             chunkProgress: state.chunkProgress,
             stopHint: HUDKeyHints.stopConversation,
+            capture: state.capture,
             isPhoneListening: state.isPhoneListening,
             onStop: onStop,
             onSave: onSave
@@ -110,7 +112,8 @@ private struct ConversationCard: View {
 /// The conversation card's sections at any size, from plain values — the live
 /// card passes the mirrored session, the Settings preview a sample phrase.
 ///
-/// Recording: dot, meter, clock, Stop & Save and Stop & Transcribe.
+/// Recording: dot, meter, clock, what is being captured, Stop & Save and
+/// Stop & Transcribe.
 /// Transcribing: the bars freeze, the dot greys, the clock holds the
 /// recording's length, Stop & Save leaves and Stop's exact slot spins. Where
 /// there is room for it the chunk counter says how far along a long recording
@@ -129,6 +132,8 @@ struct ConversationHUDContent: View {
     var chunkProgress: String?
     /// The conversation shortcut, when one is set.
     var stopHint: String?
+    /// Whether the screen is being recorded too, said in a badge by the clock.
+    var capture: ConversationCapture = .audioOnly
     var isPhoneListening: Bool = false
     var onStop: () -> Void = {}
     var onSave: () -> Void = {}
@@ -143,7 +148,7 @@ struct ConversationHUDContent: View {
                 readout: compactReadout(compactRow),
                 status: busyStatus,
                 busyAccessibilityLabel: busyTitle,
-                readoutBadge: isPhoneListening ? .phoneListening : nil,
+                readoutBadges: badges,
                 recordingControl: .stopAndSave(action: onSave),
                 finishControl: .stopAndTranscribe(hint: stopHint, action: onStop)
             )
@@ -151,6 +156,10 @@ struct ConversationHUDContent: View {
         } else {
             fullCard
         }
+    }
+
+    private var badges: [HUDCompactRow.Badge] {
+        isPhoneListening ? [.capture(capture), .phoneListening] : [.capture(capture)]
     }
 
     /// The pill keeps the clock and puts the counter in the spinner's tooltip;
@@ -185,11 +194,16 @@ struct ConversationHUDContent: View {
                 } else {
                     // The clock outgrows its slot past the hour and the stop
                     // hint is as long as the user's shortcut, so the row gives
-                    // up names in order: the badge's first, then Stop & Save's.
+                    // up names in order. An audio-only recording keeps Stop &
+                    // Save's, as it always has; one that films the screen, or
+                    // was meant to, says so before it names a button.
                     ViewThatFits(in: .horizontal) {
-                        recordingRow(namesBadge: true, namesSave: true)
-                        recordingRow(namesBadge: false, namesSave: true)
-                        recordingRow(namesBadge: false, namesSave: false)
+                        recordingRow(namesBadges: true, namesSave: true)
+                        if capture == .audioOnly {
+                            recordingRow(namesBadges: false, namesSave: true)
+                        }
+                        recordingRow(namesBadges: true, namesSave: false)
+                        recordingRow(namesBadges: false, namesSave: false)
                     }
                 }
             }
@@ -197,16 +211,18 @@ struct ConversationHUDContent: View {
         }
     }
 
-    private func recordingRow(namesBadge: Bool, namesSave: Bool) -> some View {
+    private func recordingRow(namesBadges: Bool, namesSave: Bool) -> some View {
         HStack(spacing: Space.s4) {
-            HUDClock(text: clock)
-                .fixedSize()
-            if isPhoneListening {
-                HUDReadoutBadge(badge: .phoneListening, showsTitle: namesBadge)
-                    .fixedSize()
-                    .transition(.opacity)
+            HStack(spacing: Space.s3) {
+                HUDClock(text: clock)
+                ForEach(badges) { badge in
+                    HUDReadoutBadge(badge: badge, showsTitle: namesBadges)
+                        .transition(.opacity)
+                }
             }
-            Spacer(minLength: Space.s4)
+            .fixedSize()
+            // The row's own spacing is gap enough when it's tight.
+            Spacer(minLength: 0)
             saveButton(named: namesSave)
             stopButton(action: onStop)
                 .fixedSize()
@@ -243,7 +259,7 @@ struct ConversationHUDContent: View {
                 action: onSave
             )
             .fixedSize()
-            .help("Stop and keep the audio without transcribing it. Transcribe it later from History.")
+            .help("Stop and keep the recording without transcribing it. Transcribe it later from History.")
         } else {
             HUDIconButton(
                 title: "Stop & Save",

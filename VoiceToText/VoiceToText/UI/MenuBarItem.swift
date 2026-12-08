@@ -55,6 +55,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     private var conversationMenuItem: NSMenuItem?
     /// Stop & Save Conversation, shown only while a conversation records.
     private var saveConversationMenuItem: NSMenuItem?
+    /// Record Screen Video, shown only between conversations: one in progress
+    /// captures what it started with, and the status row says what that is.
+    private var recordScreenMenuItem: NSMenuItem?
     /// Transcribe File…, enabled only while Upload File… would be: the import
     /// shares the conversation recorder, which can start or finish underneath.
     private var transcribeFileMenuItem: NSMenuItem?
@@ -115,6 +118,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         dictationMenuItem = nil
         conversationMenuItem = nil
         saveConversationMenuItem = nil
+        recordScreenMenuItem = nil
         transcribeFileMenuItem = nil
         copyLastMenuItem = nil
         modelMenuRow = nil
@@ -136,6 +140,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         case reviewing
         case error
         case conversationRecording
+        case conversationRecordingScreen
         case conversationTranscribing
 
         var symbol: String {
@@ -146,6 +151,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             case .reviewing: return "text.cursor"
             case .error: return "exclamationmark.triangle.fill"
             case .conversationRecording: return "record.circle"
+            case .conversationRecordingScreen: return "inset.filled.rectangle.badge.record"
             }
         }
 
@@ -155,7 +161,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         /// state and the menu bar must not compete with it.
         var tint: NSColor? {
             switch self {
-            case .recording, .conversationRecording: return Palette.signalLiveNS
+            case .recording, .conversationRecording, .conversationRecordingScreen: return Palette.signalLiveNS
             case .error: return Palette.signalWarnNS
             case .idle, .preparing, .transcribing, .reviewing, .conversationTranscribing: return nil
             }
@@ -165,7 +171,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             switch self {
             case .preparing: return .variableColorCumulative
             case .recording: return .variableColorIterative
-            case .transcribing, .conversationRecording, .conversationTranscribing: return .pulse
+            case .transcribing, .conversationRecording, .conversationRecordingScreen, .conversationTranscribing: return .pulse
             case .error: return .bounce
             case .idle, .reviewing: return .none
             }
@@ -180,7 +186,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             case .transcribing: return "VoiceToText — transcribing"
             case .reviewing: return "VoiceToText — reviewing transcript"
             case .error: return "VoiceToText — needs attention"
-            case .conversationRecording: return "VoiceToText — recording conversation"
+            case .conversationRecording: return "VoiceToText — recording conversation, audio only"
+            case .conversationRecordingScreen: return "VoiceToText — recording conversation, screen + audio"
             case .conversationTranscribing: return "VoiceToText — transcribing conversation"
             }
         }
@@ -215,7 +222,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         /// A paste in flight counts as done here: it reads as idle anyway, and
         /// letting it win would blink a running conversation's glyph away for
         /// the second it takes.
-        init(dictation: DictationController.State, meeting: MeetingController.State) {
+        init(
+            dictation: DictationController.State,
+            meeting: MeetingController.State,
+            capture: ConversationCapture
+        ) {
             switch dictation {
             case .idle, .delivering:
                 break
@@ -224,7 +235,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 return
             }
             switch meeting {
-            case .recording: self = .conversationRecording
+            case .recording: self = capture.recordsScreen ? .conversationRecordingScreen : .conversationRecording
             case .transcribing, .importing: self = .conversationTranscribing
             case .error: self = .error
             case .idle: self = .idle
@@ -257,7 +268,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         guard let button = statusItem?.button, let view = glyphView else { return }
         let glyph = Glyph(
             dictation: DictationController.shared.state,
-            meeting: MeetingController.shared.state
+            meeting: MeetingController.shared.state,
+            capture: MeetingController.shared.capture
         )
         guard glyph != renderedGlyph else { return }
         let isFirstDraw = renderedGlyph == nil
@@ -320,6 +332,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         withObservationTracking {
             _ = DictationController.shared.state
             _ = MeetingController.shared.state
+            _ = MeetingController.shared.capture
             // A take lands in History after the state goes idle; Copy Last
             // Transcript follows it.
             _ = RecordingHistoryStore.shared.entries
@@ -375,6 +388,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         dictationMenuItem = nil
         conversationMenuItem = nil
         saveConversationMenuItem = nil
+        recordScreenMenuItem = nil
         transcribeFileMenuItem = nil
         copyLastMenuItem = nil
         modelMenuRow = nil
@@ -427,9 +441,21 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             action: #selector(stopAndSaveConversation)
         )
         saveConversation.isHidden = MeetingController.shared.state != .recording
-        saveConversation.toolTip = "Stop and keep the audio without transcribing it. Transcribe it later from History."
+        saveConversation.toolTip = "Stop and keep the recording without transcribing it. Transcribe it later from History."
         menu.addItem(saveConversation)
         saveConversationMenuItem = saveConversation
+
+        // The pane's Audio Only / Screen + Audio, for whoever starts from here.
+        let recordScreen = item(
+            title: "Record Screen Video",
+            symbol: ConversationCapture.screenAndAudio.symbolName,
+            action: #selector(toggleRecordScreen)
+        )
+        recordScreen.state = ConversationVideoSetting.isOn ? .on : .off
+        recordScreen.isHidden = !canChooseCapture
+        recordScreen.toolTip = "Conversations also record a video of your screen. Off, they record audio only."
+        menu.addItem(recordScreen)
+        recordScreenMenuItem = recordScreen
 
         let transcribeFile = item(
             title: "Transcribe File…",
@@ -656,7 +682,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         }
         if let conversationSeconds {
             return StatusLine(
-                title: "Recording conversation \(conversationSeconds.formattedClock)",
+                title: "Recording \(MeetingController.shared.capture.phrase) \(conversationSeconds.formattedClock)",
                 tint: Palette.signalLiveNS,
                 isLive: true
             )
@@ -827,6 +853,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         }
     }
 
+    private var canChooseCapture: Bool {
+        switch MeetingController.shared.state {
+        case .idle, .error: return true
+        case .recording, .transcribing, .importing: return false
+        }
+    }
+
     /// Rewrites the dictation row in place from the live state, for when it
     /// changes while the menu is already on screen. Same tuple that built the
     /// row, so title, icon and enablement still can't drift apart.
@@ -845,6 +878,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         conversationMenuItem.image = Self.menuIcon(spec.symbol)
         conversationMenuItem.isEnabled = spec.isEnabled
         saveConversationMenuItem?.isHidden = MeetingController.shared.state != .recording
+        recordScreenMenuItem?.isHidden = !canChooseCapture
         transcribeFileMenuItem?.isEnabled = MediaFileImport.isAvailable
     }
 
@@ -938,6 +972,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     @objc private func toggleConversation() {
         MeetingController.shared.handleHotkeyPress()
+    }
+
+    @objc private func toggleRecordScreen() {
+        ConversationVideoSetting.set(!ConversationVideoSetting.isOn)
     }
 
     /// Stop & Save. Like the shortcut's stop, an ending that failed opens the

@@ -168,7 +168,6 @@ private struct SidebarStarCard: View {
                 Text("Enjoying VoiceToText?")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 IconButton("xmark", label: "Don't show again") {
                     StarPrompt.shared.markAnswered()
@@ -177,7 +176,6 @@ private struct SidebarStarCard: View {
             Text("A star on GitHub helps other people find it.")
                 .typo(.caption)
                 .foregroundStyle(Palette.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
             StarOnGitHubLink(font: Typo.captionMedium)
         }
         .padding(.leading, Space.s4)

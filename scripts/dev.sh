@@ -40,7 +40,7 @@ fi
 
 echo "→ installing to $INSTALL_PATH"
 rm -rf "$INSTALL_PATH"
-cp -R "$BUILD_PRODUCT" "$INSTALL_PATH"
+mv "$BUILD_PRODUCT" "$INSTALL_PATH"
 
 echo "→ launching"
 open "$INSTALL_PATH"

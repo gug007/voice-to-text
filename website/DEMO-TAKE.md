@@ -81,6 +81,21 @@ Then check it: `npm run build && npx next start`, scroll to `#demo`, and watch
 one loop. The keycap badge should land on each ⌥Space, and the caption should
 switch as the HUD, the review card and the paste appear.
 
+## When to re-shoot
+
+Whenever a release changes what the take shows: the Small HUD, the review
+card or the paste. The page is the first picture most visitors see of the
+app, so it must not show a control the app no longer draws. The 2026-11-30
+take, for one, still shows the review card's "Resu… ⌘R" that v0.3.19 fixed.
+
+## Scripted take
+
+`scripts/record-demo-take.sh [OUTPUT_DIR]` performs the take described below
+from start to finish and prints the encode command to run next. Its header
+lists what has to be set up first: the release you want on the page running
+from /Applications, its settings, the permissions the terminal needs, and Do
+Not Disturb.
+
 ## How the 2026-11-30 take was made
 
 It was scripted rather than performed, so it can be repeated exactly:

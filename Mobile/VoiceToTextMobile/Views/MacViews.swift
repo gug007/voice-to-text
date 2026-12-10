@@ -1,52 +1,105 @@
 import SafariServices
 import SwiftUI
 
-enum MacRoute: Hashable {
-    case conversations(String)
-    case conversation(String, UUID)
-}
-
 struct MacHomeList: View {
     let link: MacLink
     let query: String
+    let search: MacSearch
+    /// The iPad sidebar's selection; nil on iPhone, where a row pushes.
+    var selection: Binding<HomeRoute?>?
+
+    @State private var attempt = 0
+
+    /// What the search asks the Mac, and asks again when any part changes.
+    private struct SearchKey: Equatable {
+        let link: String
+        let query: String
+        let fullText: Bool
+        let attempt: Int
+    }
+
+    /// What the list shows. One choice that `body` and the iPad's ↑ and ↓
+    /// keys both read, so the keys always move through the rows on screen.
+    enum Rows {
+        /// A search this Mac ran over its conversations' full text.
+        case hits([RemoteSearchHit])
+        /// A search of an older Mac's conversations, by their previews.
+        case filtered([RemoteConversationRow])
+        /// No search: every conversation, by date.
+        case sections([MacConversationSection])
+    }
+
+    static func rows(link: MacLink, query: String, search: MacSearch) -> Rows {
+        guard HistorySearch.isActive(query) else {
+            return .sections(MacConversationGrouping.sections(of: link.conversations))
+        }
+        if link.searchesFullText { return .hits(search.hits(on: link)) }
+        return .filtered(MacConversationGrouping.filter(link.conversations, query: query))
+    }
+
+    /// The rows on screen, top to bottom, as the routes they open.
+    static func routes(link: MacLink, query: String, search: MacSearch) -> [HomeRoute] {
+        switch rows(link: link, query: query, search: search) {
+        case .hits(let hits): return hits.map { search.route(for: $0, on: link.id) }
+        case .filtered(let rows): return rows.map { .macConversation(link.id, $0.id) }
+        case .sections(let sections): return sections.flatMap(\.rows).map { .macConversation(link.id, $0.id) }
+        }
+    }
 
     var body: some View {
-        let searching = HistorySearch.isActive(query)
-        List {
-            if !searching {
+        let shown = Self.rows(link: link, query: query, search: search)
+        HomeList(selection: selection) {
+            switch shown {
+            case .hits(let hits):
+                MacSearchResults(link: link, search: search, hits: hits) { attempt += 1 }
+            case .filtered(let rows):
+                if link.conversations.isEmpty { empty } else { results(rows) }
+            case .sections(let sections):
                 Section { MacStatusRow(link: link) }
-            }
-            if link.conversations.isEmpty {
-                if link.conversationsLoaded || link.connection != .unreachable {
-                    MacConversationsEmpty(link: link)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
-            } else if searching {
-                results
-            } else {
-                if let error = link.conversationsError {
-                    MacConversationsErrorLabel(error: error)
-                }
-                let sections = MacConversationGrouping.sections(of: link.conversations)
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.rows) { MacConversationRow(macID: link.id, row: $0) }
-                    } header: {
-                        Text(section.title)
-                    } footer: {
-                        if section.id == sections.last?.id { MacConversationsFooter(link: link) }
+                if link.conversations.isEmpty {
+                    empty
+                } else {
+                    if let error = link.conversationsError {
+                        MacConversationsErrorLabel(error: error)
+                    }
+                    ForEach(sections) { section in
+                        Section {
+                            ForEach(section.rows) { MacConversationRow(macID: link.id, row: $0) }
+                        } header: {
+                            Text(section.title)
+                        } footer: {
+                            if section.id == sections.last?.id { MacConversationsFooter(link: link) }
+                        }
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .refreshable { await link.refreshConversations() }
+        .refreshable {
+            if case .hits = shown {
+                await search.run(query, on: link, now: true)
+            } else {
+                await link.refreshConversations()
+            }
+        }
+        .task(id: SearchKey(link: link.id, query: query, fullText: link.searchesFullText, attempt: attempt)) {
+            await search.run(query, on: link)
+        }
     }
 
-    private var results: some View {
-        let shown = MacConversationGrouping.filter(link.conversations, query: query)
-        return Section {
+    @ViewBuilder
+    private var empty: some View {
+        if link.conversationsLoaded || link.connection != .unreachable {
+            MacConversationsEmpty(link: link)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        }
+    }
+
+    /// An older Mac, without full-text search: the previews the list
+    /// already has.
+    private func results(_ shown: [RemoteConversationRow]) -> some View {
+        Section {
             if shown.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowBackground(Color.clear)
@@ -57,6 +110,102 @@ struct MacHomeList: View {
             Text("Results · \(shown.count)")
         } footer: {
             Text("Searches the opening lines of each conversation on \(link.macName).")
+        }
+    }
+}
+
+/// What the Mac found in the full text of its conversations: a row for each
+/// with the words around the match, the match in bold.
+struct MacSearchResults: View {
+    let link: MacLink
+    let search: MacSearch
+    let hits: [RemoteSearchHit]
+    let retry: () -> Void
+
+    var body: some View {
+        Section {
+            if case .failed(let message) = search.phase {
+                ContentUnavailableView {
+                    Label("Couldn't search \(link.shortName)", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Try Again", action: retry)
+                        .buttonStyle(.bordered)
+                }
+                .listRowBackground(Color.clear)
+            } else if hits.isEmpty, search.phase != .done {
+                HStack {
+                    Spacer()
+                    ProgressView("Searching \(link.shortName)…")
+                    Spacer()
+                }
+                .padding(.vertical, 32)
+                .listRowBackground(Color.clear)
+            } else if hits.isEmpty {
+                ContentUnavailableView.search(text: search.query)
+                    .listRowBackground(Color.clear)
+            } else {
+                ForEach(hits) { hit in
+                    MacSearchResultRow(hit: hit, terms: HistorySearch.terms(in: search.query), route: search.route(for: hit, on: link.id))
+                }
+            }
+        } header: {
+            if !hits.isEmpty {
+                HStack(spacing: 6) {
+                    Text("Results · \(hits.count)")
+                    if search.phase == .searching {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .accessibilityLabel("Searching")
+                    }
+                }
+            }
+        } footer: {
+            Text("Searches the full text of each conversation on \(link.macName).")
+        }
+    }
+}
+
+struct MacSearchResultRow: View {
+    let hit: RemoteSearchHit
+    let terms: [String]
+    let route: HomeRoute
+
+    var body: some View {
+        let row = hit.conversation
+        NavigationLink(value: route) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let place {
+                    Text(place)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                if !hit.snippet.isEmpty {
+                    Text(SearchSnippet.emphasized(hit.snippet, match: match, terms: terms))
+                        .font(.body)
+                        .lineLimit(3)
+                } else {
+                    MacConversationPreview(row: row)
+                }
+                MacConversationMeta(row: row)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var match: NSRange? {
+        guard let location = hit.matchLocation, let length = hit.matchLength else { return nil }
+        return NSRange(location: location, length: length)
+    }
+
+    /// Where the words came from, when it isn't the transcript.
+    private var place: String? {
+        switch hit.field {
+        case .transcript, .other: return nil
+        case .summary: return "Summary"
+        case .actionItems: return "Action Items"
+        case .customResult: return hit.label ?? "Custom result"
         }
     }
 }
@@ -286,7 +435,7 @@ struct MacUnavailableView: View {
         ContentUnavailableView(
             "This Mac isn't available",
             systemImage: "laptopcomputer.slash",
-            description: Text("It's no longer on your Tailscale account, or this iPhone is signed out. Check Settings → Mac.")
+            description: Text("It's no longer on your Tailscale account, or this \(ThisDevice.name) is signed out. Check Settings → Mac.")
         )
     }
 }
@@ -336,7 +485,7 @@ struct MacConversationsFooter: View {
     let link: MacLink
 
     var body: some View {
-        Text("These stay on \(link.macName). Audio you play is downloaded to this iPhone.")
+        Text("These stay on \(link.macName). Audio you play is downloaded to this \(ThisDevice.name).")
     }
 }
 
@@ -386,47 +535,75 @@ struct MacConversationRow: View {
     var query = ""
 
     var body: some View {
-        NavigationLink(value: MacRoute.conversation(macID, row.id)) {
+        NavigationLink(value: HomeRoute.macConversation(macID, row.id)) {
             VStack(alignment: .leading, spacing: 6) {
-                if row.isUntranscribed, row.isSavedForLater == true {
-                    Label(HistorySearch.notTranscribedYetLabel, systemImage: "waveform")
-                        .foregroundStyle(.secondary)
-                } else if row.isUntranscribed {
-                    Label(HistorySearch.notTranscribedLabel, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(row.preview.isEmpty ? AttributedString("No speech") : HistorySearch.highlighted(row.preview, query: query))
-                        .font(.body)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 6) {
-                    Text(RecordingDateFormat.rowLabel(row.createdAt))
-                    Text("·")
-                    Text(DurationFormat.clock(row.durationSeconds))
-                    if row.hasSummary {
-                        Image(systemName: "text.alignleft").accessibilityLabel("Has summary")
-                    }
-                    if row.hasActionItems {
-                        Image(systemName: "checklist").accessibilityLabel("Has action items")
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                MacConversationPreview(row: row, query: query)
+                MacConversationMeta(row: row)
             }
             .padding(.vertical, 4)
         }
     }
 }
 
+/// A conversation row's first line: the transcript's opening with the
+/// query's words marked, or why there is none.
+struct MacConversationPreview: View {
+    let row: RemoteConversationRow
+    var query = ""
+
+    var body: some View {
+        if row.isUntranscribed, row.isSavedForLater == true {
+            Label(HistorySearch.notTranscribedYetLabel, systemImage: "waveform")
+                .foregroundStyle(.secondary)
+        } else if row.isUntranscribed {
+            Label(HistorySearch.notTranscribedLabel, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+        } else {
+            Text(row.preview.isEmpty ? AttributedString("No speech") : HistorySearch.highlighted(row.preview, query: query))
+                .font(.body)
+                .lineLimit(2)
+        }
+    }
+}
+
+/// A conversation row's second line: when, how long, what it has.
+struct MacConversationMeta: View {
+    let row: RemoteConversationRow
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(RecordingDateFormat.rowLabel(row.createdAt))
+            Text("·")
+            Text(DurationFormat.clock(row.durationSeconds))
+            if row.hasSummary {
+                Image(systemName: "text.alignleft").accessibilityLabel("Has summary")
+            }
+            if row.hasActionItems {
+                Image(systemName: "checklist").accessibilityLabel("Has action items")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+}
+
 struct MacConversationView: View {
     let macID: String
     let id: UUID
+    /// Set when it was opened from a search: the match is marked and its tab
+    /// shown.
+    var focus: SearchFocus?
 
+    @Environment(\.playbackShortcutEnabled) private var spacePlays
     @State private var entry: RecordingHistoryEntry?
     @State private var failure: String?
     @State private var tab: DetailTab = .transcript
     @State private var showShare = false
     @State private var player = RecordingPlayer()
+    /// The transcript with the search's match marked, built when the
+    /// transcript changes (`markTranscript`) rather than in the body, which
+    /// runs again with every download-progress tick.
+    @State private var markedTranscript: AttributedString?
 
     private var remote: MacRemote { MacRemote.shared }
     private var link: MacLink? { remote.link(id: macID) }
@@ -453,6 +630,7 @@ struct MacConversationView: View {
         .task {
             if entry == nil { entry = link?.cachedDetail(id) }
             await load()
+            showFocus()
             #if DEBUG
             if let raw = DebugLaunch.tab, let wanted = DetailTab(rawValue: raw), tabs.contains(wanted) { tab = wanted }
             if UserDefaults.standard.bool(forKey: "debugRemotePlay"), entry != nil, let link {
@@ -464,7 +642,20 @@ struct MacConversationView: View {
             }
             #endif
         }
+        .onChange(of: entry?.transcript, initial: true) { markTranscript() }
         .onDisappear { player.stop() }
+    }
+
+    /// Opened from a search, the transcript shown with its match marked:
+    /// rebuilt whenever a load brings a different transcript (transcribed or
+    /// re-transcribed on the Mac since), so the marked copy never stands in
+    /// for text that has moved on.
+    private func markTranscript() {
+        guard let focus, let transcript = entry?.transcript else {
+            markedTranscript = nil
+            return
+        }
+        markedTranscript = HistorySearch.highlighted(transcript, query: focus.query)
     }
 
     private func load() async {
@@ -474,6 +665,17 @@ struct MacConversationView: View {
             failure = nil
         } catch {
             if entry == nil { failure = error.localizedDescription }
+        }
+    }
+
+    /// Opened from a search: the tab the match is on. Once, on opening; a
+    /// refresh leaves the tab where the person put it.
+    private func showFocus() {
+        guard let focus, entry != nil else { return }
+        switch focus.field {
+        case .summary where tabs.contains(.summary): tab = .summary
+        case .actionItems where tabs.contains(.actionItems): tab = .actionItems
+        default: break
         }
     }
 
@@ -515,7 +717,8 @@ struct MacConversationView: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: ReadableWidth.text, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .refreshable { await load() }
         .toolbar {
@@ -557,6 +760,7 @@ struct MacConversationView: View {
                     Label("Play audio", systemImage: "play.fill")
                 }
                 .buttonStyle(.bordered)
+                .keyboardShortcut(spacePlays ? KeyboardShortcut(.space, modifiers: []) : nil)
                 .disabled(link == nil)
                 .accessibilityHint("Downloads the recording from the Mac, then you can play it")
                 if link == nil {
@@ -589,11 +793,13 @@ struct MacConversationView: View {
             .padding(16)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
         } else {
-            Text(entry.transcript)
-                .font(.body)
-                .lineSpacing(4)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let markedTranscript { Text(markedTranscript) } else { Text(entry.transcript) }
+            }
+            .font(.body)
+            .lineSpacing(4)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

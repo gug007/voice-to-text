@@ -18,6 +18,8 @@ struct UndoDeletionToast: View {
     let title: String
     /// The window the deletion commits on, when the caller has one to show.
     var countdown: UndoCountdown?
+    /// Off while a newer undo on the same pane holds ⌘Z (see `UndoButton`).
+    var takesCommandZ = true
     let onUndo: () -> Void
 
     /// L3 elevation is the one thing `glassSurface` does NOT own — it applies
@@ -41,36 +43,59 @@ struct UndoDeletionToast: View {
 
             Spacer(minLength: Space.s5)
 
-            Button(action: onUndo) {
-                HStack(spacing: Space.s3) {
-                    if let countdown {
-                        UndoCountdownRing(countdown: countdown)
-                    }
-                    Text("Undo")
-                }
-            }
-            .buttonTier(.secondary)
-            .keyboardShortcut("z", modifiers: .command)
-            .help("Undo (⌘Z)")
-            .accessibilityLabel("Undo deletion")
+            UndoButton(countdown: countdown, takesCommandZ: takesCommandZ, action: onUndo)
+                .help("Undo (⌘Z)")
+                .accessibilityLabel("Undo deletion")
         }
         .padding(.horizontal, Space.s6)
         .padding(.vertical, Space.s5)
         .glassSurface(in: Capsule())
         .floatingShadow(reduceTransparency: reduceTransparency)
         .frame(maxWidth: 460)
-        .onHover { countdown?.setPaused($0) }
-        // Taken away under the pointer, the toast never sees it leave.
-        .onDisappear { countdown?.setPaused(false) }
-        .onAppear { announce(title) }
+        .undoNotice(countdown: countdown, announcing: title)
     }
+}
 
-    /// Speak the toast for VoiceOver — an overlay insertion isn't reliably
-    /// announced, and the toast must never be the only way to learn undo exists.
-    private func announce(_ text: String) {
-        var message = AttributedString(text + ". Undo available.")
-        message.accessibilitySpeechAnnouncementPriority = .high
-        AccessibilityNotification.Announcement(message).post()
+/// The Undo every undo notice offers: the window's ring, when there is one,
+/// beside "Undo", on ⌘Z. The caller adds the help and VoiceOver label that
+/// say what it undoes.
+struct UndoButton: View {
+    var countdown: UndoCountdown?
+    /// Off while another Undo on the same pane holds ⌘Z: of two buttons on
+    /// one key equivalent, SwiftUI fires whichever it finds first, so the
+    /// caller gives the key to the newer one.
+    var takesCommandZ = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.s3) {
+                if let countdown {
+                    UndoCountdownRing(countdown: countdown)
+                }
+                Text("Undo")
+            }
+        }
+        .buttonTier(.secondary)
+        .keyboardShortcut(takesCommandZ ? KeyboardShortcut("z", modifiers: .command) : nil)
+    }
+}
+
+extension View {
+    /// What an undo notice does around its `UndoButton`: the pointer on the
+    /// notice holds `countdown`, and VoiceOver hears "<subject>. Undo
+    /// available." as it appears — an insertion isn't reliably announced, and
+    /// the notice must never be the only way to learn undo exists.
+    func undoNotice(countdown: UndoCountdown?, announcing subject: String) -> some View {
+        self
+            .onHover { countdown?.setPaused($0) }
+            // Taken away under the pointer, it never sees the pointer leave.
+            .onDisappear { countdown?.setPaused(false) }
+            .onAppear {
+                var message = AttributedString(subject + ". Undo available.")
+                message.accessibilitySpeechAnnouncementPriority = .high
+                AccessibilityNotification.Announcement(message).post()
+            }
     }
 }
 
@@ -80,13 +105,16 @@ struct UndoDeletionToast: View {
 /// never blocks the list underneath. Honors Reduce Motion.
 struct UndoDeletionBar: View {
     let store: RecordingHistoryStore
+    /// Off while a newer undo on the pane holds ⌘Z (see `UndoButton`).
+    var takesCommandZ = true
 
     var body: some View {
         let pending = store.pendingDeletion
         return FloatingBottomBar(item: pending, animationValue: pending != nil) { pending in
             UndoDeletionToast(
                 title: Self.title(for: pending),
-                countdown: store.pendingDeletionCountdown
+                countdown: store.pendingDeletionCountdown,
+                takesCommandZ: takesCommandZ
             ) {
                 store.undoPendingDeletion()
             }

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import OSLog
@@ -35,6 +36,10 @@ final class MeetingController {
             // Belongs to the card that was showing; a failure that saved
             // something sets it again right after setting the state.
             erroredRecording = nil
+            // Every error card, in its own words, for Report a Problem.
+            if case .error(let message) = state {
+                RecentFailures.shared.record(message)
+            }
         }
     }
     /// Only meaningful while `state == .importing`.
@@ -79,21 +84,62 @@ final class MeetingController {
     /// Only meaningful while `state` is `.error`; cleared by any change of it.
     private(set) var erroredRecording: SavedRecording?
 
+    /// A recording thrown away with Discard, while its Undo is on the pane.
+    /// Equal by `id`: one notice is the same notice however its window runs.
+    struct DiscardedRecording: Equatable {
+        let id: UUID
+        /// How long it ran.
+        let duration: TimeInterval
+        /// Its Undo window, which the pane's ring drains.
+        let countdown: UndoCountdown
+
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    }
+
+    /// The recording Discard threw away, while it can still be brought back;
+    /// nil once it is gone for good.
+    private(set) var discarded: DiscardedRecording?
+
+    /// When the recording in progress began, on the `systemUptime` clock.
+    /// Only meaningful while recording; the call-end offer tells recordings
+    /// apart by it.
+    @ObservationIgnored private(set) var recordingStartedAt: TimeInterval?
+    /// When the recording last carried sound (`CallEndPolicy.isAudible`), on
+    /// the same clock; its start until then. Kept out of observation: it
+    /// moves at meter rate, and only the call-end offer reads it, on a clock.
+    @ObservationIgnored private(set) var lastAudibleAt: TimeInterval = 0
+
     private let recorder = MeetingRecorder()
     /// Films the screen, for a recording that does; nil for audio only.
     private var screenVideo: ScreenVideoRecorder?
     private var elapsedTask: Task<Void, Never>?
     private var workingURL: URL?
-    /// Held true while a start/stop/cancel is mid-flight across its awaits, so
-    /// the three are mutually exclusive even though `state` only flips at
-    /// specific points. Mutated only on the main actor.
+    /// Held true while a start, stop or discard is mid-flight across its
+    /// awaits, so they are mutually exclusive even though `state` only flips
+    /// at specific points. Mutated only on the main actor.
     private var transitioning = false
     /// Held while a conversation records, transcribes or imports, so idle
     /// system sleep can't stop the capture mid-meeting or stall a long
     /// transcription after the user has walked away. See `updateSleepActivity`.
     @ObservationIgnored private var sleepActivity: NSObjectProtocol?
+    /// The discarded recording's files, once its stop has finalized them and
+    /// parked them where launch recovery won't file them; nil inside when
+    /// nothing of it could be kept.
+    @ObservationIgnored private var discardedTake: Task<HeldTake?, Never>?
 
-    private init() {}
+    private init() {
+        // Quitting takes the Undo down with the pane, so the discard is final.
+        // Synchronous: a task would not run before the process exits.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                try? FileManager.default.removeItem(at: MeetingController.discardedDirectory)
+            }
+        }
+    }
 
     var isBusy: Bool {
         if transitioning { return true }
@@ -149,15 +195,7 @@ final class MeetingController {
             Task { @MainActor in await startFromAnotherApp() }
         case .stopAndTranscribe:
             AppLog.audio.info("Conversation shortcut: stopping and transcribing")
-            Task { @MainActor in
-                await stop()
-                // Same reason as a failed start: a conversation that couldn't
-                // be transcribed (or saved) would otherwise only say so on a
-                // pane nobody is looking at.
-                if case .error = state {
-                    WindowOpener.shared.showMain(section: .meetings)
-                }
-            }
+            Task { @MainActor in await stopFromAnotherApp() }
         case .none:
             AppLog.audio.info("Conversation shortcut ignored while busy")
         }
@@ -177,6 +215,21 @@ final class MeetingController {
         }
     }
 
+    /// A stop asked for from outside the pane — the shortcut, the card, the
+    /// menu bar, the end prompt. Same reason as a failed start: a
+    /// conversation that couldn't be transcribed (or saved) would otherwise
+    /// only say so on a pane nobody is looking at.
+    func stopFromAnotherApp(transcribe: Bool = true) async {
+        if transcribe {
+            await stop()
+        } else {
+            await stopAndSave()
+        }
+        if case .error = state {
+            WindowOpener.shared.showMain(section: .meetings)
+        }
+    }
+
     /// `promptForPermissions` false fails with the same error card instead of
     /// asking: the iPhone's Start can't answer a dialog on the Mac, and an
     /// unanswered microphone prompt would leave the request hanging.
@@ -186,6 +239,8 @@ final class MeetingController {
         transitioning = true
         defer { transitioning = false }
         lastSavedSummary = nil
+        // A new recording takes the card the Undo is on.
+        finalizeDiscard()
 
         let micGranted = promptForPermissions ? await MicPermission.request() : MicPermission.isGranted
         guard micGranted else {
@@ -220,6 +275,9 @@ final class MeetingController {
         let start = Date()
         elapsed = 0
         resetLevels()
+        let uptime = ProcessInfo.processInfo.systemUptime
+        recordingStartedAt = uptime
+        lastAudibleAt = uptime
         state = .recording
         startElapsedTicker(from: start)
         AppLog.audio.info("Meeting recording running")
@@ -263,7 +321,7 @@ final class MeetingController {
 
     /// The synchronous half of a stop, shared by the user's Stop and an
     /// interruption. Flips out of `.recording` before any await so whichever
-    /// comes second — a Stop/Cancel racing a stream error, or the reverse —
+    /// comes second — a Stop/Discard racing a stream error, or the reverse —
     /// sees a non-`.recording` state and bails. Returns false if not recording.
     private func beginStopping(savingOnly: Bool = false) -> Bool {
         guard case .recording = state, !transitioning else { return false }
@@ -348,6 +406,7 @@ final class MeetingController {
         transitioning = true
         defer { transitioning = false }
         lastSavedSummary = nil
+        finalizeDiscard()
 
         let name = url.lastPathComponent
         let working = Self.makeWorkingURL()
@@ -578,8 +637,177 @@ final class MeetingController {
         return Double(sampleBytes / 2) / AudioConfig.targetSampleRate
     }
 
+    // MARK: - Discard
+
+    /// The discarded recording's files, parked in `discardedDirectory`, or
+    /// where they were if they couldn't be moved.
+    private struct HeldTake {
+        let audio: URL
+        let duration: Double
+        let video: URL?
+        let videoOutcome: ScreenVideoOutcome
+    }
+
+    /// Discard: the recording stops at once and is thrown away — but only
+    /// after `ConversationDiscardPolicy.undoSeconds`, during which the pane
+    /// offers Undo. Meanwhile the audio (and screen video) is finalized as a
+    /// stop would, and parked out of launch recovery's reach, so a quit or a
+    /// crash in the window doesn't bring it back as a recovered recording.
+    ///
+    /// Flips out of `.recording` before any await, as `cancel()` does, and
+    /// holds `transitioning` until the files are settled, so no new recording
+    /// can start on the recorder still finishing this one. An Undo pressed
+    /// before then waits for them (`undoDiscard`).
+    func discard() async {
+        guard case .recording = state, !transitioning else { return }
+        // Under a second: nothing that short is worth saving, so nothing is
+        // worth an Undo either.
+        guard MeetingInterruption.shouldSalvage(capturedSeconds: elapsed) else { return await cancel() }
+        transitioning = true
+        defer { transitioning = false }
+        stopElapsedTicker()
+        let length = elapsed
+        resetLevels()
+        elapsed = 0
+        let take = Task { @MainActor in await self.parkDiscardedTake() }
+        let id = UUID()
+        let countdown = UndoCountdown(duration: ConversationDiscardPolicy.undoSeconds) { [weak self] in
+            guard let self, self.discarded?.id == id else { return }
+            self.finalizeDiscard()
+        }
+        discardedTake = take
+        discarded = DiscardedRecording(id: id, duration: length, countdown: countdown)
+        state = .idle
+        AppLog.audio.info("Meeting recording discarded; held for Undo")
+        _ = await take.value
+    }
+
+    /// Undo on the discard notice: files the recording the way Stop & Save
+    /// does — in History, untranscribed, its row offering Transcribe —
+    /// rather than reopening a recording whose capture has already stopped.
+    /// Nothing the user had just thrown away is uploaded or transcribed
+    /// without a second say, and the row's Transcribe is one click away.
+    func undoDiscard() async {
+        guard let notice = discarded, let take = discardedTake else { return }
+        switch state {
+        case .idle, .error: break
+        case .recording, .transcribing, .importing: return
+        }
+        clearDiscard()
+        lastSavedSummary = nil
+        AppLog.audio.info("Discarded meeting recording restored")
+
+        // The Saving card Stop & Save shows, holding the recording's length.
+        // `.transcribing` before the await, so nothing can start meanwhile.
+        elapsed = notice.duration
+        transcribedChunks = 0
+        totalChunks = 0
+        isSavingWithoutTranscript = true
+        state = .transcribing
+        defer { isSavingWithoutTranscript = false }
+
+        // Usually in hand already; a long screen video can take a moment.
+        guard let held = await take.value else {
+            state = .error("The discarded recording couldn't be brought back: nothing of it was kept.")
+            return
+        }
+        // Back where an unfiled recording waits, so one History can't take
+        // is left to launch recovery, like any other.
+        let audio = Self.move(held.audio, to: Self.meetingsTempDirectory) ?? held.audio
+        let video = held.video.map { Self.move($0, to: Self.meetingsTempDirectory) ?? $0 }
+        workingURL = audio
+        let archived = await archive(
+            url: audio,
+            duration: held.duration,
+            video: video,
+            videoOutcome: held.videoOutcome,
+            transcribe: false
+        )
+        workingURL = nil
+        finish(archived)
+    }
+
+    /// Lets the discarded recording go for good: its notice comes down and
+    /// its files are deleted. Runs when the Undo window lapses, and early
+    /// when a new recording or import takes the card. A no-op when nothing
+    /// is held.
+    private func finalizeDiscard() {
+        guard let take = clearDiscard() else { return }
+        AppLog.audio.info("Discarded meeting recording deleted")
+        Task {
+            guard let held = await take.value else { return }
+            try? FileManager.default.removeItem(at: held.audio)
+            if let video = held.video { try? FileManager.default.removeItem(at: video) }
+        }
+    }
+
+    /// Takes the discard notice down with its Undo window closed, for Undo
+    /// and for the end of the window alike. Returns the files it held, now
+    /// the caller's to file or delete; nil when nothing is held.
+    @discardableResult
+    private func clearDiscard() -> Task<HeldTake?, Never>? {
+        discarded?.countdown.cancel()
+        discarded = nil
+        defer { discardedTake = nil }
+        return discardedTake
+    }
+
+    /// The stop half of a discard: finalizes what was captured, as a stop
+    /// would, and parks it in `discardedDirectory` for the Undo window. A
+    /// file the disk wouldn't let close is kept all the same
+    /// (`unclosedWorkingFile`), and one that won't move is held where it is,
+    /// out of the Undo's reach only by a crash (launch recovery would file
+    /// it). Nil, with the working files deleted, only when nothing worth
+    /// an Undo came of it.
+    private func parkDiscardedTake() async -> HeldTake? {
+        let result = await recorder.stop()
+        // After the audio, whose last words are its soundtrack's too.
+        let videoURL = await screenVideo?.stop()
+        screenVideo = nil
+        // Read once the video has stopped: its failure can still change it.
+        let outcome = ScreenVideoOutcome(capture: capture, hasVideo: videoURL != nil)
+        guard let captured = result.map({ (url: $0.url, duration: $0.duration) }) ?? unclosedWorkingFile() else {
+            discardWorkingFile()
+            return nil
+        }
+        workingURL = nil
+        let directory = Self.discardedDirectory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let audio = Self.move(captured.url, to: directory) ?? captured.url
+        let video = videoURL.map { Self.move($0, to: directory) ?? $0 }
+        return HeldTake(audio: audio, duration: captured.duration, video: video, videoOutcome: outcome)
+    }
+
+    /// The working file a failed stop left behind (finalize and the header
+    /// repair both failed: the disk), and how much it holds, when that is
+    /// worth an Undo. `finishStopping` keeps such a file for launch recovery
+    /// rather than delete it; here the header gets one more try first.
+    private func unclosedWorkingFile() -> (url: URL, duration: Double)? {
+        guard let url = workingURL else { return nil }
+        _ = StreamingWAVWriter.repairHeaderInPlace(at: url)
+        let duration = Self.wavDuration(at: url)
+        return MeetingInterruption.shouldSalvage(capturedSeconds: duration) ? (url, duration) : nil
+    }
+
+    /// Moves `url` into `directory` under its own name; nil if it couldn't.
+    /// Already there, it stays put.
+    private static func move(_ url: URL, to directory: URL) -> URL? {
+        let destination = directory.appendingPathComponent(url.lastPathComponent, isDirectory: false)
+        guard destination.standardizedFileURL != url.standardizedFileURL else { return url }
+        do {
+            try FileManager.default.moveItem(at: url, to: destination)
+            return destination
+        } catch {
+            AppLog.audio.error("Couldn't move \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     // MARK: - Cancel / errors
 
+    /// Throws the recording away at once, with none of Discard's Undo: Discard
+    /// on a take under a second, and the scripted remote check
+    /// (`debugRemoteStopCancels`), which must leave nothing behind.
     func cancel() async {
         guard case .recording = state, !transitioning else { return }
         transitioning = true
@@ -613,7 +841,7 @@ final class MeetingController {
             if case .recording = state, !transitioning {
                 await stop()
             } else {
-                // A start, stop, cancel or import is mid-flight and settles the
+                // A start, stop, discard or import is mid-flight and settles the
                 // state itself; wait for it rather than race it.
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -623,7 +851,7 @@ final class MeetingController {
     /// The stream stopped on its own or the disk write failed. Saves and
     /// transcribes everything captured so far through the normal stop path —
     /// the conversation up to this point is exactly what the user wants back.
-    /// No-op if the user already pressed Stop or Cancel.
+    /// No-op if the user already pressed Stop or Discard.
     private func handleStreamError(_ error: Error) {
         guard beginStopping() else { return }
         AppLog.audio.error("Meeting recording interrupted, saving what was captured: \(error.localizedDescription, privacy: .public)")
@@ -640,7 +868,7 @@ final class MeetingController {
     // MARK: - Helpers
 
     /// Follows `state` rather than each path in and out of it, so every exit
-    /// (Stop, Cancel, an interruption, an import finishing or failing) lets
+    /// (Stop, Discard, an interruption, an import finishing or failing) lets
     /// the Mac sleep again, and no future exit can forget to.
     private func updateSleepActivity() {
         let working: Bool
@@ -671,6 +899,9 @@ final class MeetingController {
     /// it onto the rolling history that drives the waveform.
     private func pushLevel(_ level: Double) {
         let smoothed = AudioLevel.smoothed(previous: levelHistory.last ?? 0, raw: level)
+        if CallEndPolicy.isAudible(smoothed) {
+            lastAudibleAt = ProcessInfo.processInfo.systemUptime
+        }
         var history = levelHistory
         history.removeFirst()
         history.append(smoothed)
@@ -700,6 +931,13 @@ final class MeetingController {
     private static var meetingsTempDirectory: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return appSupport.appendingPathComponent("VoiceToText/MeetingsTemp", isDirectory: true)
+    }
+
+    /// Where a discarded recording waits out its Undo. Launch recovery
+    /// deletes it rather than filing what is in it: a discard the app quit
+    /// or crashed during is final.
+    private static var discardedDirectory: URL {
+        meetingsTempDirectory.appendingPathComponent("Discarded", isDirectory: true)
     }
 
     private static func makeWorkingURL() -> URL {
@@ -736,6 +974,8 @@ final class MeetingController {
             ConversationSilenceTrimmer.scratchFolderName,
             isDirectory: true
         ))
+        // Discarded, and never brought back before the app went away.
+        try? fm.removeItem(at: discardedDirectory)
         let videos = Set(files.filter { $0.pathExtension == RecordingHistoryEntry.videoExtension }.map(\.lastPathComponent))
         for url in files where url.pathExtension == "wav" {
             let recordedAt = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()

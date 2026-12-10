@@ -32,48 +32,19 @@ private struct FollowsKeyboardCursor: ViewModifier {
     }
 }
 
-/// Which recordings the History list shows. View state only — not persisted.
-enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all
-    case dictations
-    case conversations
-    case favorites
-    case favoriteConversations
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .all: return "All Recordings"
-        case .dictations: return "Dictations"
-        case .conversations: return "Conversations"
-        case .favorites: return "Favorites"
-        case .favoriteConversations: return "Favorite Conversations"
-        }
-    }
-
-    func includes(_ entry: RecordingHistoryEntry) -> Bool {
-        switch self {
-        case .all: return true
-        case .dictations: return (entry.source ?? .dictation) == .dictation
-        case .conversations: return entry.source == .meeting
-        case .favorites: return entry.isFavorited
-        case .favoriteConversations: return entry.isFavorited && entry.source == .meeting
-        }
-    }
-}
-
 /// Past recordings — dictations and conversations alike — under date headers,
 /// each with its transcript and an always-visible Copy · Favorite · ⋯.
 struct HistoryPane: View {
-    /// A filter another pane asks History to open with ("Show All in History"
-    /// from Conversations). Read once on appear, then cleared.
-    static var pendingFilter: HistoryFilter?
+    /// A type another pane asks History to open on ("Show All in History"
+    /// from Conversations), with every other filter cleared. Read once on
+    /// appear, then cleared.
+    static var pendingFilter: HistoryFilter.Kind?
 
     @Bindable private var store = RecordingHistoryStore.shared
     @Bindable private var player = HistoryAudioPlayer.shared
     @State private var confirmingClear = false
-    @State private var filter: HistoryFilter = .all
+    /// The Show menu's choices (see `HistoryFilter`). Not persisted.
+    @State private var filter = HistoryFilter()
     @State private var searchQuery = ""
     /// Which insight tab each row is showing. Owned here: rows are lazy, so a
     /// row's own `@State` would not survive being scrolled out of view.
@@ -96,29 +67,51 @@ struct HistoryPane: View {
     /// can't show it, since the keys never press it.
     @State private var keyCopied = false
     @State private var keyCopyResetTask: Task<Void, Never>?
+    /// Ask History: the last question and answer, kept while the sheet is
+    /// closed so a second citation is one click away.
+    @State private var ask = HistoryAsk()
+    @State private var showsAsk = false
+    /// A recording a citation asked to see, until the list has scrolled to it.
+    @State private var revealID: UUID?
     @Environment(\.motion) private var motion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var hasFavorites: Bool { store.entries.contains { $0.isFavorited } }
-    private var hasFavoriteConversations: Bool { store.entries.contains { $0.isFavorited && $0.source == .meeting } }
 
-    /// The filter picks the corpus, search narrows it. The match is a linear
-    /// in-memory scan (see `HistorySearch`) over at most a few hundred entries.
+    /// The filter picks and orders the corpus, search narrows it. Both are
+    /// linear in-memory scans (see `HistorySearch`) over a few hundred entries.
     private var visibleEntries: [RecordingHistoryEntry] {
-        let corpus = filter == .all ? store.entries : store.entries.filter(filter.includes)
+        let corpus = filter.apply(to: store.entries, modelName: { Self.modelName(of: $0) })
         return HistorySearch.filter(corpus, query: searchQuery)
+    }
+
+    /// The models the Show menu offers: those that made a transcript still
+    /// here. Read once per body pass and handed to the menu.
+    private var modelNames: [String] {
+        HistoryFilter.modelNames(in: store.entries, modelName: { Self.modelName(of: $0) })
+    }
+
+    /// A recording's model as the Model submenu names it: the catalog's
+    /// current name, else the one stored with the recording.
+    private static func modelName(of entry: RecordingHistoryEntry) -> String? {
+        if let id = entry.modelId, let model = ModelCatalog.model(for: id) { return model.displayName }
+        return HistoryFilter.storedModelName(of: entry)
     }
 
     private var isSearching: Bool { HistorySearch.isActive(searchQuery) }
 
     /// Date sections, or one flat run of results while searching — "Today /
     /// Yesterday" over six scattered hits describes the library, not the result.
+    /// Oldest First keeps the headers, oldest month first; Longest First is
+    /// one run, since it crosses every day.
     private var sections: [HistorySection] {
         let entries = visibleEntries
-        if isSearching {
-            let title = entries.count == 1 ? "1 Result" : "\(entries.count) Results"
-            return [HistorySection(id: "results", title: title, entries: entries)]
+        func oneSection(id: String, noun: String) -> [HistorySection] {
+            let title = entries.count == 1 ? "1 \(noun)" : "\(entries.count) \(noun)s"
+            return [HistorySection(id: id, title: title, entries: entries)]
         }
+        if isSearching { return oneSection(id: "results", noun: "Result") }
+        guard filter.sort.groupsByDate else { return oneSection(id: "sorted", noun: "Recording") }
         return HistoryDateGrouping.sections(of: entries)
     }
 
@@ -126,7 +119,12 @@ struct HistoryPane: View {
         // Scan once per body pass: `sections` runs the whole filter.
         let sections = sections
         let visibleIDs = Self.ids(in: sections)
+        let modelNames = modelNames
         return PaneScaffold {
+            if !filter.tokens.isEmpty, !store.entries.isEmpty {
+                HistoryFilterTokens(filter: $filter)
+            }
+
             if !store.isEnabled {
                 SettingsGroup {
                     SettingsRow(
@@ -178,6 +176,7 @@ struct HistoryPane: View {
             }
         }
         .animation(motion.layout, value: store.entries)
+        .animation(motion.layout, value: filter)
         .searchable(text: $searchQuery, prompt: "Search transcripts")
         .searchFocused($isSearchFocused)
         // Return in the search field hands the results to the keys.
@@ -190,29 +189,24 @@ struct HistoryPane: View {
         // toolbar's — so an invisible button carries it, for as long as
         // History is the pane on screen.
         .background {
-            Button("Search Transcripts") { isSearchFocused = true }
-                .keyboardShortcut("f", modifiers: .command)
-                .focusable(false)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            HiddenShortcutButton("Search Transcripts", key: "f") { isSearchFocused = true }
         }
-        .toolbar { toolbarContent }
+        .toolbar { toolbarContent(modelNames: modelNames) }
         .onAppear {
             store.refreshDiskUsage()
             if let requested = Self.pendingFilter {
-                filter = requested
+                filter = HistoryFilter(kind: requested)
                 Self.pendingFilter = nil
             }
         }
-        // Leave Favorites once nothing is favorited, rather than strand an
-        // empty list behind it.
+        // Leave Favorites Only once nothing is favorited, and a model once
+        // none of its recordings is left, rather than strand an empty list
+        // behind a choice the menu no longer offers.
         .onChange(of: hasFavorites) { _, has in
-            if !has, filter == .favorites || filter == .favoriteConversations { filter = .all }
+            if !has { filter.favoritesOnly = false }
         }
-        .onChange(of: hasFavoriteConversations) { _, has in
-            if !has, filter == .favoriteConversations { filter = .all }
+        .onChange(of: modelNames) { _, names in
+            if let model = filter.model, !names.contains(model) { filter.model = nil }
         }
         .onChange(of: visibleIDs) { old, new in
             rowSelection.prune(toVisible: new)
@@ -243,6 +237,12 @@ struct HistoryPane: View {
                 ? "This permanently removes every saved recording and its transcript from this Mac."
                 : "This permanently removes every saved recording and its transcript from this Mac, except a dictation still being transcribed.")
         }
+        .sheet(isPresented: $showsAsk) {
+            HistoryAskSheet(ask: ask, entries: { store.entries }) { id in
+                showsAsk = false
+                reveal(id)
+            }
+        }
         .overlay {
             FloatingBottomBar(isPresented: isSelecting, animationValue: isSelecting) {
                 selectionBar(visibleIDs: visibleIDs)
@@ -267,7 +267,7 @@ struct HistoryPane: View {
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
+    private func toolbarContent(modelNames: [String]) -> some ToolbarContent {
         if isSelecting {
             ToolbarItem(placement: .primaryAction) {
                 Button("Done") { endSelecting() }
@@ -275,26 +275,17 @@ struct HistoryPane: View {
                     .help("Stop selecting recordings")
             }
         } else {
-            browsingToolbarContent
+            browsingToolbarContent(modelNames: modelNames)
         }
     }
 
-    /// A labelled filter that shows its current value, then the pane's ⋯ menu.
-    /// `.searchToolbarBehavior(.minimize)` is unavailable on macOS, so the
-    /// search field is always expanded.
+    /// The Show menu, labelled with the type it shows, then the pane's ⋯
+    /// menu. `.searchToolbarBehavior(.minimize)` is unavailable on macOS, so
+    /// the search field is always expanded.
     @ToolbarContentBuilder
-    private var browsingToolbarContent: some ToolbarContent {
+    private func browsingToolbarContent(modelNames: [String]) -> some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Picker("Show", selection: $filter) {
-                ForEach(HistoryFilter.allCases) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-            .pickerStyle(.menu)
-            .fixedSize()
-            .help("Filter recordings")
-            .accessibilityLabel("Filter recordings")
-            .accessibilityValue(filter.title)
+            showMenu(modelNames: modelNames)
         }
 
         if #available(macOS 26.0, *) {
@@ -319,6 +310,72 @@ struct HistoryPane: View {
             .help("History options: select, save new dictations, show in Finder, clear all")
             .accessibilityLabel("History options")
         }
+
+        // Beside the search field: search finds words, Ask answers a question
+        // from what the recordings say.
+        ToolbarItem(placement: .primaryAction) {
+            Button { showsAsk = true } label: {
+                Label("Ask", systemImage: "sparkles")
+            }
+            .labelStyle(.titleAndIcon)
+            .disabled(store.entries.isEmpty)
+            .help("Ask a question about all your recordings. Sends short excerpts to OpenAI.")
+            .accessibilityLabel("Ask History")
+        }
+    }
+
+    /// Type and Favorites Only at the top, where the old single choice was,
+    /// then one submenu per filter and the sort. Each part is independent;
+    /// what isn't at its default also shows as a token over the list.
+    private func showMenu(modelNames: [String]) -> some View {
+        Menu {
+            Picker("Type", selection: $filter.kind) {
+                ForEach(HistoryFilter.Kind.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Toggle("Favorites Only", isOn: $filter.favoritesOnly)
+                .disabled(!hasFavorites && !filter.favoritesOnly)
+
+            Divider()
+
+            Picker("Date", selection: $filter.date) {
+                ForEach(HistoryFilter.DateRange.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            Picker("Length", selection: $filter.length) {
+                ForEach(HistoryFilter.Length.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            Picker("Model", selection: $filter.model) {
+                Text("Any Model").tag(String?.none)
+                Divider()
+                ForEach(modelNames, id: \.self) { Text($0).tag(String?.some($0)) }
+            }
+            .pickerStyle(.menu)
+            .disabled(modelNames.isEmpty)
+            Picker("Status", selection: $filter.status) {
+                ForEach(HistoryFilter.Status.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+
+            Divider()
+
+            Picker("Sort", selection: $filter.sort) {
+                ForEach(HistoryFilter.Sort.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+
+            if !filter.isDefault {
+                Divider()
+                Button("Reset Filters") { filter = HistoryFilter() }
+            }
+        } label: {
+            Text(filter.kind.label)
+        }
+        .fixedSize()
+        .help("Filter and sort recordings")
+        .accessibilityLabel("Show")
+        .accessibilityValue(([filter.kind.label] + filter.tokens.map(\.label)).joined(separator: ", "))
     }
 
     // MARK: - Selection
@@ -463,7 +520,7 @@ struct HistoryPane: View {
 
     private func deleteSelection() {
         let ids = rowSelection.selected
-        if let playing = player.playingID, ids.contains(playing) { player.stop() }
+        if let loaded = player.currentID, ids.contains(loaded) { player.stop() }
         store.delete(ids: ids)
         endSelecting()
     }
@@ -514,6 +571,16 @@ struct HistoryPane: View {
                 keyboardCursor.id = visibleIDs.first
             }
             .animation(motion.hover, value: showsKeyLegend)
+            // A citation's recording, once the list holds it: `.task` rather
+            // than `onChange`, as the list may only just have appeared after
+            // `reveal` cleared the filters hiding it.
+            .task(id: revealID) {
+                guard let id = revealID else { return }
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                withAnimation(motion.select) { proxy.scrollTo(id, anchor: .top) }
+                revealID = nil
+            }
     }
 
     private func moveKeyboardSelection(by delta: Int, over visibleIDs: [UUID]) -> KeyPress.Result {
@@ -533,7 +600,7 @@ struct HistoryPane: View {
         return .handled
     }
 
-    /// The row's play button: plays, or stops what it is playing.
+    /// The row's play button: plays it, or pauses and resumes it once loaded.
     private func togglePlayback(_ entry: RecordingHistoryEntry) {
         player.toggle(url: store.audioURL(for: entry), id: entry.id)
     }
@@ -548,7 +615,7 @@ struct HistoryPane: View {
     /// transcribed has no Delete, so it has no ⌫ either.
     private func delete(_ entry: RecordingHistoryEntry) {
         guard !store.inFlightIDs.contains(entry.id) else { return }
-        if player.playingID == entry.id { player.stop() }
+        if player.currentID == entry.id { player.stop() }
         store.delete(id: entry.id)
     }
 
@@ -574,9 +641,34 @@ struct HistoryPane: View {
         }
     }
 
+    // MARK: - Ask
+
+    /// Opens a recording an answer cited: shown (clearing a search or filter
+    /// that hid it), opened, under the arrow keys, and scrolled to.
+    private func reveal(_ id: UUID) {
+        guard store.entries.contains(where: { $0.id == id }) else { return }
+        if isSelecting { endSelecting() }
+        if !visibleIDs.contains(id) {
+            searchQuery = ""
+            filter = HistoryFilter()
+        }
+        withAnimation(motion.layout) { expandedID = id }
+        keyboardCursor.id = id
+        isListFocused = true
+        revealID = id
+    }
+
     // MARK: - Empty states
 
-    private var isFavoritesFilter: Bool { filter == .favorites || filter == .favoriteConversations }
+    /// Only the type and Favorites Only narrow the list: "No favorites yet"
+    /// says more there than a generic no-match.
+    private var narrowsByTypeOnly: Bool {
+        var others = filter
+        others.kind = .all
+        others.favoritesOnly = false
+        others.sort = .newestFirst
+        return others.isDefault
+    }
 
     /// There ARE recordings; the search or the filter hid them all. Offers the
     /// way back out rather than implying the library is empty.
@@ -586,29 +678,93 @@ struct HistoryPane: View {
             LibraryEmptyState(
                 systemImage: "magnifyingglass",
                 title: "No results for “\(searchQuery)”",
-                message: filter == .all
-                    ? "Search looks at transcripts, speaker names, the model and the date."
-                    : "Searched \(filter.title.lowercased()) only."
+                message: filter.narrows
+                    ? "Searched only the recordings your filters show."
+                    : "Search looks at transcripts, speaker names, the model and the date."
             ) {
                 Button("Clear Search") { searchQuery = "" }
                     .buttonTier(.secondary)
             }
+        } else if narrowsByTypeOnly {
+            let favorites = filter.favoritesOnly
+            let type = filter.kind == .all ? "recordings" : filter.kind.title.lowercased()
+            LibraryEmptyState(
+                systemImage: favorites ? "star" : "line.3.horizontal.decrease.circle",
+                title: favorites
+                    ? (filter.kind == .all ? "No favorites yet" : "No favorite \(type) yet")
+                    : "No \(type) yet",
+                message: favorites ? "Star a recording to keep it here." : nil
+            ) {
+                Button("Show All Recordings") { filter = HistoryFilter() }
+                    .buttonTier(.secondary)
+            }
         } else {
             LibraryEmptyState(
-                systemImage: isFavoritesFilter ? "star" : "line.3.horizontal.decrease.circle",
-                title: filter == .favorites ? "No favorites yet" : "No \(filter.title.lowercased()) yet",
-                message: isFavoritesFilter ? "Star a recording to keep it here." : nil
+                systemImage: "line.3.horizontal.decrease.circle",
+                title: "No recordings match these filters"
             ) {
-                Button("Show All Recordings") { filter = .all }
+                Button("Reset Filters") { filter = HistoryFilter() }
                     .buttonTier(.secondary)
             }
         }
     }
 }
 
+// MARK: - Filter tokens
+
+/// Each part of the Show menu that isn't at its default, as a token whose ✕
+/// puts it back — "Last 7 days ✕", "Over 10 min ✕" — under the search field,
+/// with Reset Filters once there are two.
+private struct HistoryFilterTokens: View {
+    @Binding var filter: HistoryFilter
+
+    var body: some View {
+        let tokens = filter.tokens
+        HStack(spacing: Space.s3) {
+            Spacer(minLength: 0)
+            ForEach(tokens) { token in
+                HistoryFilterToken(label: token.label) {
+                    filter = filter.resetting(token.part)
+                }
+            }
+            if tokens.count > 1 {
+                Button("Reset Filters") { filter = HistoryFilter() }
+                    .buttonTier(.tertiary)
+                    .help("Show every recording, newest first")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Active filters")
+    }
+}
+
+/// One removable filter: its label and an ✕, the whole capsule the button.
+private struct HistoryFilterToken: View {
+    let label: String
+    let remove: () -> Void
+
+    var body: some View {
+        Button(action: remove) {
+            HStack(spacing: Space.s2) {
+                Text(label)
+                    .typo(.caption)
+                    .lineLimit(1)
+                Image(systemName: "xmark")
+                    .font(Typo.micro)
+                    .foregroundStyle(Palette.inkMuted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(RemovableTokenStyle())
+        .help("Remove this filter")
+        .accessibilityLabel("Remove filter: \(label)")
+    }
+}
+
 // MARK: - Key legend
 
-/// "↑ ↓ Select   Space Play   ↩ Open   ⌘C Copy   F Favorite   ⌫ Delete" —
+/// "↑ ↓ Select   Space Play/Pause   ↩ Open   ⌘C Copy   F Favorite   ⌫ Delete" —
 /// under the list while it has focus, so the keys are learned where they
 /// work. One line where it fits, two at the narrowest window.
 private struct HistoryKeyLegend: View {
@@ -627,7 +783,7 @@ private struct HistoryKeyLegend: View {
     private var hints: [Hint] {
         [
             Hint(caps: [["↑"], ["↓"]], label: "Select"),
-            Hint(caps: [["Space"]], label: "Play"),
+            Hint(caps: [["Space"]], label: "Play/Pause"),
             Hint(caps: [["↩"]], label: "Open"),
             Hint(caps: [["⌘", "C"]], label: copied ? "Copied" : "Copy", widestLabel: "Copied"),
             Hint(caps: [["F"]], label: "Favorite"),

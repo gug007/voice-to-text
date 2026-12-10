@@ -214,7 +214,7 @@ struct CorrectionsPane: View {
                             .foregroundStyle(Palette.inkFaint)
                     }
                 }
-                .buttonStyle(VocabularyTokenStyle())
+                .buttonStyle(RemovableTokenStyle())
                 .help("Remove “\(word)” from the vocabulary")
                 .accessibilityLabel("Remove \(word)")
             }
@@ -228,6 +228,7 @@ struct CorrectionsPane: View {
             .help("Add a word or name to the vocabulary")
         }
         .settingsRowPadding()
+        .settingsAnchor(SettingsIndex.Anchor.vocabulary)
     }
 
     /// No confirmation, as for a correction: Undo puts the word back.
@@ -238,30 +239,6 @@ struct CorrectionsPane: View {
         pendingUndo = PendingUndo(title: "Word removed") {
             store.setVocabulary(added: added, removed: removed)
         }
-    }
-}
-
-/// A vocabulary word in the Corrections pane: a capsule in the well fill,
-/// darker under the pointer, since a click removes it.
-private struct VocabularyTokenStyle: ButtonStyle {
-    @Environment(\.motion) private var motion
-    @State private var isHovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(Palette.ink)
-            .padding(.leading, Space.s4)
-            .padding(.trailing, Space.s3)
-            .padding(.vertical, Space.s2)
-            .background(Capsule(style: .continuous).fill(fill(isPressed: configuration.isPressed)))
-            .contentShape(Capsule(style: .continuous))
-            .onHover { isHovering = $0 }
-            .animation(motion.hover, value: isHovering)
-    }
-
-    private func fill(isPressed: Bool) -> Color {
-        if isPressed { return Palette.ink.opacity(0.14) }
-        return isHovering ? Palette.ink.opacity(0.08) : Palette.wellFill
     }
 }
 

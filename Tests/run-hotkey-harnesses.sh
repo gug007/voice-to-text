@@ -309,6 +309,19 @@ swiftc -parse-as-library \
 "$TMPDIR/review-resume-shortcut-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/UI/ReviewTextSize.swift \
+  VoiceToText/VoiceToText/Dictation/ReviewResumeShortcut.swift \
+  Tests/ReviewTextSizeHarness.swift \
+  -o "$TMPDIR/review-text-size-harness"
+"$TMPDIR/review-text-size-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Dictation/MicFirstPolicy.swift \
+  Tests/MicFirstPolicyHarness.swift \
+  -o "$TMPDIR/mic-first-policy-harness"
+"$TMPDIR/mic-first-policy-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Dictation/ReviewPolicy.swift \
   Tests/ReviewPolicyHarness.swift \
   -o "$TMPDIR/review-policy-harness"
@@ -392,6 +405,7 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
   VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
   VoiceToText/VoiceToText/History/HistorySearch.swift \
+  VoiceToText/VoiceToText/Remote/SearchSnippet.swift \
   Tests/HistorySearchHarness.swift \
   -o "$TMPDIR/history-search-harness"
 "$TMPDIR/history-search-harness"
@@ -479,6 +493,7 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
   VoiceToText/VoiceToText/History/HistoryIndexCodec.swift \
   VoiceToText/VoiceToText/Remote/RemoteProtocol.swift \
+  VoiceToText/VoiceToText/Remote/SearchSnippet.swift \
   VoiceToText/VoiceToText/Remote/TailnetStatus.swift \
   VoiceToText/VoiceToText/Remote/LiveAudioWire.swift \
   VoiceToText/VoiceToText/Remote/LiveAudioHub.swift \
@@ -486,6 +501,12 @@ swiftc -parse-as-library \
   Tests/RemoteProtocolHarness.swift \
   -o "$TMPDIR/remote-protocol-harness"
 "$TMPDIR/remote-protocol-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Remote/SearchSnippet.swift \
+  Tests/SearchSnippetHarness.swift \
+  -o "$TMPDIR/search-snippet-harness"
+"$TMPDIR/search-snippet-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Remote/LiveAudioWire.swift \
@@ -497,6 +518,75 @@ swiftc -parse-as-library \
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/DesignSystem/Tokens.swift \
   VoiceToText/VoiceToText/UI/HUDLayout.swift \
+  VoiceToText/VoiceToText/UI/ReviewTextSize.swift \
+  VoiceToText/VoiceToText/Dictation/ReviewResumeShortcut.swift \
   Tests/HUDLayoutHarness.swift \
   -o "$TMPDIR/hud-layout-harness"
 "$TMPDIR/hud-layout-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/CallApp.swift \
+  VoiceToText/VoiceToText/Meetings/CallEndPolicy.swift \
+  Tests/CallEndPolicyHarness.swift \
+  -o "$TMPDIR/call-end-policy-harness"
+"$TMPDIR/call-end-policy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/ConversationDiscardPolicy.swift \
+  Tests/ConversationDiscardPolicyHarness.swift \
+  -o "$TMPDIR/conversation-discard-policy-harness"
+"$TMPDIR/conversation-discard-policy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/HistoryPlayback.swift \
+  Tests/HistoryPlaybackHarness.swift \
+  -o "$TMPDIR/history-playback-harness"
+"$TMPDIR/history-playback-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  VoiceToText/VoiceToText/History/HistoryFilter.swift \
+  Tests/HistoryFilterHarness.swift \
+  -o "$TMPDIR/history-filter-harness"
+"$TMPDIR/history-filter-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
+  VoiceToText/VoiceToText/History/HistoryQuestion.swift \
+  Tests/HistoryQuestionHarness.swift \
+  -o "$TMPDIR/history-question-harness"
+"$TMPDIR/history-question-harness"
+
+swiftc -parse-as-library \
+  Mobile/VoiceToTextMobile/Model/RecordingInterruption.swift \
+  Tests/RecordingInterruptionHarness.swift \
+  -o "$TMPDIR/recording-interruption-harness"
+"$TMPDIR/recording-interruption-harness"
+
+swiftc -parse-as-library \
+  Mobile/VoiceToTextMobile/Model/MicrophoneInput.swift \
+  Tests/MicrophoneInputHarness.swift \
+  -o "$TMPDIR/microphone-input-harness"
+"$TMPDIR/microphone-input-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/ReleaseNotes.swift \
+  Tests/ReleaseNotesHarness.swift \
+  -o "$TMPDIR/release-notes-harness"
+"$TMPDIR/release-notes-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/ProblemReport.swift \
+  VoiceToText/VoiceToText/Support/RecentFailures.swift \
+  Tests/ProblemReportHarness.swift \
+  -o "$TMPDIR/problem-report-harness"
+"$TMPDIR/problem-report-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Settings/SettingsIndex.swift \
+  Tests/SettingsIndexHarness.swift \
+  -o "$TMPDIR/settings-index-harness"
+"$TMPDIR/settings-index-harness"

@@ -18,6 +18,7 @@ struct VoiceToTextApp: App {
         DictationController.shared.installHotkey()
         MeetingController.shared.installHotkey()
         ModelRegistry.shared.bootstrapActiveModelIfNeeded()
+        ModelRegistry.shared.warmActiveModelAfterLaunch()
         // Created now so it observes API key changes from launch: a key
         // replaced in Settings → Actions before anything else asked for it
         // would otherwise leave the old key's out-of-credit flag standing.

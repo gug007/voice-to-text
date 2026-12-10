@@ -632,8 +632,10 @@ final class TranscriptInsightGenerator {
     }
 
     /// Every insight request goes over the long-call session with the long
-    /// timeout; `ActionRunner`'s defaults belong to dictation actions.
-    private static func send(_ body: Data) async throws -> String {
+    /// timeout; `ActionRunner`'s defaults belong to dictation actions. History's
+    /// Ask (`HistoryAsk`) sends through here too, so a question about every
+    /// recording uses the same key, endpoint and limits as one about a single one.
+    static func send(_ body: Data) async throws -> String {
         try await ActionRunner.perform(body: body, timeout: requestTimeout, session: longCallSession)
     }
 
@@ -691,14 +693,20 @@ final class TranscriptInsightGenerator {
     /// no-key case is re-mapped because `ActionRunner`'s own wording talks about
     /// dictation actions, which is not what the user just pressed.
     private static func message(for error: Error, kind: InsightKind) -> String {
+        failureMessage(for: error, subject: subject(for: kind), missingKey: missingKeyMessage(for: kind))
+    }
+
+    /// "`subject` — why", or `missingKey` without an API key: the one wording
+    /// for an OpenAI failure, a row's insight's or Ask History's.
+    static func failureMessage(for error: Error, subject: String, missingKey: String) -> String {
         if let runnerError = error as? ActionRunnerError {
             switch runnerError {
-            case .noAPIKey: return missingKeyMessage(for: kind)
-            case .emptyResult: return "\(subject(for: kind)) — the model replied with nothing."
-            case .requestFailed(let detail): return "\(subject(for: kind)) — \(detail)"
+            case .noAPIKey: return missingKey
+            case .emptyResult: return "\(subject) — the model replied with nothing."
+            case .requestFailed(let detail): return "\(subject) — \(detail)"
             }
         }
-        return "\(subject(for: kind)) — \(error.localizedDescription)"
+        return "\(subject) — \(error.localizedDescription)"
     }
 
     private static func subject(for kind: InsightKind) -> String {

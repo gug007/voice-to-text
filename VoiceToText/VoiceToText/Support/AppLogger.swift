@@ -2,7 +2,8 @@ import Foundation
 import OSLog
 
 nonisolated enum AppLog {
-    private static let subsystem = "voice-to-text-ai.VoiceToText"
+    /// Also what "Report a Problem…" reads the app's own log lines by.
+    static let subsystem = "voice-to-text-ai.VoiceToText"
 
     static let app = Logger(subsystem: subsystem, category: "App")
     static let dictation = Logger(subsystem: subsystem, category: "Dictation")

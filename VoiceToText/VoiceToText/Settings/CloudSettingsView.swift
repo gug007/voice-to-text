@@ -204,6 +204,7 @@ private struct CloudProviderRow: View {
             }
         }
         .settingsRowPadding()
+        .settingsAnchor(config.providerName)
         .animation(motion.layout, value: isReplacing)
         .animation(motion.layout, value: hasKey)
         .confirmationDialog(

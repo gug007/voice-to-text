@@ -37,6 +37,31 @@ case "$BUMP" in
 esac
 
 echo "$LATEST -> $NEXT ($BUMP)"
+
+# The release body is this version's CHANGELOG.md section, read from the
+# commit being tagged, so an uncommitted edit doesn't count.
+if ! git show HEAD:CHANGELOG.md | "$(dirname "$0")/changelog-section.sh" "$NEXT" - >/dev/null; then
+  echo "Add a \"## ${NEXT#v} — $(date +%Y-%m-%d)\" section to CHANGELOG.md (move the Unreleased notes under it)," >&2
+  echo "commit and push it, then run this again." >&2
+  exit 1
+fi
+
+# The website's demo video shows the Small HUD, the review card and the
+# paste, which are drawn from UI/ and the design system. Watching the folders
+# rather than a list of files means a new HUD file can't be missed; the price
+# is the odd reminder for a change the video doesn't show. A reminder only:
+# the release goes ahead either way.
+if [ -n "$LATEST" ]; then
+  DEMO_FILES=$(git diff --name-only "$LATEST" HEAD -- \
+    VoiceToText/VoiceToText/UI \
+    VoiceToText/VoiceToText/DesignSystem)
+  if [ -n "$DEMO_FILES" ]; then
+    echo "note: the HUD and design-system files changed since $LATEST:" >&2
+    echo "$DEMO_FILES" | sed 's/^/  /' >&2
+    echo "  Re-shoot the website demo once this is released: see website/DEMO-TAKE.md." >&2
+  fi
+fi
+
 git tag "$NEXT"
 git push origin "$NEXT"
 echo "Released $NEXT"

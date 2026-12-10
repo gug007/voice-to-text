@@ -213,6 +213,7 @@ struct HotkeyPane: View {
             VStack(alignment: .leading, spacing: FormMetrics.groupLabelGap) {
                 SettingsGroup("In the Review Card") {
                     referenceRow("Paste", detail: "Pastes the text where you were typing.", keys: store.binding.displayKeys)
+                        .settingsAnchor(SettingsIndex.Anchor.reviewCard)
                     referenceRow("Resume", detail: "Records more and inserts it at the text cursor.", keys: ["⌘", "R"])
                     referenceRow("Copy", detail: "Copies the text and closes the card.", keys: ["⇧", "⌘", "C"])
                     referenceRow("Actions", detail: "Runs the numbered action on the card.", keys: ["⌘", "1–9"])
@@ -252,6 +253,7 @@ struct HotkeyPane: View {
         }
         .settingsRowPadding()
         .accessibilityElement(children: .contain)
+        .settingsAnchor(target.title)
     }
 
     private func binding(for target: CaptureTarget) -> HotkeyBinding? {
@@ -299,10 +301,11 @@ struct HotkeyPane: View {
 
     /// Return confirms the dictation change only while nothing is capturing,
     /// and Esc cancels whichever capture is live — so two buttons can never
-    /// both claim Esc or Return.
+    /// both claim Esc or Return. While the sidebar lists search results,
+    /// Return is theirs.
     private func primaryShortcut(for target: CaptureTarget) -> KeyboardShortcut? {
         if capturing == target { return .cancelAction }
-        if target == .dictation, capturing == nil { return .defaultAction }
+        if target == .dictation, capturing == nil, !SettingsReveal.shared.isSearching { return .defaultAction }
         return nil
     }
 
@@ -1133,9 +1136,12 @@ private struct PermissionsGroup: View {
                         }
                     }
                     .settingsRowPadding()
+                    .settingsAnchor(SettingsIndex.Anchor.permission(item.id))
                 }
             }
         }
+        // A search result for one permission opens the details.
+        .settingsDisclosure(SettingsIndex.Disclosure.permissions, isExpanded: $isExpanded)
         .animation(motion.layout, value: showsDetail)
         .animation(motion.layout, value: issueCount)
         // Going green re-collapses the group, so a user who opened it to fix

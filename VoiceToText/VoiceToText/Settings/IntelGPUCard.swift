@@ -21,6 +21,7 @@ struct IntelGPUCard: View {
                         set: { TranscribeGPUPreference.setUseGPU($0) }
                     )
                 )
+                .settingsAnchor(SettingsIndex.Anchor.gpu, style: .control)
 
                 if useGPU, gpuFailure != nil {
                     Text("The graphics card failed on this Mac, so local models run on the processor. Turn this off and on to try it again.")

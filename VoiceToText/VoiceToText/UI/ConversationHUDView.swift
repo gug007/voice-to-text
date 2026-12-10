@@ -10,7 +10,8 @@ import SwiftUI
 // Before a recording, the same card can carry the call prompt instead
 // (`CallPromptContent`). One card for both, so Record morphs the offer into
 // the recording it started rather than swapping one floating thing for
-// another in the same spot.
+// another in the same spot. During one, it can turn into the end prompt the
+// same way, and back again on Keep Recording.
 
 struct ConversationHUDView: View {
     @Bindable var state: ConversationHUDState
@@ -18,9 +19,11 @@ struct ConversationHUDView: View {
     let onCardSize: (CGSize) -> Void
     let onStop: () -> Void
     let onSave: () -> Void
-    let onRecord: () -> Void
-    let onNotNow: () -> Void
-    /// The pointer over the call prompt, which holds its countdown.
+    /// The prompt card's primary answer (Record, or Stop & Transcribe) and
+    /// its other one (Not now, or Keep Recording).
+    let onPromptPrimary: () -> Void
+    let onPromptSecondary: () -> Void
+    /// The pointer over the prompt card, which holds its countdown.
     let onPromptHover: (Bool) -> Void
 
     var body: some View {
@@ -29,8 +32,8 @@ struct ConversationHUDView: View {
             onCardSize: onCardSize,
             onStop: onStop,
             onSave: onSave,
-            onRecord: onRecord,
-            onNotNow: onNotNow,
+            onPromptPrimary: onPromptPrimary,
+            onPromptSecondary: onPromptSecondary,
             onPromptHover: onPromptHover
         )
         .padding(HUDMetrics.gutter)
@@ -44,8 +47,8 @@ private struct ConversationCard: View {
     let onCardSize: (CGSize) -> Void
     let onStop: () -> Void
     let onSave: () -> Void
-    let onRecord: () -> Void
-    let onNotNow: () -> Void
+    let onPromptPrimary: () -> Void
+    let onPromptSecondary: () -> Void
     let onPromptHover: (Bool) -> Void
 
     @Environment(\.motion) private var motion
@@ -58,10 +61,15 @@ private struct ConversationCard: View {
 
         Group {
             if let prompt = state.prompt {
-                CallPromptContent(prompt: prompt, onRecord: onRecord, onNotNow: onNotNow)
-                    .padding(HUDMetrics.inset)
-                    .frame(width: HUDMetrics.callPromptCardSize.width)
-                    .transition(.opacity)
+                CallPromptContent(
+                    prompt: prompt,
+                    countdown: state.promptCountdown,
+                    onPrimary: onPromptPrimary,
+                    onSecondary: onPromptSecondary
+                )
+                .padding(HUDMetrics.inset)
+                .frame(width: HUDMetrics.callPromptCardSize.width)
+                .transition(.opacity)
             } else {
                 recording(layout)
                     .padding(layout.contentInsets)

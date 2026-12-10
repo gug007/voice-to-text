@@ -202,6 +202,7 @@ nonisolated enum RemoteRoute: Equatable, Sendable {
     case saveConversation
     case liveAudio
     case conversations
+    case searchConversations
     case conversation(UUID)
     case audio(UUID)
 
@@ -226,6 +227,8 @@ nonisolated enum RemoteRoute: Equatable, Sendable {
             (route, expected) = (.liveAudio, "GET")
         case RemoteProtocol.Path.conversations:
             (route, expected) = (.conversations, "GET")
+        case RemoteProtocol.Path.searchConversations:
+            (route, expected) = (.searchConversations, "GET")
         default:
             let prefix = RemoteProtocol.Path.conversations + "/"
             guard path.hasPrefix(prefix) else { return .failure(.notFound) }

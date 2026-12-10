@@ -117,13 +117,15 @@ enum MacRemoteError: LocalizedError {
     case notConnected
     case refused
     case server(String)
+    /// A 404: what was asked for isn't there, or this Mac has no such route.
+    case notFound(String)
     case badReply
 
     var errorDescription: String? {
         switch self {
         case .notConnected: return "Not connected to a Mac."
-        case .refused: return "The Mac didn't accept this iPhone. Sign in to the same Tailscale account on both."
-        case .server(let message): return message
+        case .refused: return "The Mac didn't accept this \(ThisDevice.name). Sign in to the same Tailscale account on both."
+        case .server(let message), .notFound(let message): return message
         case .badReply: return "The Mac sent a reply this version can't read. Update Voice to Text on both devices."
         }
     }

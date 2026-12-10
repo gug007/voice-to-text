@@ -26,6 +26,15 @@ final class MacLink: Identifiable {
     private(set) var isLoadingConversations = false
     private(set) var downloadProgress: [UUID: Double] = [:]
     private(set) var downloadErrors: [UUID: String] = [:]
+    /// The app version of a Mac that answered 404 to search.
+    private(set) var searchMissingOn: String?
+    /// Whether this Mac searches its conversations' full text
+    /// (`RemoteProtocol.Since`). An older Mac, or one that turned out not to
+    /// have the route after all, is searched by each row's preview instead,
+    /// until its app version changes. Kept rather than read off `status`,
+    /// which every poll replaces, so a view that asks redraws only when it
+    /// flips.
+    private(set) var searchesFullText = false
 
     @ObservationIgnored private var details: [UUID: RecordingHistoryEntry] = [:]
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -115,6 +124,24 @@ final class MacLink: Identifiable {
         conversationsLoaded = true
     }
 
+    func search(_ text: String) async throws -> RemoteSearchResults {
+        do {
+            return try await request(RemoteProtocol.Path.search(for: text))
+        } catch MacRemoteError.notFound(let message) {
+            searchMissingOn = status?.appVersion
+            updateSearchesFullText()
+            throw MacRemoteError.notFound(message)
+        }
+    }
+
+    private func updateSearchesFullText() {
+        var searches = false
+        if let status, status.protocol >= RemoteProtocol.Since.fullTextSearch {
+            searches = searchMissingOn != status.appVersion
+        }
+        if searches != searchesFullText { searchesFullText = searches }
+    }
+
     func cachedDetail(_ id: UUID) -> RecordingHistoryEntry? {
         details[id]
     }
@@ -201,6 +228,7 @@ final class MacLink: Identifiable {
         status = latest
         statusReceivedAt = Date()
         connection = .connected
+        updateSearchesFullText()
         if stoppedRecording { remote.recordingEnded(on: self) }
         if finishedTranscribing || (stoppedRecording && latest.state == .idle) {
             Task { await refreshConversations() }
@@ -234,7 +262,8 @@ final class MacLink: Identifiable {
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 403 { throw MacRemoteError.refused }
             let body = try? RemoteProtocol.makeDecoder().decode(RemoteErrorBody.self, from: data)
-            throw MacRemoteError.server(body?.error ?? "The Mac answered with an error (\(http.statusCode)).")
+            let message = body?.error ?? "The Mac answered with an error (\(http.statusCode))."
+            throw http.statusCode == 404 ? MacRemoteError.notFound(message) : MacRemoteError.server(message)
         }
         do {
             return try RemoteProtocol.makeDecoder().decode(Reply.self, from: data)

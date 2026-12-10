@@ -639,6 +639,7 @@ private struct InUseRow<Control: View>: View {
         }
         .settingsRowPadding()
         .accessibilityElement(children: .contain)
+        .settingsAnchor(SettingsIndex.Anchor.inUse(title))
     }
 
     /// Only what the picker doesn't already say: the problem, or that the

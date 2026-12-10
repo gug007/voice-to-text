@@ -7,11 +7,14 @@ import SwiftUI
 @Observable
 final class UndoCountdown {
     private(set) var timeline: UndoCountdownTimeline
+    /// When the window opened. Of two notices up on one pane, the newer takes ⌘Z.
+    let startedAt: TimeInterval
     @ObservationIgnored private var onExpire: (@MainActor () -> Void)?
     @ObservationIgnored private var expiry: Task<Void, Never>?
 
     init(duration: TimeInterval, onExpire: @escaping @MainActor () -> Void) {
-        timeline = UndoCountdownTimeline(duration: duration, startedAt: Self.now)
+        startedAt = Self.now
+        timeline = UndoCountdownTimeline(duration: duration, startedAt: startedAt)
         self.onExpire = onExpire
         schedule()
     }
@@ -79,8 +82,10 @@ struct UndoCountdownRing: View {
 
     var body: some View {
         // The timeline only decides when to redraw; the time read is the
-        // countdown's own clock, so the ring and the expiry share one.
-        TimelineView(.animation(minimumInterval: motion.reduceMotion ? 0.25 : 1.0 / 30, paused: countdown.isPaused)) { _ in
+        // countdown's own clock, so the ring and the expiry share one. A
+        // minute-long window (the call-ended prompt) needs far fewer frames
+        // than a five-second Undo to drain as smoothly.
+        TimelineView(.animation(minimumInterval: motion.reduceMotion ? 0.25 : max(1.0 / 30, countdown.timeline.duration / 300), paused: countdown.isPaused)) { _ in
             let now = UndoCountdown.now
             let timeline = countdown.timeline
             let fraction = motion.reduceMotion ? timeline.steppedFraction(at: now) : timeline.fraction(at: now)

@@ -163,3 +163,61 @@ struct ExternalLink: View {
         .accessibilityHint("Opens in your browser")
     }
 }
+
+// MARK: - Removable token
+
+/// A token a click removes — a vocabulary word, an active History filter: a
+/// capsule in the well fill, darker under the pointer. The label brings its
+/// own text and ✕.
+///
+/// ```swift
+/// Button { remove(word) } label: { HStack { Text(word); Image(systemName: "xmark") } }
+///     .buttonStyle(RemovableTokenStyle())
+/// ```
+struct RemovableTokenStyle: ButtonStyle {
+    @Environment(\.motion) private var motion
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Palette.ink)
+            .padding(.leading, Space.s4)
+            .padding(.trailing, Space.s3)
+            .padding(.vertical, Space.s2)
+            .background(Capsule(style: .continuous).fill(fill(isPressed: configuration.isPressed)))
+            .contentShape(Capsule(style: .continuous))
+            .onHover { isHovering = $0 }
+            .animation(motion.hover, value: isHovering)
+    }
+
+    private func fill(isPressed: Bool) -> Color {
+        if isPressed { return Palette.ink.opacity(0.14) }
+        return isHovering ? Palette.ink.opacity(0.08) : Palette.wellFill
+    }
+}
+
+// MARK: - Hidden shortcut
+
+/// A key shortcut with no control of its own to sit on: an invisible button
+/// that takes no clicks, no focus and no VoiceOver, only the keys.
+struct HiddenShortcutButton: View {
+    let title: String
+    let key: KeyEquivalent
+    let action: () -> Void
+
+    init(_ title: String, key: KeyEquivalent, action: @escaping () -> Void) {
+        self.title = title
+        self.key = key
+        self.action = action
+    }
+
+    var body: some View {
+        Button(title, action: action)
+            .keyboardShortcut(key, modifiers: .command)
+            .focusable(false)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}

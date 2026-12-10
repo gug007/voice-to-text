@@ -94,7 +94,6 @@ enum RecordingRowDateStyle {
 /// plate and hairlines.
 struct RecordingRow: View {
     let entry: RecordingHistoryEntry
-    let isPlaying: Bool
     /// Hidden in the Conversations list, where every row is the same type.
     var showsTypeBadge: Bool = true
     var dateStyle: RecordingRowDateStyle = .full
@@ -145,6 +144,9 @@ struct RecordingRow: View {
     /// The pointer is over the row, or keyboard focus is on one of its
     /// secondary controls: either reveals the empty star and ⋯.
     @State private var isHovering = false
+    /// The recording's file has gone missing, so the open row offers no player
+    /// strip. Checked as the row opens, not on every body pass.
+    @State private var audioIsMissing = false
     @FocusState private var focusedControl: RowControl?
 
     private enum RowControl: Hashable { case star, more }
@@ -190,6 +192,14 @@ struct RecordingRow: View {
 
     private var showsOpenContent: Bool { isExpanded && canExpand && !isSelecting }
 
+    /// Paused or finished but still loaded: the play button stays ink, as the
+    /// one Play resumes rather than restarts.
+    private var isLoadedInPlayer: Bool { HistoryAudioPlayer.shared.currentID == entry.id }
+
+    /// This row's recording is playing (not merely loaded and paused).
+    private var isPlaying: Bool { isLoadedInPlayer && HistoryAudioPlayer.shared.isPlaying }
+
+
     private var faintInk: Color {
         Palette.inkFaint(increaseContrast: increaseContrast)
     }
@@ -219,11 +229,13 @@ struct RecordingRow: View {
                     selectionCheckbox(selection)
                 } else {
                     IconButton(
-                        isPlaying ? "stop.fill" : "play.fill",
+                        isPlaying ? "pause.fill" : "play.fill",
                         label: isPlaying
-                            ? "Stop playback"
-                            : "Play recording from \(RecordingDateFormat.rowLabel(entry.createdAt))",
-                        tint: isPlaying ? Palette.ink : nil,
+                            ? "Pause playback"
+                            : isLoadedInPlayer
+                                ? "Resume playback"
+                                : "Play recording from \(RecordingDateFormat.rowLabel(entry.createdAt))",
+                        tint: isPlaying || isLoadedInPlayer ? Palette.ink : nil,
                         action: onPlay
                     )
                 }
@@ -288,7 +300,7 @@ struct RecordingRow: View {
         // The row's controls as VoiceOver actions, so none needs hunting for.
         .accessibilityActions {
             if !isSelecting {
-                Button(isPlaying ? "Stop playback" : "Play recording", action: onPlay)
+                Button(isPlaying ? "Pause playback" : "Play recording", action: onPlay)
                 if entry.videoFileName != nil {
                     Button("Watch screen video", action: watchVideo)
                 }
@@ -428,8 +440,7 @@ struct RecordingRow: View {
         if let id = entry.modelId, let model = ModelCatalog.model(for: id) {
             return model.nameWithSource
         }
-        let stored = entry.modelName ?? entry.modelId
-        return stored?.isEmpty == false ? stored : nil
+        return HistoryFilter.storedModelName(of: entry)
     }
 
     /// The closed row's second line: the transcript's first line, or what the
@@ -707,10 +718,11 @@ struct RecordingRow: View {
     }
 
     /// The untouched recording "Remove silence" kept beside this one. Played
-    /// under the row's id, so the row's play button stops it.
+    /// under the row's id, so the row's play button pauses it and the open
+    /// row's strip follows it.
     private func playOriginal() {
         guard let url = RecordingHistoryStore.shared.originalAudioURL(for: entry) else { return }
-        HistoryAudioPlayer.shared.play(url: url, id: entry.id)
+        HistoryAudioPlayer.shared.play(url: url, id: entry.id, expectedDuration: entry.originalAudio?.durationSeconds)
     }
 
     private func revealOriginal() {
@@ -724,17 +736,17 @@ struct RecordingRow: View {
 
     private func deleteOriginal() {
         let player = HistoryAudioPlayer.shared
-        if player.playingID == entry.id { player.stop() }
+        if player.source?.url == RecordingHistoryStore.shared.originalAudioURL(for: entry) { player.stop() }
         RecordingHistoryStore.shared.removeOriginalAudio(entryID: entry.id)
     }
 
     /// Opens the conversation's screen video in the Mac's own video player:
     /// full screen, scrubbing and picture in picture, all where the user knows
-    /// them. The row's audio stops first, as they are the same words.
+    /// them. The row's audio pauses first, as they are the same words.
     private func watchVideo() {
         guard let url = existingVideo() else { return }
         let player = HistoryAudioPlayer.shared
-        if player.playingID == entry.id { player.stop() }
+        if player.currentID == entry.id { player.pause() }
         if !NSWorkspace.shared.open(url) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
@@ -819,7 +831,7 @@ struct RecordingRow: View {
                 }
                 insightFailures
                 if let regenFailure {
-                    failureNote(regenFailure) {
+                    WarningNote(message: regenFailure) {
                         Button("Dismiss") { regenerator.dismissFailure() }
                             .buttonTier(.secondary)
                             .controlSize(.small)
@@ -838,6 +850,11 @@ struct RecordingRow: View {
     private var openContent: some View {
         let tabs = InsightTab.visible(for: entry, generator: insights, includingBuiltIns: offersInsightTabs)
         VStack(alignment: .leading, spacing: Space.s4) {
+            if !audioIsMissing {
+                HistoryPlayerStrip(entry: entry, audioURL: RecordingHistoryStore.shared.audioURL(for: entry)) {
+                    if !isSelecting { selection?.onClick() }
+                }
+            }
             if tabs.count > 1 {
                 HStack(alignment: .center, spacing: Space.s4) {
                     InsightTabBar(entry: entry, tabs: tabs, selection: tabBinding(in: tabs))
@@ -859,6 +876,9 @@ struct RecordingRow: View {
             }
         }
         .animation(motion.layout, value: shownTab(in: tabs))
+        .task(id: entry.id) {
+            audioIsMissing = !FileManager.default.fileExists(atPath: RecordingHistoryStore.shared.audioURL(for: entry).path)
+        }
     }
 
     private var askAIButton: some View {
@@ -954,7 +974,7 @@ struct RecordingRow: View {
     private var insightFailures: some View {
         ForEach(failedKinds, id: \.self) { kind in
             if let message = insights.failure(entryID: entry.id, kind: kind) {
-                failureNote(message) {
+                WarningNote(message: message) {
                     Button("Dismiss") { dismissFailure(kind) }
                         .buttonTier(.secondary)
                         .controlSize(.small)
@@ -967,23 +987,6 @@ struct RecordingRow: View {
                     }
                 }
             }
-        }
-    }
-
-    private func failureNote<Actions: View>(
-        _ message: String,
-        @ViewBuilder actions: () -> Actions
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(Typo.caption)
-                .foregroundStyle(Palette.signalWarn)
-                .accessibilityHidden(true)
-            Text(message)
-                .typo(.caption)
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            actions()
         }
     }
 

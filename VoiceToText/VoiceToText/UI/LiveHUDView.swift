@@ -56,7 +56,8 @@ private struct HUDCard: View {
             .animation(morph, value: layout)
             .animation(morph, value: state.reviewBanner)
             .onChange(of: layout) { old, new in
-                guard old.mode == new.mode, old.editorHeight != new.editorHeight else { return }
+                guard old.mode == new.mode,
+                      old.editorHeight != new.editorHeight || old.width != new.width else { return }
                 LiveHUDPanel.shared.contentHeightChanged()
             }
             .modifier(HUDPresentation(presentationCount: state.presentationCount))
@@ -140,7 +141,7 @@ private struct HUDCard: View {
             }
 
             if layout.showsEditor {
-                ReviewTextEditor(text: $state.reviewText, state: state)
+                ReviewTextEditor(text: $state.reviewText, state: state, fontSize: state.reviewTextSize)
                     .frame(height: layout.editorHeight)
                     .frame(maxWidth: .infinity)
                     // A long transcript must not collide with the banner above
@@ -148,7 +149,7 @@ private struct HUDCard: View {
                     .mask { EdgeFade() }
                     // Outside the mask, so the bottom fade cannot dim it.
                     .overlay(alignment: .bottomTrailing) {
-                        ReviewWordCount(count: state.reviewWordCount)
+                        ReviewWordCount(count: state.reviewWordCount, zoomPercent: state.reviewZoomFlash)
                     }
             }
 
@@ -193,7 +194,8 @@ private struct HUDCard: View {
             transcribingTitle: state.transcribingWaitPhase ?? "Transcribing",
             transcribingFraction: compactTranscribingFraction,
             busyAccessibilityLabel: compactBusyLabel,
-            warning: state.isTooLoud ? LiveHUDState.tooLoudMessage : nil,
+            warning: state.isTooLoud ? (LiveHUDState.tooLoudTitle, LiveHUDState.tooLoudMessage) : nil,
+            readoutBadges: state.loadingModelName.map { [.modelLoading($0)] } ?? [],
             persistentControl: .cancel(hint: HUDKeyHints.escCancel) { state.click(state.onCancel) },
             finishControl: .finish(hint: HUDKeyHints.finish) { state.click(state.onStop) }
         )
@@ -574,11 +576,21 @@ private struct EdgeFade: View {
 /// the count clears the text. Hidden while the editor is empty.
 private struct ReviewWordCount: View {
     let count: Int
+    /// Just after ⌘+, ⌘− or ⌘0: the new size, "133%", in the count's place
+    /// for a moment, shown even over an empty editor.
+    var zoomPercent: Int?
 
     @Environment(\.increaseContrast) private var increaseContrast
 
     var body: some View {
-        if count > 0 {
+        if let zoomPercent {
+            Text("\(zoomPercent)%")
+                .typo(.mono)
+                .foregroundStyle(Palette.inkMuted)
+                .padding(.trailing, ReviewTextEditor.lineFragmentPadding)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Text size \(zoomPercent) percent")
+        } else if count > 0 {
             Text(Self.label(count))
                 .typo(.caption)
                 .foregroundStyle(Palette.inkFaint(increaseContrast: increaseContrast))
@@ -639,10 +651,17 @@ private struct HUDControlRow: View {
                             Spacer(minLength: Space.s4)
                         }
                         .transition(.opacity)
+                    } else if state.loadingModelName != nil {
+                        HStack(spacing: Space.s4) {
+                            ModelLoadingCaption()
+                            Spacer(minLength: Space.s4)
+                        }
+                        .transition(.opacity)
                     }
                     Spacer(minLength: Space.s4)
                 }
                 .animation(motion.hover, value: state.isTooLoud)
+                .animation(motion.hover, value: state.loadingModelName)
                 cancelButton(title: "Cancel", hint: escCancelHint)
                 primaryButton(title: "Finish", hint: finishHint) { state.click(state.onStop) }
 
@@ -862,16 +881,19 @@ private extension LiveHUDState {
 /// to do about it, in the warning colour, beside the recording clock.
 private struct TooLoudCaption: View {
     var body: some View {
-        HStack(spacing: Space.s2) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 10, weight: .semibold))
-            Text(LiveHUDState.tooLoudMessage)
-                .typo(.captionMedium)
-                .lineLimit(1)
-        }
-        .foregroundStyle(Palette.signalWarn)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
+        HUDCaption(LiveHUDState.tooLoudMessage)
+            .fixedSize()
+    }
+}
+
+/// Beside the clock while the take's model loads (`MicFirstPolicy`): the
+/// words are being recorded, the transcription just can't start yet.
+private struct ModelLoadingCaption: View {
+    var body: some View {
+        HUDCaption("Loading model", systemImage: "hourglass", tint: Palette.inkMuted)
+            .fixedSize()
+            .help("The model is loading. \(LiveHUDState.keepTalkingHint)")
+            .accessibilityLabel("Loading model. \(LiveHUDState.keepTalkingHint)")
     }
 }
 
@@ -1047,6 +1069,9 @@ private struct ResumeTranscript: View {
     @Bindable var state: LiveHUDState
     @Environment(\.motion) private var motion
 
+    /// The review editor's size, so Resume doesn't change the text's size.
+    private var fontSize: CGFloat { state.reviewTextSize }
+
     private static let bottomAnchor = "resume-transcript-end"
 
     var body: some View {
@@ -1054,7 +1079,12 @@ private struct ResumeTranscript: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 0) {
                     composed
-                        .typo(.transcript)
+                        .font(.system(size: fontSize))
+                        .lineSpacing(Typo.extraLeading(
+                            size: fontSize,
+                            weight: .regular,
+                            target: ReviewTextSize.lineHeight(for: fontSize)
+                        ))
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, ReviewTextEditor.lineFragmentPadding)
                         .padding(.vertical, ReviewTextEditor.verticalTextInset)
@@ -1148,20 +1178,23 @@ final class ReviewEditorSizing {
         storage.addLayoutManager(manager)
     }
 
-    func naturalHeight(of text: String) -> CGFloat {
-        container.size = NSSize(width: Self.textWidth, height: .greatestFiniteMagnitude)
-        storage.setAttributedString(NSAttributedString(string: text, attributes: [.font: ReviewTextEditor.font]))
+    func naturalHeight(of text: String, fontSize: CGFloat) -> CGFloat {
+        let font = ReviewTextEditor.font(size: fontSize)
+        container.size = NSSize(width: Self.textWidth(fontSize: fontSize), height: .greatestFiniteMagnitude)
+        storage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
         manager.ensureLayout(for: container)
-        let lines = max(manager.usedRect(for: container).height, manager.defaultLineHeight(for: ReviewTextEditor.font))
+        let lines = max(manager.usedRect(for: container).height, manager.defaultLineHeight(for: font))
         // A point or two of slack: a measurement that came up short would
         // leave the last line a hair under the fade, with a scroller for it.
         return (lines + ReviewTextEditor.verticalTextInset * 2 + 2).rounded(.up)
     }
 
-    /// The editor's width inside the wide card, less a legacy scroller's,
-    /// which takes its width out of the text rather than floating over it.
-    private static var textWidth: CGFloat {
-        let width = HUDMetrics.wideWidth - HUDMetrics.inset * 2
+    /// The editor's width inside the review card at `fontSize` (wider at the
+    /// largest sizes), less a legacy scroller's, which takes its width out of
+    /// the text rather than floating over it.
+    private static func textWidth(fontSize: CGFloat) -> CGFloat {
+        let card = ReviewTextSize.cardWidth(for: fontSize, regular: HUDMetrics.wideWidth)
+        let width = card - HUDMetrics.inset * 2
         guard NSScroller.preferredScrollerStyle == .legacy else { return width }
         return width - NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
     }
@@ -1174,13 +1207,17 @@ final class ReviewEditorSizing {
 private struct ReviewTextEditor: NSViewRepresentable {
     @Binding var text: String
     let state: LiveHUDState
+    /// `LiveHUDState.reviewTextSize`, passed in so a step re-renders the editor.
+    let fontSize: CGFloat
 
     /// Where the editor's text sits inside its frame. `ResumeTranscript` pads
     /// by the same amounts, so the text doesn't jump when the card switches
     /// between review and a resumed take.
     static let verticalTextInset: CGFloat = 12
     static let lineFragmentPadding: CGFloat = 5
-    static let font = NSFont.systemFont(ofSize: 15)
+    static func font(size: CGFloat) -> NSFont {
+        NSFont.systemFont(ofSize: ReviewTextSize.clamped(size))
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = FocusOnAttachTextView.scrollableTextView()
@@ -1189,6 +1226,7 @@ private struct ReviewTextEditor: NSViewRepresentable {
             return scrollView
         }
         Self.configureTextView(textView, delegate: context.coordinator)
+        textView.font = Self.font(size: fontSize)
         textView.string = text
         textView.setSelectedRange(clampedRange(state.selectedRange, in: text))
         context.coordinator.lastSyncedText = text
@@ -1198,6 +1236,14 @@ private struct ReviewTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
+
+        // A size step: plain text, so the font covers every character, and
+        // the caret and scroll position stay where they were.
+        let font = Self.font(size: fontSize)
+        if textView.font != font {
+            textView.font = font
+            textView.typingAttributes[.font] = font
+        }
 
         // Skip resync when nothing came in from the outside — otherwise we'd
         // clobber the user's caret on every keystroke (textDidChange writes
@@ -1241,8 +1287,8 @@ private struct ReviewTextEditor: NSViewRepresentable {
     private static func configureTextView(_ textView: NSTextView, delegate: NSTextViewDelegate) {
         textView.delegate = delegate
         // The Transcript register: SF Pro 15 / line-height 21, in `ink` — not
-        // white-on-black. This is the largest body text in the app.
-        textView.font = font
+        // white-on-black. ⌘+ and ⌘− step it (`ReviewTextSize`); the caller
+        // sets the size.
         // Keeps the first and last lines out of the scroll-edge gradient.
         textView.textContainerInset = NSSize(width: 0, height: verticalTextInset)
         textView.textContainer?.lineFragmentPadding = lineFragmentPadding

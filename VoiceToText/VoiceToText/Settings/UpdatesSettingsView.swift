@@ -3,6 +3,10 @@ import SwiftUI
 
 struct UpdatesPane: View {
     @Bindable private var updater = AppUpdater.shared
+    @Bindable private var problemReport = ProblemReportRequest.shared
+    /// The available release's notes, read once per notes text rather than
+    /// on every pass of the pane.
+    @State private var releaseNotes: ReleaseNotesView.Content?
 
     var body: some View {
         PaneScaffold {
@@ -16,8 +20,9 @@ struct UpdatesPane: View {
                     .settingsRowPadding()
                 }
 
-                if case .available(let version, _, let notes) = updater.status, !notes.isEmpty {
-                    notesRow(version: version, notes: notes)
+                if case .available(let version, _, let notes) = updater.status,
+                   let releaseNotes, releaseNotes.notes == notes, !releaseNotes.isEmpty {
+                    notesRow(version: version, notes: releaseNotes)
                 }
 
                 SettingsRow(
@@ -36,13 +41,33 @@ struct UpdatesPane: View {
                 ) {
                     StarOnGitHubLink()
                 }
+
+                SettingsRow(
+                    "Report a problem",
+                    caption: "Opens a GitHub issue with details of your setup. No transcripts, audio or keys."
+                ) {
+                    Button("Report a Problem…") { problemReport.isPresented = true }
+                        .buttonTier(.secondary)
+                }
             }
+        }
+        .sheet(isPresented: $problemReport.isPresented) {
+            ProblemReportSheet()
+        }
+        .onChange(of: availableNotes, initial: true) { _, notes in
+            releaseNotes = notes.map { ReleaseNotesView.Content(notes: $0) }
         }
         .onChange(of: updater.status) { old, new in
             // A check's result lands in the status line; say it aloud too.
             guard old == .checking, new != .checking else { return }
             AccessibilityNotification.Announcement(statusLine(now: .now).text).post()
         }
+    }
+
+    /// The notes of the release `status` offers, if it offers one.
+    private var availableNotes: String? {
+        guard case .available(_, _, let notes) = updater.status else { return nil }
+        return notes
     }
 
     // MARK: - Version row
@@ -75,6 +100,7 @@ struct UpdatesPane: View {
                 .fixedSize()
         }
         .settingsRowPadding()
+        .settingsAnchor(SettingsIndex.Anchor.version)
         .settingsDividerInset(FormMetrics.rowHorizontalPadding + Self.iconSize + Space.s5)
     }
 
@@ -218,16 +244,20 @@ struct UpdatesPane: View {
         }
     }
 
-    private func notesRow(version: String, notes: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
+    /// The available release's notes, rendered, and a link to its page on
+    /// GitHub. Absent when the notes had nothing to show (older releases'
+    /// generated notes were often only a "Full Changelog" link).
+    private func notesRow(version: String, notes: ReleaseNotesView.Content) -> some View {
+        VStack(alignment: .leading, spacing: Space.s3) {
             Text("What's new in \(version)")
                 .typo(.body)
                 .foregroundStyle(Palette.ink)
-            Text(notes)
-                .typo(.caption)
-                .foregroundStyle(Palette.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            ReleaseNotesView(content: notes)
+            ExternalLink(
+                "Full release notes",
+                destination: updater.availableReleasePage ?? AppUpdater.releasesPageURL,
+                font: Typo.caption
+            )
         }
         .settingsRowPadding()
     }

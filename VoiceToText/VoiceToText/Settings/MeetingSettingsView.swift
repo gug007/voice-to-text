@@ -36,6 +36,13 @@ struct MeetingsPane: View {
     /// The same key `CallPromptController` reads; each switch is handed to it,
     /// so the watching starts or stops at once.
     @AppStorage(CallPromptSetting.defaultsKey) private var suggestsOnCalls = CallPromptSetting.defaultValue
+    /// Under it, and handed over the same way.
+    @AppStorage(CallEndPromptSetting.defaultsKey) private var offersStopWhenCallEnds = CallEndPromptSetting.defaultValue
+    /// Discard's confirmation, for a recording past
+    /// `ConversationDiscardPolicy.confirmationThreshold`, and the length it
+    /// names, read when Discard was pressed.
+    @State private var confirmingDiscard = false
+    @State private var discardLength: TimeInterval = 0
     /// The microphone a conversation will record from, for the recorder's
     /// inputs line. Re-read when the preference announces a change.
     @State private var micPreference = MicrophonePreference.stored(in: .standard)
@@ -85,6 +92,7 @@ struct MeetingsPane: View {
             conversationsList
         }
         .animation(motion.layout, value: controller.state)
+        .animation(motion.layout, value: controller.discarded)
         .animation(motion.layout, value: conversations)
         .animation(motion.layout, value: controller.capture)
         // The whole pane is a drop target for a single audio/video file.
@@ -117,7 +125,17 @@ struct MeetingsPane: View {
             controller.dismissError()
             player.stop()
         }
-        .overlay { UndoDeletionBar(store: store) }
+        .overlay { UndoDeletionBar(store: store, takesCommandZ: !discardTakesCommandZ) }
+    }
+
+    /// Whether the discard notice's Undo holds ⌘Z: it's up, and no deletion
+    /// toast newer than it is. With both up, the newer one takes the key.
+    private var discardTakesCommandZ: Bool {
+        guard let discarded = controller.discarded else { return false }
+        // `pendingDeletionCountdown` isn't observed; `pendingDeletion`, which
+        // changes with it, is.
+        guard store.pendingDeletion != nil, let deletion = store.pendingDeletionCountdown else { return true }
+        return discarded.countdown.startedAt > deletion.startedAt
     }
 
     /// What the choice on the card means, or what is being recorded now.
@@ -232,13 +250,23 @@ struct MeetingsPane: View {
                     caption: "Zoom, Teams, FaceTime, Webex, Slack, Discord and browser calls. Nothing records until you click Record.",
                     isOn: $suggestsOnCalls
                 )
+                if suggestsOnCalls {
+                    SettingsRow(
+                        "Offer to stop when the call ends",
+                        caption: "Asks once the call app lets go of the microphone and the recording goes quiet. Without an answer, the recording stops and is transcribed after a minute.",
+                        isOn: $offersStopWhenCallEnds
+                    )
+                }
                 hudRow
             }
         }
         .animation(motion.layout, value: optionsExpanded)
         .animation(motion.layout, value: controller.isBusy)
         .animation(motion.layout, value: removeSilence)
+        .animation(motion.layout, value: suggestsOnCalls)
         .onChange(of: suggestsOnCalls) { _, _ in CallPromptController.shared.applySetting() }
+        .onChange(of: offersStopWhenCallEnds) { _, _ in CallPromptController.shared.applySetting() }
+        .settingsDisclosure(SettingsIndex.Disclosure.recordingOptions, isExpanded: $optionsExpanded)
     }
 
     /// The whole row is the disclosure button, chevron on the leading side.
@@ -429,6 +457,23 @@ struct MeetingsPane: View {
                 }
             }
         }
+        // On the card rather than on Discard, which goes when the recording
+        // stops: from the HUD, the shortcut or the iPhone while this is up.
+        .confirmationDialog(
+            ConversationDiscardPolicy.confirmationTitle(recordedSeconds: discardLength),
+            isPresented: $confirmingDiscard,
+            titleVisibility: .visible
+        ) {
+            Button("Discard", role: .destructive) {
+                Task { await controller.discard() }
+            }
+            Button("Keep Recording", role: .cancel) {}
+        } message: {
+            Text(ConversationDiscardPolicy.confirmationMessage)
+        }
+        .onChange(of: isRecording) { _, recording in
+            if !recording { confirmingDiscard = false }
+        }
     }
 
     /// "● Ready" on one baseline, the inputs and model under it — all on the
@@ -538,6 +583,7 @@ struct MeetingsPane: View {
         .fixedSize()
         .help("Choose whether a conversation also records a video of your screen")
         .accessibilityHint("Screen + Audio also records a video of your screen")
+        .settingsAnchor(SettingsIndex.Anchor.capture, style: .control)
     }
 
     /// The screen video failed and the audio didn't: say so where the clock is
@@ -576,6 +622,11 @@ struct MeetingsPane: View {
                 }
                 .buttonTier(.secondary)
                 .help("Transcribe an audio or video file already on this Mac. You can also drop one on this pane.")
+
+                if let discarded = controller.discarded {
+                    Spacer(minLength: Space.s4)
+                    discardedNotice(discarded)
+                }
             }
         case .recording:
             actionRow(verb: "to stop and transcribe") {
@@ -598,15 +649,42 @@ struct MeetingsPane: View {
                 // throws it away.
                 Spacer(minLength: Space.s4)
 
-                Button("Cancel") {
-                    Task { await controller.cancel() }
+                Button("Discard", role: .destructive) {
+                    let length = controller.elapsed
+                    if ConversationDiscardPolicy.needsConfirmation(recordedSeconds: length) {
+                        discardLength = length
+                        confirmingDiscard = true
+                    } else {
+                        Task { await controller.discard() }
+                    }
                 }
-                .buttonTier(.secondary)
-                .help("Stop and discard this recording")
+                .buttonTier(.destructive)
+                .help("Stop and throw this recording away. You can undo for \(Int(ConversationDiscardPolicy.undoSeconds)) seconds.")
             }
         case .transcribing, .importing:
             EmptyView()
         }
+    }
+
+    /// Where Discard was, once it has been pressed: Undo, its ring draining
+    /// the window the audio is kept for. Undo files the recording in History
+    /// untranscribed, as Stop & Save would. The pointer on it holds the
+    /// window, as it holds the toast's.
+    private func discardedNotice(_ discarded: MeetingController.DiscardedRecording) -> some View {
+        HStack(spacing: Space.s4) {
+            Text("Discarded")
+                .typo(.caption)
+                .foregroundStyle(Palette.inkMuted)
+            UndoButton(countdown: discarded.countdown, takesCommandZ: discardTakesCommandZ) {
+                Task { await controller.undoDiscard() }
+            }
+            .help("Bring the \(discarded.duration.formattedClock) recording back and save it to History without a transcript (⌘Z)")
+            .accessibilityLabel("Undo discard")
+            .accessibilityHint("Saves the \(discarded.duration.formattedClock) recording to History without a transcript")
+        }
+        .fixedSize()
+        .undoNotice(countdown: discarded.countdown, announcing: "Conversation discarded")
+        .transition(.opacity)
     }
 
     /// The buttons, and under them the shortcut as one caption line.

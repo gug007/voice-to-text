@@ -7,7 +7,7 @@ import SwiftUI
 // label and the search haystack — so typing what you can see on the row always
 // matches it.
 
-enum RecordingDateFormat {
+nonisolated enum RecordingDateFormat {
     /// What the row shows: "Today at 3:42 PM", "Aug 2, 2026 at 9:10 AM".
     static func rowLabel(_ date: Date) -> String {
         rowFormatter.string(from: date)
@@ -71,24 +71,24 @@ enum RecordingDateFormat {
 enum HistorySearch {
     /// Case- and diacritic-insensitive, per the brief. `.caseInsensitive`
     /// alone would miss "Munchen" → "München".
-    static let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    nonisolated static let options = SearchSnippet.options
 
     /// What a recording without a transcript is labelled in its row, and so
     /// what a search for one should match.
-    static let notTranscribedLabel = "Not transcribed"
+    nonisolated static let notTranscribedLabel = "Not transcribed"
 
     /// The same for a recording saved without one on purpose (Stop & Save).
     /// It still contains "Not transcribed", so one search finds both.
-    static let notTranscribedYetLabel = "Not transcribed yet"
+    nonisolated static let notTranscribedYetLabel = "Not transcribed yet"
 
-    static func label(for status: RecordingHistoryEntry.Status) -> String {
+    nonisolated static func label(for status: RecordingHistoryEntry.Status) -> String {
         status.kind == .deferred ? notTranscribedYetLabel : notTranscribedLabel
     }
 
     /// The reason shown for a row an older build saved with only a
     /// placeholder and no `status`: nothing recorded why, so the row can't
     /// say more than this.
-    static let savedWithoutTranscriptReason = "This recording was saved without a transcript."
+    nonisolated static let savedWithoutTranscriptReason = "This recording was saved without a transcript."
 
     /// What a recording without a transcript says about itself — in its row
     /// and to search. Its own `status`, or, for an older build's placeholder
@@ -96,7 +96,7 @@ enum HistorySearch {
     /// one, so that row is offered "Transcribe with…" like any other instead
     /// of passing its placeholder off as a transcript. Nil for a row with a
     /// real transcript.
-    static func untranscribedStatus(of entry: RecordingHistoryEntry) -> RecordingHistoryEntry.Status? {
+    nonisolated static func untranscribedStatus(of entry: RecordingHistoryEntry) -> RecordingHistoryEntry.Status? {
         if let status = entry.status { return status }
         guard entry.transcriptIsPlaceholder else { return nil }
         return .init(kind: .failed, message: savedWithoutTranscriptReason)
@@ -105,7 +105,7 @@ enum HistorySearch {
     /// A query splits on whitespace into terms, and **all** terms must match —
     /// so "kara budget" finds the recording where Kara talked about the budget,
     /// not every recording mentioning either.
-    static func terms(in query: String) -> [String] {
+    nonisolated static func terms(in query: String) -> [String] {
         query.split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
@@ -115,13 +115,13 @@ enum HistorySearch {
 
     /// Narrows `entries` to those matching every term in `query`. An empty or
     /// whitespace-only query returns the input untouched.
-    static func filter(_ entries: [RecordingHistoryEntry], query: String) -> [RecordingHistoryEntry] {
+    nonisolated static func filter(_ entries: [RecordingHistoryEntry], query: String) -> [RecordingHistoryEntry] {
         let terms = terms(in: query)
         guard !terms.isEmpty else { return entries }
         return entries.filter { matches($0, terms: terms) }
     }
 
-    static func matches(_ entry: RecordingHistoryEntry, terms: [String]) -> Bool {
+    nonisolated static func matches(_ entry: RecordingHistoryEntry, terms: [String]) -> Bool {
         guard !terms.isEmpty else { return true }
         let stored = storedFields(of: entry)
         // The date fields are the only expensive ones (two `DateFormatter`
@@ -161,7 +161,7 @@ enum HistorySearch {
     /// Returned as separate fields rather than one joined string so a match
     /// can't straddle two of them, and so nothing is copied — Swift strings are
     /// COW, so this array is a handful of references.
-    static func storedFields(of entry: RecordingHistoryEntry) -> [String] {
+    nonisolated static func storedFields(of entry: RecordingHistoryEntry) -> [String] {
         var fields: [String] = [entry.transcript]
         if let status = untranscribedStatus(of: entry) {
             fields.append(contentsOf: statusFields(of: status))
@@ -192,7 +192,7 @@ enum HistorySearch {
     /// balance is worded "out of credit", so the other words people search
     /// for one by — "quota", "billing" — are added for a reason that names any
     /// of them.
-    static func statusFields(of status: RecordingHistoryEntry.Status) -> [String] {
+    nonisolated static func statusFields(of status: RecordingHistoryEntry.Status) -> [String] {
         var fields = [status.message, label(for: status), status.kind.rawValue]
         if balanceTerms.contains(where: { status.message.range(of: $0, options: options) != nil }) {
             fields.append(balanceTerms.joined(separator: " "))
@@ -200,12 +200,12 @@ enum HistorySearch {
         return fields
     }
 
-    static let balanceTerms = ["quota", "credit", "balance", "billing"]
+    nonisolated static let balanceTerms = ["quota", "credit", "balance", "billing"]
 
     /// The date, both as the row writes it ("Yesterday at 22:05") and in its
     /// absolute form ("Monday, 3 August 2026") — so "yesterday" and "august"
     /// both find the same recording.
-    static func dateFields(of entry: RecordingHistoryEntry) -> [String] {
+    nonisolated static func dateFields(of entry: RecordingHistoryEntry) -> [String] {
         [
             RecordingDateFormat.rowLabel(entry.createdAt),
             RecordingDateFormat.searchable(entry.createdAt)
@@ -226,36 +226,13 @@ enum HistorySearch {
         let terms = terms(in: query)
         guard !terms.isEmpty else { return attributed }
         for term in terms {
-            for found in ranges(of: term, in: text) {
+            for found in SearchSnippet.ranges(of: term, in: text) {
                 guard let range = Range(found, in: attributed) else { continue }
                 attributed[range].backgroundColor = Palette.accent.opacity(0.22)
                 attributed[range].foregroundColor = Palette.ink
             }
         }
         return attributed
-    }
-
-    /// Every occurrence of `term` in `text`, left to right. Overlapping matches
-    /// are impossible here because the search resumes past each hit.
-    static func ranges(of term: String, in text: String) -> [Range<String.Index>] {
-        guard !term.isEmpty else { return [] }
-        var found: [Range<String.Index>] = []
-        var searchStart = text.startIndex
-        while searchStart < text.endIndex,
-              let range = text.range(
-                of: term,
-                options: options,
-                range: searchStart..<text.endIndex
-              ) {
-            found.append(range)
-            // A diacritic-insensitive match can be shorter than the term but
-            // never empty; the `index(after:)` arm is a non-termination guard,
-            // not an expected path.
-            searchStart = range.upperBound > range.lowerBound
-                ? range.upperBound
-                : text.index(after: range.lowerBound)
-        }
-        return found
     }
 }
 
@@ -273,7 +250,8 @@ struct HistorySection: Identifiable {
 /// that makes a 200-row list readable at all, and the thing search collapses
 /// into a single "Results · N" run.
 enum HistoryDateGrouping {
-    /// `entries` must already be newest-first (the store's invariant); order is
+    /// `entries` must already be in display order — newest-first, the store's
+    /// invariant, or oldest-first when History's sort asks for it; order is
     /// preserved within and across sections.
     static func sections(
         of entries: [RecordingHistoryEntry],

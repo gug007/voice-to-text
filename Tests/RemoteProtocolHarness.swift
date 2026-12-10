@@ -23,6 +23,11 @@ struct RemoteProtocolHarness {
         try framesResponses()
         try matchesRoutes()
         try readsQueryValues()
+        try versionsFullTextSearch()
+        try routesSearch()
+        try carriesSearchTextIntact()
+        try findsWhereEachConversationMatched()
+        try searchResultsRoundTrip()
         try sanitisesHostNames()
         try decodesTailnetStatus()
         try allowsOnlyTheSameUser()
@@ -272,6 +277,111 @@ struct RemoteProtocolHarness {
         try expect(RemoteRoute.match(method: "GET", path: "/v1/conversations/\(id.uuidString)/audio/x") == .failure(.notFound), "a deeper path")
         try expect(RemoteRoute.match(method: "GET", path: "/") == .failure(.notFound), "the root")
         try expect(RemoteRoute.match(method: "GET", path: "/v1/conversations/../status") == .failure(.notFound), "no path tricks")
+    }
+
+    // MARK: - Search
+
+    private static func versionsFullTextSearch() throws {
+        try expect(RemoteProtocol.version >= RemoteProtocol.Since.fullTextSearch, "this Mac answers full-text search")
+        try expect(RemoteProtocol.Since.fullTextSearch > 1, "a version-1 Mac predates it, so the phone falls back")
+        let older = Data(#"{"state":"idle","elapsed":0,"mac":"Studio","appVersion":"0.3.19","protocol":1}"#.utf8)
+        let status = try RemoteProtocol.makeDecoder().decode(RemoteStatus.self, from: older)
+        try expect(status.protocol < RemoteProtocol.Since.fullTextSearch, "an older Mac's status says so")
+    }
+
+    private static func routesSearch() throws {
+        try expect(RemoteRoute.match(method: "GET", path: "/v1/conversations/search") == .success(.searchConversations), "search")
+        try expect(RemoteRoute.match(method: "GET", path: RemoteProtocol.Path.searchConversations) == .success(.searchConversations), "search by constant")
+        try expect(RemoteRoute.match(method: "POST", path: RemoteProtocol.Path.searchConversations) == .failure(.methodNotAllowed), "search is GET only")
+        try expect(RemoteRoute.match(method: "GET", path: "/v1/conversations/search/") == .failure(.notFound), "no trailing slash")
+        try expect(RemoteRoute.match(method: "GET", path: "/v1/conversations/Search") == .failure(.notFound), "case-sensitive")
+        guard case .complete(let request) = RemoteHTTPParser.parse(Data("GET \(RemoteProtocol.Path.search(for: "budget")) HTTP/1.1\r\nHost: mac\r\n\r\n".utf8)) else {
+            throw RemoteProtocolHarnessFailure(description: "a search request parses")
+        }
+        try expect(RemoteRoute.match(method: request.method, path: request.path) == .success(.searchConversations), "the query isn't part of the path")
+    }
+
+    private static func carriesSearchTextIntact() throws {
+        for text in ["budget", "kara budget", "a+b", "Q&A", "100% #1 ?x=y", "Café Ünïcode", "日本語", "👍🏽 ok", "%2B", "  padded  "] {
+            let target = RemoteProtocol.Path.search(for: text)
+            try expect(!target.contains(" ") && !target.contains("#"), "\(text) is encoded: \(target)")
+            guard case .complete(let request) = RemoteHTTPParser.parse(Data("GET \(target) HTTP/1.1\r\nHost: mac\r\n\r\n".utf8)) else {
+                throw RemoteProtocolHarnessFailure(description: "\(text) parses")
+            }
+            try expect(RemoteProtocol.searchText(fromQueryValue: request.queryValue("q")) == text, "\(text) arrives as typed")
+        }
+        try expect(RemoteProtocol.searchText(fromQueryValue: "kara+budget") == "kara budget", "a form-encoded space")
+        try expect(RemoteProtocol.searchText(fromQueryValue: nil) == nil, "no q")
+        try expect(RemoteProtocol.searchText(fromQueryValue: "") == nil, "an empty q")
+        try expect(RemoteProtocol.searchText(fromQueryValue: "+%20") == nil, "only spaces")
+        try expect(RemoteProtocol.searchText(fromQueryValue: "%E0%A4") == nil, "a malformed escape")
+    }
+
+    private static func findsWhereEachConversationMatched() throws {
+        let transcript = String(repeating: "We went over the schedule again. ", count: 30) + "Then Kara raised the budget for Munich." + String(repeating: " More schedule talk.", count: 20)
+        let spoken = RemoteSearchHit.make(entry: entry(at: 0, transcript: transcript), terms: ["budget"])
+        try expect(spoken.field == .transcript && spoken.label == nil, "a spoken match is in the transcript")
+        try expect(spoken.snippet.contains("raised the budget for Munich") && spoken.snippet.hasPrefix("\u{2026}"), "the words around it: \(spoken.snippet)")
+        guard let location = spoken.matchLocation, let length = spoken.matchLength else {
+            throw RemoteProtocolHarnessFailure(description: "a transcript hit has a range")
+        }
+        try expect((spoken.snippet as NSString).substring(with: NSRange(location: location, length: length)) == "budget", "the range marks it")
+
+        let both = RemoteSearchHit.make(entry: entry(at: 0, transcript: transcript), terms: ["munich", "kara"])
+        let bothRange = NSRange(location: both.matchLocation ?? 0, length: both.matchLength ?? 0)
+        try expect((both.snippet as NSString).substring(with: bothRange) == "Kara", "the earliest of several terms")
+
+        let summary = TranscriptSummary(text: "Billing moves to the new provider in May.", generatedAt: Date(), modelId: nil, sourceDigest: "x")
+        let summarized = RemoteSearchHit.make(entry: entry(at: 0, transcript: "So, the thing with the invoices.", summary: summary), terms: ["billing"])
+        try expect(summarized.field == .summary && summarized.snippet == summary.text, "a match only in the summary shows the summary")
+
+        let items = TranscriptActionItems(
+            items: [ActionItem(id: UUID(), text: "Send the deck", owner: "Priya", due: nil, isDone: false)],
+            generatedAt: Date(), modelId: nil, sourceDigest: "x"
+        )
+        let owned = RemoteSearchHit.make(entry: entry(at: 0, actionItems: items), terms: ["priya"])
+        try expect(owned.field == .actionItems && owned.snippet == "Priya", "an action item's owner")
+
+        let custom = CustomInsight(title: "Meeting Minutes", instruction: "Write minutes", text: "Attendees agreed on the Lisbon offsite.", generatedAt: Date(), modelId: nil, sourceDigest: "x")
+        let withCustom = RecordingHistoryEntry(
+            id: UUID(), createdAt: Date(timeIntervalSince1970: 0), transcript: "Hello there.", audioFileName: "a.wav",
+            durationSeconds: 10, sampleRate: 16000, modelId: nil, modelName: nil, source: .meeting, customInsights: [custom]
+        )
+        let minutes = RemoteSearchHit.make(entry: withCustom, terms: ["lisbon"])
+        try expect(minutes.field == .customResult && minutes.label == "Meeting Minutes", "a custom result is labelled with its title")
+        try expect(minutes.snippet.contains("Lisbon"), "and shows its text")
+
+        let dated = RemoteSearchHit.make(entry: entry(at: 0, transcript: "Nothing to see."), terms: ["august"])
+        try expect(dated.field == .other && dated.snippet.isEmpty && dated.matchLocation == nil, "a match outside the text has no passage")
+
+        let failed = RemoteSearchHit.make(
+            entry: entry(at: 0, transcript: RecordingHistoryEntry.placeholderTranscript, status: .init(kind: .failed, message: "No key")),
+            terms: ["audio"]
+        )
+        try expect(failed.field == .other && failed.snippet.isEmpty, "a placeholder transcript is never quoted")
+        try expect(failed.conversation.isUntranscribed, "the row still says untranscribed")
+    }
+
+    private static func searchResultsRoundTrip() throws {
+        let older = entry(at: 1_000, transcript: "budget one")
+        let newer = entry(at: 2_000, transcript: "budget two")
+        let results = RemoteSearchResults(hits: [newer, older].map { RemoteSearchHit.make(entry: $0, terms: ["budget"]) })
+        try expect(results.hits.map(\.id) == [newer.id, older.id], "in the order found")
+
+        let data = try RemoteProtocol.makeEncoder().encode(results)
+        let back = try RemoteProtocol.makeDecoder().decode(RemoteSearchResults.self, from: data)
+        try expect(back == results, "the results round-trip")
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let first = (object?["hits"] as? [[String: Any]])?.first
+        try expect(first?["field"] as? String == "transcript", "the field is a plain string")
+        try expect(first?["snippet"] as? String == "budget two", "the snippet")
+        try expect((first?["conversation"] as? [String: Any])?["id"] as? String == newer.id.uuidString, "the conversation row is nested")
+
+        let json = String(decoding: data, as: UTF8.self)
+        try expect(json.contains(#""field":"transcript""#), "the field as encoded")
+        let future = json.replacingOccurrences(of: #""field":"transcript""#, with: #""field":"slides""#)
+        let lenient = try RemoteProtocol.makeDecoder().decode(RemoteSearchResults.self, from: Data(future.utf8))
+        try expect(lenient.hits.first?.field == .other, "a field from a newer Mac reads as other")
     }
 
     private static func readsQueryValues() throws {

@@ -509,6 +509,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         // With the Dock icon hidden there is no app menu, so this is the
         // only way to the About panel.
         menu.addItem(item(title: "About VoiceToText", symbol: "info.circle", action: #selector(showAbout)))
+        menu.addItem(item(title: "Report a Problem…", symbol: "exclamationmark.bubble", action: #selector(reportProblem)))
         menu.addItem(item(title: "Star on GitHub", symbol: "star", action: #selector(starOnGitHub)))
         // The quiet half of the update offer: only the first check of a
         // session prompts, so an update found later waits here (and on the
@@ -981,13 +982,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     /// Stop & Save. Like the shortcut's stop, an ending that failed opens the
     /// pane: the menu is closed by then and nothing else would say so.
     @objc private func stopAndSaveConversation() {
-        Task { @MainActor in
-            let meeting = MeetingController.shared
-            await meeting.stopAndSave()
-            if case .error = meeting.state {
-                WindowOpener.shared.showMain(section: .meetings)
-            }
-        }
+        Task { @MainActor in await MeetingController.shared.stopFromAnotherApp(transcribe: false) }
     }
 
     @objc private func transcribeFile() {
@@ -999,6 +994,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     @objc private func showAbout() {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    /// The report sheet lives on the Updates pane, so the window opens there.
+    @objc private func reportProblem() {
+        WindowOpener.shared.showMain(section: .updates)
+        ProblemReportRequest.shared.isPresented = true
     }
 
     @objc private func starOnGitHub() {

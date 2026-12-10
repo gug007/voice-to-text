@@ -15,6 +15,7 @@ struct IPhonePane: View {
                     ExternalLink("App Store", destination: Self.appStoreURL)
                 }
                 .settingsRowPadding()
+                .settingsAnchor(SettingsIndex.Anchor.iPhoneApp)
             }
             RemoteControlGroup()
         }
@@ -42,7 +43,9 @@ struct RemoteControlGroup: View {
                     caption: "Hear the conversation on your iPhone while this Mac records it. The Mac shows when an iPhone is listening.",
                     isOn: $remote.liveListenEnabled
                 )
+                // Whatever state it is in, and whatever its title says.
                 accountRow
+                    .settingsAnchor(SettingsIndex.Anchor.tailscale)
                 if remote.tailnet.state.isRunning {
                     connectionRow
                 }

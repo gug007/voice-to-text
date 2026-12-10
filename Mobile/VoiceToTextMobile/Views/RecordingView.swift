@@ -7,6 +7,8 @@ struct RecordingView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDiscard = false
+    @State private var refusedResumes = 0
+    @AppStorage(Recorder.resumeAfterInterruptionsKey) private var resumesAfterInterruptions = true
 
     var body: some View {
         let recorder = Recorder.shared
@@ -29,6 +31,15 @@ struct RecordingView: View {
         .animation(reduceMotion ? nil : .snappy, value: recorder.markers.count)
         .sensoryFeedback(trigger: recorder.markers.count, Self.markFeedback)
         .sensoryFeedback(trigger: recorder.phase, Self.pauseFeedback)
+        .onChange(of: recorder.phase) { old, new in
+            let announcement = InterruptionCopy.announcement(
+                from: old,
+                to: new,
+                resumesAutomatically: resumesAfterInterruptions,
+                clock: DurationFormat.clock(recorder.markers.last ?? recorder.elapsed)
+            )
+            if let announcement { AccessibilityNotification.Announcement(announcement).post() }
+        }
         .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Discard recording", role: .destructive) {
                 recorder.cancel()
@@ -39,19 +50,15 @@ struct RecordingView: View {
             Text("The audio recorded so far will be deleted.")
         }
         .interactiveDismissDisabled()
+        .frame(maxWidth: ReadableWidth.recorder)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground))
     }
 
     @ViewBuilder
     private func meterSection(_ recorder: Recorder) -> some View {
         let capturing = recorder.phase == .recording
-        HStack(spacing: 8) {
-            Circle()
-                .fill(capturing ? Palette.live : Color.secondary)
-                .frame(width: 10, height: 10)
-            Text(capturing ? "Recording" : "Paused")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-        }
+        status(recorder.phase)
 
         Text(DurationFormat.clock(recorder.elapsed))
             .font(.system(size: 72, weight: .semibold, design: .rounded))
@@ -61,10 +68,15 @@ struct RecordingView: View {
             .padding(.top, 8)
             .accessibilityLabel("Elapsed time \(DurationFormat.clock(recorder.elapsed))")
 
+        if let input = recorder.input {
+            MicrophoneChip(recorder: recorder, input: input)
+                .padding(.top, 10)
+        }
+
         LevelMeter(levels: recorder.levels)
             .frame(height: 72)
             .padding(.horizontal, 36)
-            .padding(.top, 28)
+            .padding(.top, recorder.input == nil ? 28 : 18)
 
         if !recorder.markers.isEmpty {
             MarkerChips(markers: recorder.markers)
@@ -78,6 +90,50 @@ struct RecordingView: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 36)
             .padding(.top, recorder.markers.isEmpty ? 20 : 12)
+
+        if recorder.phase.isInterrupted {
+            Button("Resume Now") { resumeNow(recorder) }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .padding(.top, 14)
+                .sensoryFeedback(.error, trigger: refusedResumes)
+                .accessibilityHint("Starts recording again")
+        }
+    }
+
+    /// iOS refuses the microphone while a call is still on; say so, since
+    /// the screen doesn't change.
+    private func resumeNow(_ recorder: Recorder) {
+        recorder.resume()
+        guard case .interrupted(let cause, _) = recorder.phase else { return }
+        refusedResumes += 1
+        AccessibilityNotification.Announcement(InterruptionCopy.refusal(cause)).post()
+    }
+
+    @ViewBuilder
+    private func status(_ phase: Recorder.Phase) -> some View {
+        if case .interrupted(let cause, _) = phase {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .accessibilityHidden(true)
+                Text(InterruptionCopy.title(cause))
+                    .multilineTextAlignment(.center)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.live)
+            .padding(.horizontal, 24)
+        } else {
+            let capturing = phase == .recording
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(capturing ? Palette.live : Color.secondary)
+                    .frame(width: 10, height: 10)
+                Text(capturing ? "Recording" : "Paused")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func controls(_ recorder: Recorder) -> some View {
@@ -118,14 +174,17 @@ struct RecordingView: View {
     }
 
     nonisolated private static func pauseFeedback(_ old: Recorder.Phase, _ new: Recorder.Phase) -> SensoryFeedback? {
-        let paused = old == .recording && new == .paused
-        let resumed = old == .paused && new == .recording
-        return paused || resumed ? .impact(weight: .medium) : nil
+        switch (old, new) {
+        case (.recording, .paused), (.paused, .recording), (.interrupted, .recording): return .impact(weight: .medium)
+        case (.recording, .interrupted): return .warning
+        default: return nil
+        }
     }
 
     private func hint(_ phase: Recorder.Phase) -> String {
         switch phase {
-        case .interrupted: return "Another app took the microphone. What was recorded so far is safe."
+        case .interrupted(let cause, let awaitingEnd):
+            return InterruptionCopy.hint(cause, awaitingEnd: awaitingEnd, resumesAutomatically: resumesAfterInterruptions)
         case .paused: return "Nothing is recorded while paused."
         case .idle, .recording: return "Keeps recording when the screen is locked"
         }
@@ -149,13 +208,17 @@ struct RecordingView: View {
             }
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(.record)
         .accessibilityLabel("Stop and transcribe")
     }
 
+    /// An interrupted take offers Pause too, so it stays stopped when the
+    /// interruption ends; Resume Now sits under the hint.
     private func pauseButton(_ recorder: Recorder) -> some View {
-        let capturing = recorder.phase == .recording
-        return SideControl(title: capturing ? "Pause" : "Resume") {
-            if capturing {
+        let interrupted = recorder.phase.isInterrupted
+        let canPause = recorder.phase == .recording || interrupted
+        return SideControl(title: canPause ? "Pause" : "Resume") {
+            if canPause {
                 Image(systemName: "pause.fill")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Color.primary)
@@ -165,9 +228,10 @@ struct RecordingView: View {
                     .frame(width: 18, height: 18)
             }
         } action: {
-            capturing ? recorder.pause() : recorder.resume()
+            canPause ? recorder.pause() : recorder.resume()
         }
-        .accessibilityLabel(capturing ? "Pause recording" : "Resume recording")
+        .accessibilityLabel(canPause ? "Pause recording" : "Resume recording")
+        .accessibilityHint(interrupted ? "Keeps it stopped when the interruption ends" : "")
     }
 
     private func markButton(_ recorder: Recorder) -> some View {
@@ -246,6 +310,47 @@ private struct MarkerChips: View {
             }
         }
         .fixedSize()
+    }
+}
+
+/// The microphone recording now. A tap lists the others iOS can record
+/// from, with a check on this one.
+private struct MicrophoneChip: View {
+    let recorder: Recorder
+    let input: MicrophoneInput
+
+    var body: some View {
+        let name = input.name(on: ThisDevice.name)
+        Menu {
+            Picker("Microphone", selection: choice) {
+                ForEach(recorder.inputs) { option in
+                    Label(option.name(on: ThisDevice.name), systemImage: option.symbol(on: ThisDevice.name))
+                        .tag(option.id)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: input.symbol(on: ThisDevice.name))
+                Text(name)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+        }
+        .padding(.horizontal, 36)
+        .accessibilityLabel("Microphone")
+        .accessibilityValue(name)
+        .accessibilityHint("Chooses which microphone records")
+    }
+
+    private var choice: Binding<String> {
+        Binding(get: { input.id }, set: { recorder.chooseInput($0) })
     }
 }
 

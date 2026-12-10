@@ -52,6 +52,7 @@ struct PlayerScrollView<Content: View>: View {
                     MiniPlayer(player: player) {
                         withAnimation(reduceMotion ? nil : .smooth) { scroll.scrollTo(edge: .top) }
                     }
+                    .frame(maxWidth: ReadableWidth.miniPlayer)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -70,6 +71,7 @@ struct PlayerCard: View {
     var markers: [Double] = []
 
     @Environment(PlayerDock.self) private var dock: PlayerDock?
+    @Environment(\.playbackShortcutEnabled) private var spacePlays
     @State private var scrubLabel: String?
     @State private var showSpeed = false
 
@@ -99,7 +101,7 @@ struct PlayerCard: View {
             .foregroundStyle(.secondary)
             HStack(spacing: 28) {
                 SkipButton(player: player, direction: .backward)
-                PlayPauseButton(player: player)
+                PlayPauseButton(player: player, shortcut: spacePlays ? KeyboardShortcut(.space, modifiers: []) : nil)
                 SkipButton(player: player, direction: .forward)
             }
             .frame(maxWidth: .infinity)
@@ -358,6 +360,8 @@ struct PlayPauseButton: View {
     let player: RecordingPlayer
     var diameter: CGFloat = 60
     var iconSize: CGFloat = 24
+    /// Space, on the player card only: one button per screen may own it.
+    var shortcut: KeyboardShortcut?
 
     var body: some View {
         Button {
@@ -373,6 +377,7 @@ struct PlayPauseButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(PressScaleStyle())
+        .keyboardShortcut(shortcut)
         .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
     }
 }

@@ -57,12 +57,11 @@ struct RecordingSectionsList: View {
                     dateStyle: .forSection(id: section.id),
                     highlight: highlight,
                     selection: selection,
-                    isPlaying: { player.playingID == $0.id },
                     onPlay: { entry in
                         player.toggle(url: store.audioURL(for: entry), id: entry.id)
                     },
                     onDelete: { entry in
-                        if player.playingID == entry.id { player.stop() }
+                        if player.currentID == entry.id { player.stop() }
                         store.delete(id: entry.id)
                     },
                     onToggleFavorite: { entry in store.toggleFavorite(id: entry.id) },
@@ -101,7 +100,6 @@ struct RecordingsList: View {
     var dateStyle: RecordingRowDateStyle = .full
     var highlight: String = ""
     var selection: ((RecordingHistoryEntry) -> RecordingRowSelection)? = nil
-    let isPlaying: (RecordingHistoryEntry) -> Bool
     let onPlay: (RecordingHistoryEntry) -> Void
     let onDelete: (RecordingHistoryEntry) -> Void
     let onToggleFavorite: (RecordingHistoryEntry) -> Void
@@ -123,7 +121,6 @@ struct RecordingsList: View {
         ) { entry in
             RecordingRow(
                 entry: entry,
-                isPlaying: isPlaying(entry),
                 showsTypeBadge: showsTypeBadge,
                 dateStyle: dateStyle,
                 highlight: highlight,

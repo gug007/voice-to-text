@@ -71,8 +71,12 @@ final class ConversationHUDState {
     var isPhoneListening = false
     /// The call prompt the card carries instead of a recording, mirrored from
     /// `CallPromptController` — and, like the rest, held while the card fades
-    /// out, after the controller has already let it go.
+    /// out, after the controller has already let it go. While a conversation
+    /// records, the end prompt asking whether to stop it.
     var prompt: CallPrompt?
+    /// The end prompt's minute, for the ring in its Stop & Transcribe; nil
+    /// for the call prompt, which has none to show.
+    var promptCountdown: UndoCountdown?
 
     /// Bumped each time the card appears from hidden, which replays its
     /// entrance (see `HUDPresentation`).
@@ -107,7 +111,8 @@ private final class ConversationHUDHostingView: NSHostingView<ConversationHUDVie
 /// window or the position. It never takes key — there is nothing on it to
 /// type into — and it only reads `MeetingController` and calls `stop()` or
 /// `stopAndSave()`. While no conversation records it can carry
-/// `CallPromptController`'s offer instead, and hands that card's two answers
+/// `CallPromptController`'s offer instead, and while one records, its
+/// question whether the call has ended; it hands either card's two answers
 /// back to the controller.
 @MainActor
 final class ConversationHUDPanel {
@@ -166,6 +171,7 @@ final class ConversationHUDPanel {
             _ = meeting.capture
             _ = RemoteControlController.shared.liveListeners
             _ = CallPromptController.shared.prompt
+            _ = CallPromptController.shared.endPrompt
         } onChange: { [weak self] in
             // `guard let` first, as in `MenuBarItem`: the Task must capture an
             // immutable reference, not the weak var.
@@ -182,17 +188,23 @@ final class ConversationHUDPanel {
     /// Brings the card in line with the conversation and the setting: shown
     /// while one records or transcribes, at the chosen size. Idle or after a
     /// failure it carries the call prompt if there is one — whatever the size
-    /// setting, which is about a recording's card, not the offer. Gone
-    /// otherwise, and while a file imports, which gets no card.
+    /// setting, which is about a recording's card, not the offer — and so,
+    /// while recording, does the end prompt. Gone otherwise, and while a file
+    /// imports, which gets no card.
     private func sync() {
         let meeting = MeetingController.shared
         let isTranscribing: Bool
         switch meeting.state {
-        case .recording: isTranscribing = false
+        case .recording:
+            if let prompt = CallPromptController.shared.endPrompt {
+                present(prompt: prompt, countdown: CallPromptController.shared.endCountdown)
+                return
+            }
+            isTranscribing = false
         case .transcribing: isTranscribing = true
         case .idle, .error:
             if let prompt = CallPromptController.shared.prompt {
-                present(prompt: prompt)
+                present(prompt: prompt, countdown: nil)
             } else {
                 dismiss()
             }
@@ -224,8 +236,8 @@ final class ConversationHUDPanel {
     private func present(size: HUDSize) {
         let panel = ensurePanel()
         let onScreen = panel.isVisible
-        // Leaving the call prompt is a change of shape too: Record pressed,
-        // the conversation now recording.
+        // Leaving a prompt is a change of shape too: Record pressed, the
+        // conversation now recording, or Keep Recording on the end prompt.
         let reshaped = state.size != size || state.prompt != nil
         guard !onScreen || reshaped || state.isDismissing else { return }
 
@@ -233,12 +245,14 @@ final class ConversationHUDPanel {
         show(panel, onScreen: onScreen, cardSize: HUDLayout(recordingAt: size).estimatedCardSize, label: "Conversation HUD") {
             state.size = size
             state.prompt = nil
+            state.promptCountdown = nil
         }
     }
 
-    /// The call prompt, in from hidden or in place of whatever the card held.
-    /// Its size is a constant, so the frame never waits on a measurement.
-    private func present(prompt: CallPrompt) {
+    /// The call prompt or the end prompt, in from hidden or in place of
+    /// whatever the card held. Its size is a constant, so the frame never
+    /// waits on a measurement.
+    private func present(prompt: CallPrompt, countdown: UndoCountdown?) {
         let panel = ensurePanel()
         let onScreen = panel.isVisible
         guard !onScreen || state.prompt != prompt || state.isDismissing else { return }
@@ -251,6 +265,7 @@ final class ConversationHUDPanel {
         }
         show(panel, onScreen: onScreen, cardSize: HUDMetrics.callPromptCardSize, label: "Call prompt") {
             state.prompt = prompt
+            state.promptCountdown = countdown
         }
     }
 
@@ -301,26 +316,21 @@ final class ConversationHUDPanel {
         guard acceptsClick(on: "Conversation HUD") else { return }
         let meeting = MeetingController.shared
         guard meeting.state == .recording else { return }
-        Task { @MainActor in
-            if transcribe {
-                await meeting.stop()
-            } else {
-                await meeting.stopAndSave()
-            }
-            if case .error = meeting.state {
-                WindowOpener.shared.showMain(section: .meetings)
-            }
-        }
+        Task { @MainActor in await meeting.stopFromAnotherApp(transcribe: transcribe) }
     }
 
-    /// Record, or Not now (`record` false), on the call prompt. Dropped, like
-    /// a stop, if the card only just appeared under the pointer.
-    fileprivate func promptTapped(record: Bool) {
+    /// The prompt card's primary answer (`primary`) or its other one: Record
+    /// or Not now on the call prompt, Stop & Transcribe or Keep Recording on
+    /// the end prompt — whichever the card shows. Dropped, like a stop, if
+    /// the card only just appeared under the pointer.
+    fileprivate func promptTapped(primary: Bool) {
         guard acceptsClick(on: "Call prompt") else { return }
-        if record {
-            CallPromptController.shared.record()
-        } else {
-            CallPromptController.shared.notNow()
+        let controller = CallPromptController.shared
+        switch state.prompt?.kind {
+        case .callEnded:
+            if primary { controller.stopRecording() } else { controller.keepRecording() }
+        case .callStarted, nil:
+            if primary { controller.record() } else { controller.notNow() }
         }
     }
 
@@ -351,10 +361,10 @@ final class ConversationHUDPanel {
                 ConversationHUDPanel.shared.stopTapped(transcribe: true)
             } onSave: {
                 ConversationHUDPanel.shared.stopTapped(transcribe: false)
-            } onRecord: {
-                ConversationHUDPanel.shared.promptTapped(record: true)
-            } onNotNow: {
-                ConversationHUDPanel.shared.promptTapped(record: false)
+            } onPromptPrimary: {
+                ConversationHUDPanel.shared.promptTapped(primary: true)
+            } onPromptSecondary: {
+                ConversationHUDPanel.shared.promptTapped(primary: false)
             } onPromptHover: { hovering in
                 CallPromptController.shared.setHovering(hovering)
             }

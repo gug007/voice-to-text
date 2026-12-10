@@ -645,6 +645,35 @@ final class ModelRegistry {
         }
     }
 
+    /// Loads the active model a few seconds after launch, so the first take
+    /// of the day doesn't wait on loading it (for CoreML, a compile). Only a
+    /// local model already on disk and not yet loaded: a download is
+    /// `bootstrapActiveModelIfNeeded`'s, and a cloud model has nothing to load.
+    /// A take that starts first shares this load through `prepareModel`.
+    func warmActiveModelAfterLaunch() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.launchWarmDelay)
+            guard let self, let descriptor = self.activeModel, !descriptor.isCloud,
+                  self.isOnDisk(descriptor),
+                  !self.isResident(descriptor.id) else { return }
+            AppLog.engine.info("Loading \(descriptor.id, privacy: .public) ahead of the first take")
+            await self.prepareModel(id: descriptor.id)
+        }
+    }
+
+    private static let launchWarmDelay: Duration = .seconds(5)
+
+    /// Whether `id`'s engine is loaded, so `prepareModel` returns it at once.
+    func isResident(_ id: String) -> Bool {
+        engines[id] != nil && readiness[id]?.isInstalled == true
+    }
+
+    /// Every file a load needs is on disk (`ModelStorage.isDownloaded`), not
+    /// just the folder a download in progress writes into.
+    func isOnDisk(_ descriptor: ModelDescriptor) -> Bool {
+        ModelStorage.isDownloaded(descriptor, readiness: readiness(for: descriptor.id))
+    }
+
     func refreshInstalledState() {
         for model in ModelCatalog.all {
             updateReadiness(for: model)
@@ -656,7 +685,7 @@ final class ModelRegistry {
     /// its readers aren't invalidated for nothing.
     private func refreshDownloadedLocalModels() {
         let next = Set(ModelCatalog.all.lazy
-            .filter { !$0.isCloud && ModelStorage.isDownloaded($0, readiness: self.readiness(for: $0.id)) }
+            .filter { !$0.isCloud && self.isOnDisk($0) }
             .map(\.id))
         if next != downloadedLocalModelIDs {
             downloadedLocalModelIDs = next

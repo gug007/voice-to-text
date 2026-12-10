@@ -232,6 +232,9 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     let editorHeight: CGFloat
     /// How wide the notice card is: see `HUDMetrics.noticeWidth(message:actionTitle:)`.
     let noticeWidth: CGFloat
+    /// The review editor's text size (`ReviewTextSize`). The two largest
+    /// steps widen the review card and the resumed take that keeps its width.
+    let reviewTextSize: CGFloat
 
     /// The tallest a review card grows to, as a share of the visible height
     /// of the screen it is on.
@@ -257,6 +260,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
             showsChips: state.reviewShowsActions
         )
         noticeWidth = state.mode == .discarded ? state.noticeWidth : HUDMetrics.noticeWidth
+        reviewTextSize = state.reviewTextSize
     }
 
     /// The editor's height for text that needs `textHeight` to show without
@@ -307,6 +311,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         self.size = size
         editorHeight = HUDMetrics.editorHeight
         noticeWidth = HUDMetrics.noticeWidth
+        reviewTextSize = ReviewTextSize.standard
     }
 
     // MARK: Compact row
@@ -415,7 +420,11 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     var width: CGFloat {
         if let compactRow { return compactRow.cardSize.width }
         if mode == .discarded { return noticeWidth }
-        return isWide ? HUDMetrics.wideWidth : HUDMetrics.compactWidth
+        guard isWide else { return HUDMetrics.compactWidth }
+        // The failure card has no transcript to read, so it never widens.
+        return mode == .failed
+            ? HUDMetrics.wideWidth
+            : ReviewTextSize.cardWidth(for: reviewTextSize, regular: HUDMetrics.wideWidth)
     }
 
     var minHeight: CGFloat {

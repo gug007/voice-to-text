@@ -251,6 +251,13 @@ final class DictationController {
     /// model, a streaming take, and outside that window.
     @ObservationIgnored
     private var modelWait: TakeModelWait?
+    /// A mic-first take's model load (`MicFirstPolicy`), watched so the card
+    /// can say "Loading model" while it runs. The load itself is the
+    /// registry's and is shared with the transcription's wait at Finish:
+    /// `prepareModel` waits through unstructured tasks, so cancelling this
+    /// watcher never cancels the load.
+    @ObservationIgnored
+    private var micFirstLoad: Task<Void, Never>?
 
     private struct TakeModelWait {
         /// The run waiting. Every write to the card is fenced on it.
@@ -1366,12 +1373,18 @@ final class DictationController {
             // ⌘ and nothing else that changes a shortcut. Caps Lock (and the
             // numeric-pad / fn bits) are ignored, as menu key equivalents
             // ignore them.
-            let isCommandOnly = event.modifierFlags
-                .intersection([.command, .option, .control, .shift]) == .command
+            let modifiers = event.modifierFlags
+            let shortcutModifiers = modifiers.intersection([.command, .option, .control, .shift])
+            let isCommandOnly = shortcutModifiers == .command
+            // Every key typed in the editor passes here, and resolving the ⌘
+            // layer is a keyboard-layout lookup: done once, and only with ⌘
+            // down, since each shortcut below needs it.
+            let commandLayerCharacters = modifiers.contains(.command)
+                ? event.characters(byApplyingModifiers: .command) : nil
             if ReviewResumeShortcut.matches(
                 isCommandOnly: isCommandOnly,
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                commandLayerCharacters: event.characters(byApplyingModifiers: .command)
+                commandLayerCharacters: commandLayerCharacters
             ) {
                 Task { @MainActor in self?.resumeRecording() }
                 return nil
@@ -1380,12 +1393,23 @@ final class DictationController {
             // is required, so a plain ⌘C still copies the editor's selection;
             // scoped to the card, so ⇧⌘C in Settings is left alone.
             if ReviewCopyShortcut.matches(
-                isCommandShiftOnly: event.modifierFlags
-                    .intersection([.command, .option, .control, .shift]) == [.command, .shift],
+                isCommandShiftOnly: shortcutModifiers == [.command, .shift],
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                commandLayerCharacters: event.characters(byApplyingModifiers: .command)
+                commandLayerCharacters: commandLayerCharacters
             ), MainActor.assumeIsolated({ LiveHUDPanel.shared.isReviewPanelEvent(event) }) {
                 Task { @MainActor in self?.copyReview() }
+                return nil
+            }
+            // ⌘+, ⌘− and ⌘0 step the editor's text size, matched like ⌘R.
+            // Scoped to the card, so they never reach Settings.
+            if let step = ReviewZoomShortcut.step(
+                command: modifiers.contains(.command),
+                option: modifiers.contains(.option),
+                control: modifiers.contains(.control),
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                commandLayerCharacters: commandLayerCharacters
+            ), MainActor.assumeIsolated({ LiveHUDPanel.shared.isReviewPanelEvent(event) }) {
+                Task { @MainActor in LiveHUDPanel.shared.zoomReviewText(step) }
                 return nil
             }
             // ⌘1–⌘9 run the matching review action. Matched by physical key
@@ -1697,20 +1721,35 @@ final class DictationController {
             descriptor: descriptor,
             isResume: resumeContext != nil
         )
-        let cancelsBefore = ModelRegistry.shared.downloadCancelCount(id: descriptor.id)
-        let preparedModel = await ModelRegistry.shared.prepareModel(id: descriptor.id)
-        guard recordingStartGate.accepts(startID) else { return }
-        guard let engine = preparedModel else {
-            // Cancelled in the Models pane: the same exit as the card's own
-            // Cancel, not a failure — even when a new Download followed.
-            if ModelRegistry.shared.downloadCancelCount(id: descriptor.id) != cancelsBefore {
-                cancelPendingRecording()
+        let opensMicFirst = MicFirstPolicy.opensMicBeforeModel(
+            isCloud: descriptor.isCloud,
+            isStreaming: descriptor.isRealtime,
+            isOnDisk: ModelRegistry.shared.isOnDisk(descriptor),
+            isLoaded: ModelRegistry.shared.isResident(descriptor.id)
+        )
+        // Nil for a mic-first take: its model loads while it records, and the
+        // pipeline picks the engine up at Finish.
+        let engine: TranscriptionEngine?
+        if opensMicFirst {
+            AppLog.dictation.info("startRecording: \(descriptor.id) is on disk but not loaded; recording while it loads")
+            engine = nil
+        } else {
+            let cancelsBefore = ModelRegistry.shared.downloadCancelCount(id: descriptor.id)
+            let preparedModel = await ModelRegistry.shared.prepareModel(id: descriptor.id)
+            guard recordingStartGate.accepts(startID) else { return }
+            guard let preparedModel else {
+                // Cancelled in the Models pane: the same exit as the card's own
+                // Cancel, not a failure — even when a new Download followed.
+                if ModelRegistry.shared.downloadCancelCount(id: descriptor.id) != cancelsBefore {
+                    cancelPendingRecording()
+                    return
+                }
+                AppLog.dictation.error("startRecording: prepareModel returned nil")
+                recordingStartGate.finish(startID)
+                enterFailureHUD(message: preparationErrorMessage(for: descriptor))
                 return
             }
-            AppLog.dictation.error("startRecording: prepareModel returned nil")
-            recordingStartGate.finish(startID)
-            enterFailureHUD(message: preparationErrorMessage(for: descriptor))
-            return
+            engine = preparedModel
         }
 
         do {
@@ -1796,6 +1835,7 @@ final class DictationController {
                 return
             }
             startElapsedTicker(from: start)
+            if opensMicFirst { loadModelWhileRecording(descriptor, takeRunID: takeRunID) }
             AppLog.dictation.notice("startRecording: recording started")
         } catch {
             recordingStartGate.finish(startID)
@@ -1803,6 +1843,31 @@ final class DictationController {
             AppLog.dictation.error("Recorder start failed: \(error.localizedDescription)")
             enterFailureHUD(message: "Could not start recording: \(error.localizedDescription)")
         }
+    }
+
+    /// A mic-first take's model loads while the user talks. The card notes
+    /// it only if the load outlasts `preparingRevealDelay` — a quick one never
+    /// flashes — and drops the note the moment the load ends, however it
+    /// ends: a failure is the pipeline's to report, at Finish, with the audio.
+    private func loadModelWhileRecording(_ descriptor: ModelDescriptor, takeRunID runID: UInt64) {
+        micFirstLoad?.cancel()
+        let note = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.preparingRevealDelay)
+            guard let self, !Task.isCancelled, self.ownsRecordingCard(takeRunID: runID) else { return }
+            LiveHUDPanel.shared.setModelLoading(modelName: descriptor.displayName)
+        }
+        micFirstLoad = Task { @MainActor [weak self] in
+            let loaded = await ModelRegistry.shared.prepareModel(id: descriptor.id) != nil
+            note.cancel()
+            AppLog.dictation.info("Mic-first load of \(descriptor.id, privacy: .public) \(loaded ? "finished" : "failed")")
+            guard let self, self.ownsRecordingCard(takeRunID: runID) else { return }
+            LiveHUDPanel.shared.setModelLoading(modelName: nil)
+        }
+    }
+
+    /// Whether take `runID` is still recording, and so still owns the card.
+    private func ownsRecordingCard(takeRunID runID: UInt64) -> Bool {
+        takeRunID == runID && state == .recording
     }
 
     /// Only this take's own session counts: a torn-down one's last update
@@ -3137,6 +3202,7 @@ final class DictationController {
         resumeBanner: ResumeFailureBanner? = nil,
         onCopy: (@MainActor () -> Void)? = nil
     ) {
+        RecentFailures.shared.record(message)
         // A start that failed before recording began still has its preparing
         // card up (and its Esc route armed); this hands both over.
         endPreparingPhase()

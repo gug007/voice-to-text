@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var keyError: String?
     @State private var confirmDeleteModel = false
     @AppStorage(Insights.autoSummarizeKey) private var summarizeNewRecordings = false
+    @AppStorage(Recorder.microphoneKey) private var microphone = MicrophonePreference.automatic
+    @AppStorage(Recorder.resumeAfterInterruptionsKey) private var resumeAfterInterruptions = true
 
     var body: some View {
         let transcriber = Transcriber.shared
@@ -34,8 +36,10 @@ struct SettingsView: View {
                 } header: {
                     Text("Speech model")
                 } footer: {
-                    Text("Transcribes on this iPhone in 25 European languages. Your audio never leaves the device.")
+                    Text("Transcribes on this \(ThisDevice.name) in 25 European languages. Your audio never leaves the device.")
                 }
+
+                recordingSection
 
                 Section {
                     if let suffix = keys.suffix {
@@ -129,6 +133,38 @@ struct SettingsView: View {
         }
     }
 
+    private var recordingSection: some View {
+        let device = ThisDevice.name
+        return Section {
+            Picker("Microphone", selection: $microphone) {
+                ForEach(MicrophonePreference.allCases, id: \.self) { preference in
+                    Text(MicrophoneRouting.title(preference, on: device)).tag(preference)
+                }
+            }
+            Toggle(isOn: $resumeAfterInterruptions) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Resume after interruptions")
+                    Text("Carries on after a call, with a mark at the gap")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(Palette.ready)
+        } header: {
+            Text("Recording")
+        } footer: {
+            Text(microphoneFooter(device: device))
+        }
+    }
+
+    private func microphoneFooter(device: String) -> String {
+        let choice = switch microphone {
+        case .automatic: "Automatic records from AirPods or another headset when one is connected."
+        case .builtIn: "Records from this \(device)'s own microphone, even with AirPods connected."
+        }
+        return choice + " You can switch microphones while recording."
+    }
+
     private var loginPage: Binding<LoginPage?> {
         Binding(
             get: {
@@ -148,7 +184,7 @@ struct SettingsView: View {
     }
 
     private func openAIFooter(hasKey: Bool) -> String {
-        let base = "Only Summary and Action Items use this key. They send the transcript text to OpenAI and are billed to your account. The key is kept in this iPhone's Keychain."
+        let base = "Only Summary and Action Items use this key. They send the transcript text to OpenAI and are billed to your account. The key is kept in this \(ThisDevice.name)'s Keychain."
         guard hasKey, summarizeNewRecordings else { return base }
         return base + " With Summarize new recordings on, each new transcript is sent as soon as it's made."
     }
@@ -195,7 +231,7 @@ struct SettingsView: View {
         case .ready: return "Ready"
         case .preparing: return "Preparing"
         case .failed: return "Failed"
-        case .missing: return Transcriber.isModelDownloaded ? "On this iPhone" : "Not downloaded"
+        case .missing: return Transcriber.isModelDownloaded ? "On this \(ThisDevice.name)" : "Not downloaded"
         }
     }
 }

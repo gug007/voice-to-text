@@ -32,6 +32,7 @@ final class LiveHUDState {
     var reviewTextHeight: CGFloat = 0
     var reviewCardCeiling: CGFloat = 600
     var noticeWidth: CGFloat = HUDMetrics.noticeWidth
+    var reviewTextSize: CGFloat = ReviewTextSize.standard
 }
 
 struct HUDLayoutHarnessFailure: Error, CustomStringConvertible {
@@ -61,6 +62,7 @@ struct HUDLayoutHarness {
         try theOldHeightStaysReachableOnAShortScreen()
         try resumeNeverMovesTheTranscript()
         try theFailureCardKeepsItsHeight()
+        try largeReviewTextWidensTheCard()
         print("HUDLayoutHarness: all checks passed")
     }
 
@@ -70,9 +72,11 @@ struct HUDLayoutHarness {
         lines: Int,
         chips: Bool,
         banner: Bool = false,
-        ceiling: CGFloat = 600
+        ceiling: CGFloat = 600,
+        textSize: CGFloat = ReviewTextSize.standard
     ) -> HUDLayout {
         let state = LiveHUDState()
+        state.reviewTextSize = textSize
         state.mode = mode
         state.reviewShowsActions = chips
         state.reviewBanner = banner ? "Resume heard nothing." : nil
@@ -98,6 +102,22 @@ struct HUDLayoutHarness {
             try expect(card == HUDLayout.reviewChrome(showsChips: chips) + fourLines.editorHeight, "four lines, chips \(chips): card \(card) is not chrome + editor")
         }
         try expect(HUDLayout.editorFloor(showsChips: true) == HUDMetrics.editorMinHeight, "with chips the floor should be the two-line minimum")
+    }
+
+    /// ⌘+ past 17pt widens the review card, and the resumed take keeps that
+    /// width so Resume reflows nothing. The failure card has no transcript
+    /// and stays as it was; Small and Medium rows are never wide.
+    @MainActor
+    private static func largeReviewTextWidensTheCard() throws {
+        try expect(layout(.reviewing, lines: 2, chips: true).width == HUDMetrics.wideWidth, "15pt review card is the regular width")
+        try expect(layout(.reviewing, lines: 2, chips: true, textSize: 17).width == HUDMetrics.wideWidth, "17pt review card is the regular width")
+        for mode in [LiveHUDMode.reviewing, .resumeRecording, .transcribing] {
+            let wide = layout(mode, lines: 2, chips: true, textSize: 21)
+            try expect(wide.width == ReviewTextSize.wideCardWidth, "\(mode) at 21pt is \(wide.width) wide, expected \(ReviewTextSize.wideCardWidth)")
+            try expect(wide.estimatedCardSize.width == wide.width, "\(mode) at 21pt: the panel estimate's width follows")
+        }
+        try expect(layout(.failed, lines: 0, chips: true, textSize: 21).width == HUDMetrics.wideWidth, "the failure card never widens")
+        try expect(layout(.recording, lines: 0, chips: false, textSize: 21).width == HUDMetrics.compactWidth, "a fresh recording card ignores the review size")
     }
 
     @MainActor

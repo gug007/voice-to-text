@@ -2,63 +2,251 @@ import AVFoundation
 import Observation
 import OSLog
 
-/// Plays back a saved recording for the History pane. Tracks which entry is
-/// playing so a single row can render a play/stop toggle, and resets itself
-/// when playback ends. One shared instance: starting a new clip stops any
-/// currently-playing one.
+/// Plays back saved recordings for History and Conversations: one at a time,
+/// with pause, seeking, ±15-second skips and one speed for every recording.
+/// The row's play button and the open row's player strip drive this one
+/// shared instance, so loading a clip anywhere replaces whatever was loaded.
+///
+/// A clip stays loaded when it pauses or finishes — so the strip keeps its
+/// place, and Play after the end starts over — until another one loads, its
+/// row is deleted, or the pane goes away (`stop()`). Closing a row doesn't
+/// stop it: its play button still shows it playing, as before.
 @Observable
 @MainActor
-final class HistoryAudioPlayer: NSObject, AVAudioPlayerDelegate {
+final class HistoryAudioPlayer {
     static let shared = HistoryAudioPlayer()
 
-    /// The entry currently playing, or nil when stopped. Drives the row icon.
-    private(set) var playingID: UUID?
+    /// What is loaded: the row, and which of its files — "Play Original"
+    /// loads the kept original under the row's own id.
+    struct Source: Equatable {
+        let id: UUID
+        let url: URL
+    }
 
-    @ObservationIgnored
-    private var player: AVAudioPlayer?
+    private(set) var source: Source?
+    private(set) var isPlaying = false
+    /// Seconds into `source`. Read only by the player strip: the rows watch
+    /// `currentID` and `isPlaying`, so a tick redraws one strip, not the list.
+    private(set) var position: Double = 0
+    /// The file's length once read; until then the row's stored duration.
+    private(set) var duration: Double = 0
+    private(set) var rate: Double
 
-    private override init() { super.init() }
+    /// The recording loaded — playing, paused or finished — or nil.
+    var currentID: UUID? { source?.id }
 
-    /// Plays `url` for `id`, or stops if that same entry is already playing.
+    @ObservationIgnored private var player: AVPlayer?
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var scrubbing = false
+    @ObservationIgnored private var seeking = false
+    @ObservationIgnored private var queuedSeek: (seconds: Double, exact: Bool)?
+    /// Bumped on every load and teardown, so a late callback from a replaced
+    /// clip is dropped.
+    @ObservationIgnored private var generation = 0
+
+    private init() {
+        rate = HistoryPlayback.rate(
+            stored: UserDefaults.standard.object(forKey: HistoryPlayback.rateDefaultsKey) as? Double
+        )
+    }
+
+    /// The row's play button and Space: pauses or resumes the row when it is
+    /// the one loaded (whichever of its files), otherwise plays `url` from the
+    /// start.
     func toggle(url: URL, id: UUID) {
-        if playingID == id {
-            stop()
+        if currentID == id {
+            togglePlayPause()
         } else {
             play(url: url, id: id)
         }
     }
 
-    /// Plays `url` for `id`, replacing whatever is playing — for a row's
-    /// second file (a kept original), which `toggle` would stop instead.
-    func play(url: URL, id: UUID) {
-        stop()
-        guard let newPlayer = try? AVAudioPlayer(contentsOf: url) else {
-            AppLog.audio.error("History playback failed to open \(url.lastPathComponent, privacy: .public)")
-            return
+    /// Plays `url` for `id` from the start, replacing whatever is loaded —
+    /// for a row's second file (a kept original), which `toggle` would pause.
+    func play(url: URL, id: UUID, expectedDuration: Double? = nil) {
+        load(Source(id: id, url: url), expectedDuration: expectedDuration)
+        guard player != nil else { return }
+        seek(to: 0, exact: true)
+        startPlayback()
+    }
+
+    /// Loads `source` paused at its start, unless it is already loaded — the
+    /// strip of a row that isn't loaded calls this before a seek or a skip.
+    func cue(_ source: Source, expectedDuration: Double) {
+        load(source, expectedDuration: expectedDuration)
+    }
+
+    func togglePlayPause() {
+        isPlaying ? pause() : resume()
+    }
+
+    /// Plays on from where it is; from the start when it had finished.
+    private func resume() {
+        guard player != nil else { return }
+        if HistoryPlayback.isAtEnd(position: position, duration: duration) {
+            seek(to: 0, exact: true)
         }
-        newPlayer.delegate = self
-        player = newPlayer
-        playingID = id
-        newPlayer.play()
+        startPlayback()
+    }
+
+    func pause() {
+        player?.pause()
+        isPlaying = false
     }
 
     func stop() {
-        player?.stop()
-        player = nil
-        playingID = nil
+        teardown()
+        source = nil
+        isPlaying = false
+        position = 0
+        duration = 0
     }
 
-    /// AVAudioPlayer dispatches this on the thread playback was started on —
-    /// the main thread here — but the delegate requirement is nonisolated, so
-    /// hop explicitly to satisfy isolation and clear the playing state. Carry a
-    /// Sendable `ObjectIdentifier` rather than the non-Sendable `AVAudioPlayer`
-    /// across the hop (identity comparison is preserved; Swift 6 clean).
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        let finished = ObjectIdentifier(player)
-        Task { @MainActor [weak self] in
-            guard let self, let current = self.player,
-                  ObjectIdentifier(current) == finished else { return }
-            self.stop()
+    func skip(by delta: Double) {
+        guard player != nil else { return }
+        seek(to: HistoryPlayback.skipping(from: position, by: delta, duration: duration), exact: true)
+    }
+
+    /// A drag on the waveform: loose seeks while it moves, an exact one where
+    /// it lets go. Ticks don't move the playhead under the pointer meanwhile.
+    func beginScrub() {
+        guard player != nil else { return }
+        scrubbing = true
+    }
+
+    func scrub(to seconds: Double) {
+        guard scrubbing else { return }
+        seek(to: seconds, exact: false)
+    }
+
+    func endScrub(at seconds: Double) {
+        scrubbing = false
+        seek(to: seconds, exact: true)
+    }
+
+    /// Sets the speed for this clip and every later one, and remembers it.
+    func setRate(_ value: Double) {
+        let snapped = HistoryPlayback.rate(stored: value)
+        UserDefaults.standard.set(snapped, forKey: HistoryPlayback.rateDefaultsKey)
+        guard snapped != rate else { return }
+        rate = snapped
+        player?.defaultRate = Float(snapped)
+        if isPlaying { player?.rate = Float(snapped) }
+    }
+
+    // MARK: - Loading
+
+    private func load(_ new: Source, expectedDuration: Double?) {
+        if source == new, player != nil { return }
+        stop()
+        guard FileManager.default.fileExists(atPath: new.url.path) else {
+            AppLog.audio.error("History playback failed to open \(new.url.lastPathComponent, privacy: .public)")
+            return
         }
+        generation += 1
+        source = new
+        duration = max(expectedDuration ?? 0, 0)
+
+        let asset = AVURLAsset(url: new.url)
+        let item = AVPlayerItem(asset: asset)
+        // Speech-tuned time stretch: the voice keeps its pitch at 3×.
+        item.audioTimePitchAlgorithm = .timeDomain
+        let player = AVPlayer(playerItem: item)
+        player.actionAtItemEnd = .pause
+        player.defaultRate = Float(rate)
+        self.player = player
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 30),
+            queue: .main
+        ) { @Sendable [weak self] time in
+            MainActor.assumeIsolated { self?.tick(time) }
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item,
+            queue: .main
+        ) { @Sendable [weak self] _ in
+            MainActor.assumeIsolated { self?.finished() }
+        }
+
+        let current = generation
+        Task { [weak self] in
+            guard let seconds = try? await asset.load(.duration).seconds, seconds.isFinite, seconds > 0 else { return }
+            guard let self, self.generation == current else { return }
+            self.duration = seconds
+            self.position = min(self.position, seconds)
+        }
+    }
+
+    private func startPlayback() {
+        guard let player else { return }
+        player.defaultRate = Float(rate)
+        player.play()
+        isPlaying = true
+    }
+
+    private func tick(_ time: CMTime) {
+        guard let player else { return }
+        if player.currentItem?.status == .failed {
+            AppLog.audio.error("History playback failed: \(String(describing: player.currentItem?.error), privacy: .public)")
+            stop()
+            return
+        }
+        if !scrubbing, !seeking, time.seconds.isFinite {
+            position = HistoryPlayback.clamped(time.seconds, duration: duration)
+        }
+        // Stopped by something other than Pause (the output device went away).
+        if isPlaying, !seeking, player.rate == 0 {
+            isPlaying = false
+        }
+    }
+
+    private func finished() {
+        isPlaying = false
+        if duration > 0 { position = duration }
+    }
+
+    private func seek(to seconds: Double, exact: Bool) {
+        let target = HistoryPlayback.clamped(seconds, duration: duration)
+        position = target
+        guard let player else { return }
+        if seeking {
+            queuedSeek = (target, exact)
+            return
+        }
+        seeking = true
+        let tolerance = exact ? CMTime.zero : CMTime(value: 1, timescale: 4)
+        let current = generation
+        player.seek(
+            to: CMTime(seconds: target, preferredTimescale: 600),
+            toleranceBefore: tolerance,
+            toleranceAfter: tolerance
+        ) { @Sendable [weak self] _ in
+            Task { @MainActor [weak self] in self?.seekFinished(current) }
+        }
+    }
+
+    private func seekFinished(_ current: Int) {
+        guard current == generation else { return }
+        seeking = false
+        if let next = queuedSeek {
+            queuedSeek = nil
+            seek(to: next.seconds, exact: next.exact)
+        }
+    }
+
+    private func teardown() {
+        generation += 1
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        seeking = false
+        queuedSeek = nil
+        scrubbing = false
     }
 }

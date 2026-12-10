@@ -72,6 +72,25 @@ struct LevelBars: View {
         // Routed through `Motion` like everything else on this panel: the
         // desaturation settles over 0.4s normally and snaps under Reduce Motion.
         .animation(freezeAnimation, value: isFrozen)
+        // One element, not 56 capsules: what the strip shows is a level.
+        // Frozen, it shows nothing current, so it leaves the tree.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Input level")
+        .accessibilityValue(accessibilityValue(newest: source.last ?? 0))
+        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityHidden(isFrozen)
+    }
+
+    /// "80%", and "80%, too loud" while the overload cue is lit, so the cue
+    /// isn't colour alone.
+    private func accessibilityValue(newest: Double) -> String {
+        let percent = "\(Self.percent(newest))%"
+        return isOverloaded ? "\(percent), too loud" : percent
+    }
+
+    /// A smoothed level as a whole percentage, 0–100.
+    static func percent(_ level: Double) -> Int {
+        Int((min(1, max(0, level)) * 100).rounded())
     }
 
     // MARK: Colour

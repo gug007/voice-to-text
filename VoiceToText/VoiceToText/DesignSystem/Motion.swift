@@ -52,6 +52,20 @@ nonisolated enum Motion {
         reduceMotion ? reduced : .smooth(duration: 0.20)
     }
 
+    /// A setting a sidebar search landed on: its soft fill fades out over
+    /// 1.2s after `revealHold`, about 1.5s in all. Under Reduce Motion the
+    /// fill holds still for the whole time instead, then goes in the reduced
+    /// fade — the row is still marked, nothing eases.
+    static func revealFade(reduceMotion: Bool) -> Animation {
+        reduceMotion ? reduced : .smooth(duration: 1.2)
+    }
+
+    /// How long that fill holds before fading: long enough for the pane to
+    /// scroll the row into view (`layout`).
+    static func revealHold(reduceMotion: Bool) -> Duration {
+        reduceMotion ? .milliseconds(1500) : .milliseconds(350)
+    }
+
     /// Per-bar spring for the level meter. Retuned from 0.18/0.75.
     /// Under Reduce Motion the meter snaps — pass `nil` instead of this.
     static let meterBar = Animation.spring(response: 0.16, dampingFraction: 0.72)
@@ -85,6 +99,8 @@ nonisolated struct MotionValues: Equatable, Sendable {
     var hudMorph: Animation { Motion.hudMorph(reduceMotion: reduceMotion) }
     var hudEnter: Animation { Motion.hudEnter(reduceMotion: reduceMotion) }
     var hudExit: Animation { Motion.hudExit(reduceMotion: reduceMotion) }
+    var revealFade: Animation { Motion.revealFade(reduceMotion: reduceMotion) }
+    var revealHold: Duration { Motion.revealHold(reduceMotion: reduceMotion) }
     var meterBar: Animation? { Motion.meterBar(reduceMotion: reduceMotion) }
     var repeatsAllowed: Bool { Motion.repeatsAllowed(reduceMotion: reduceMotion) }
 }

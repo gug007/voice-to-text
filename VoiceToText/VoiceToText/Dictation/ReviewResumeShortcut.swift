@@ -37,6 +37,36 @@ nonisolated enum ReviewResumeShortcut {
     }
 }
 
+/// ⌘+, ⌘− and ⌘0 on the review card: the editor's text size
+/// (`ReviewTextSize`), matched like Safari's zoom keys. ⌘= is ⌘+ without
+/// Shift on most layouts, so both count, as do the keypad's + and −.
+nonisolated enum ReviewZoomShortcut {
+    enum Step: Equatable { case larger, smaller, actualSize }
+
+    /// ⌘ is required and ⇧ is allowed (⌘+ is ⇧⌘= on US keyboards); ⌥ or ⌃
+    /// rules the key out.
+    static func step(
+        command: Bool,
+        option: Bool,
+        control: Bool,
+        charactersIgnoringModifiers: String?,
+        commandLayerCharacters: String?
+    ) -> Step? {
+        guard command, !option, !control else { return nil }
+        let matches = { (key: String) in
+            ReviewResumeShortcut.matchesKeyEquivalent(
+                key,
+                charactersIgnoringModifiers: charactersIgnoringModifiers,
+                commandLayerCharacters: commandLayerCharacters
+            )
+        }
+        if matches("+") || matches("=") { return .larger }
+        if matches("-") || matches("−") { return .smaller }
+        if matches("0") { return .actualSize }
+        return nil
+    }
+}
+
 /// ⇧⌘C on the review card: Copy, matched as `ReviewResumeShortcut` matches
 /// ⌘R. Shift is required, so a plain ⌘C still copies the editor's selection.
 nonisolated enum ReviewCopyShortcut {

@@ -3,12 +3,19 @@ import SwiftUI
 /// The call prompt, as the conversation card shows it while no conversation
 /// records: the app that took the microphone and the offer, over Not now and
 /// Record — Record in the primary slot, where Stop & Transcribe stands once
-/// the card is recording. Two fixed-height sections, so the card is exactly
-/// `HUDMetrics.callPromptCardSize`.
+/// the card is recording. And the end prompt, as it shows while one records:
+/// the app that let go of the microphone, over Keep Recording and Stop &
+/// Transcribe, whose ring drains toward the stop that happens by itself.
+/// Two fixed-height sections, so the card is exactly
+/// `HUDMetrics.callPromptCardSize` either way.
 struct CallPromptContent: View {
     let prompt: CallPrompt
-    var onRecord: () -> Void = {}
-    var onNotNow: () -> Void = {}
+    /// The end prompt's minute; nil for the call prompt.
+    var countdown: UndoCountdown?
+    /// Record, or Stop & Transcribe.
+    var onPrimary: () -> Void = {}
+    /// Not now, or Keep Recording.
+    var onSecondary: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: HUDMetrics.gap) {
@@ -40,7 +47,7 @@ struct CallPromptContent: View {
                     .typo(.headline)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                Text(CallPrompt.caption)
+                Text(prompt.caption)
                     .typo(.caption)
                     .foregroundStyle(Palette.inkMuted)
                     .lineLimit(2, reservesSpace: true)
@@ -50,10 +57,20 @@ struct CallPromptContent: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
     private var controls: some View {
+        switch prompt.kind {
+        case .callStarted: startControls
+        case .callEnded: endControls
+        }
+    }
+
+    // MARK: Call started
+
+    private var startControls: some View {
         HStack(spacing: Space.s4) {
             Spacer(minLength: Space.s4)
-            HUDButton(title: "Not now", role: .secondary, action: onNotNow)
+            HUDButton(title: "Not now", role: .secondary, action: onSecondary)
                 .fixedSize()
                 .disabled(prompt.isStarting)
                 .help("Don't ask again until \(prompt.app.name) stops using the microphone")
@@ -73,9 +90,47 @@ struct CallPromptContent: View {
     private var recordsScreen: Bool { ConversationVideoSetting.isOn }
 
     private var recordButton: some View {
-        HUDButton(title: "Record", systemImage: "record.circle", role: .primary, action: onRecord)
+        HUDButton(title: "Record", systemImage: "record.circle", role: .primary, action: onPrimary)
             .fixedSize()
             .help("Record this call as a conversation: \(recordsScreen ? "your screen, your mic" : "your mic") and everything you hear")
             .accessibilityHint("Starts recording a conversation: \(recordsScreen ? "your screen, your microphone" : "your microphone") and the call's audio")
+    }
+
+    // MARK: Call ended
+
+    private var endControls: some View {
+        HStack(spacing: Space.s4) {
+            Spacer(minLength: Space.s4)
+            HUDButton(title: "Keep Recording", role: .secondary, action: onSecondary)
+                .fixedSize()
+                .help("Keep this recording going, and don't ask again until it stops")
+                .accessibilityHint("Keeps recording and doesn't ask again during this recording")
+            stopButton
+                .fixedSize()
+        }
+    }
+
+    /// Stop & Transcribe where the recording card has it, with the minute
+    /// left before it presses itself drawn as the dictation card's Undo ring.
+    private var stopButton: some View {
+        Button(action: onPrimary) {
+            HStack(spacing: Space.s4) {
+                if let countdown {
+                    UndoCountdownRing(countdown: countdown)
+                        // Taken away under the pointer, the card never sees
+                        // it leave; the controller still holds the countdown.
+                        .onDisappear { countdown.setPaused(false) }
+                } else {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                Text("Stop & Transcribe")
+            }
+            .lineLimit(1)
+        }
+        .buttonStyle(GlassButtonStyle(role: .primary))
+        .help("Stop the recording and transcribe it. Happens by itself after a minute.")
+        .accessibilityLabel("Stop and Transcribe")
+        .accessibilityHint("Stops the recording and transcribes it. Without an answer, this happens by itself after a minute.")
     }
 }

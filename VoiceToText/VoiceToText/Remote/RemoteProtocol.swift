@@ -7,13 +7,22 @@ import Foundation
 /// The Mac serves plain HTTP/1.1 on `port`. Over Tailscale the transport is
 /// already WireGuard-encrypted end to end and the Mac checks every caller's
 /// identity (`RemoteAccessPolicy`), so the HTTP layer adds neither TLS nor a
-/// token. `version` goes up only on a change an older phone would misread;
-/// adding an optional field doesn't need it.
+/// token. `version` goes up on a change an older phone would misread, and
+/// when the Mac gains a route, so the phone knows before asking whether this
+/// Mac answers it (`Since`); adding an optional field doesn't need it.
 nonisolated enum RemoteProtocol {
-    static let version = 1
+    static let version = 2
     /// Fixed so the phone never has to discover it. Unassigned by IANA and
     /// unused by anything else in this app.
     static let port: UInt16 = 47610
+
+    /// The first `version` with each route added after 1. A Mac below it
+    /// doesn't have the route, and the phone does without it.
+    enum Since {
+        /// `Path.searchConversations`. Before it the phone searches only
+        /// each row's `preview`.
+        static let fullTextSearch = 2
+    }
 
     enum Path {
         static let status = "/v1/status"
@@ -25,6 +34,10 @@ nonisolated enum RemoteProtocol {
         static let saveConversation = "/v1/conversation/save"
         static let liveAudio = "/v1/conversation/live"
         static let conversations = "/v1/conversations"
+        /// `GET` with `?q=`: `RemoteSearchResults`. Its own path rather than
+        /// a query on `conversations`, which an older Mac would answer with
+        /// the whole list as if nothing had been asked; here it says 404.
+        static let searchConversations = "\(conversations)/search"
 
         static func conversation(_ id: UUID) -> String {
             "\(conversations)/\(id.uuidString)"
@@ -33,6 +46,28 @@ nonisolated enum RemoteProtocol {
         static func audio(_ id: UUID) -> String {
             "\(conversation(id))/audio"
         }
+
+        /// The search path with `text` as `q`, percent-encoded so `&`, `+`,
+        /// `#` and the rest arrive as typed.
+        static func search(for text: String) -> String {
+            "\(searchConversations)?q=\(text.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? "")"
+        }
+
+        private static let queryValueAllowed: CharacterSet = {
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&+=?#")
+            return allowed
+        }()
+    }
+
+    /// Reads back what `Path.search(for:)` sent: a raw
+    /// `q` value, percent-decoded, `+` read as a space as forms send it.
+    /// Nil when there is nothing to search for.
+    static func searchText(fromQueryValue raw: String?) -> String? {
+        guard let raw,
+              let text = raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
     }
 
     /// Dates as seconds since 1970: both ends are Swift, and it round-trips
@@ -160,6 +195,81 @@ nonisolated struct RemoteConversationList: Codable, Equatable, Sendable {
             .sorted { $0.createdAt > $1.createdAt }
             .map(RemoteConversationRow.init(entry:)))
     }
+}
+
+/// One conversation found by `GET /v1/conversations/search`: its row, and
+/// where the text matched, so the phone can show the words around a match
+/// said an hour in rather than the opening lines.
+nonisolated struct RemoteSearchHit: Codable, Identifiable, Hashable, Sendable {
+    /// Which text the snippet comes from. A field this build doesn't know
+    /// reads as `other` rather than failing the whole reply.
+    enum Field: String, Codable, Sendable {
+        case transcript
+        case summary
+        case actionItems
+        case customResult
+        /// The match is in something without a passage to show (the date,
+        /// the model, a speaker's name); the snippet is empty.
+        case other
+
+        init(from decoder: Decoder) throws {
+            self = Field(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+        }
+    }
+
+    /// Conversations have no title of their own: the row's date is what the
+    /// phone heads one with, as it does in the list.
+    let conversation: RemoteConversationRow
+    let field: Field
+    /// A custom result's own title, for a match in one.
+    let label: String?
+    /// `SearchSnippet.text`; empty for `other`.
+    let snippet: String
+    /// The match in `snippet`, in UTF-16 code units.
+    let matchLocation: Int?
+    let matchLength: Int?
+
+    var id: UUID { conversation.id }
+
+    /// The passage of `entry` the snippet shows: the transcript when any
+    /// term is in it, else the summary, the action items, the custom results.
+    /// `terms` are `HistorySearch.terms(in:)` of the query that found it.
+    static func make(entry: RecordingHistoryEntry, terms: [String]) -> RemoteSearchHit {
+        var passages: [(field: Field, label: String?, text: String)] = []
+        if !entry.transcriptIsPlaceholder { passages.append((.transcript, nil, entry.transcript)) }
+        if let summary = entry.summary { passages.append((.summary, nil, summary.text)) }
+        for item in entry.actionItems?.items ?? [] {
+            passages.append((.actionItems, nil, item.text))
+            if let owner = item.owner { passages.append((.actionItems, nil, owner)) }
+        }
+        for custom in entry.customInsightList {
+            passages.append((.customResult, custom.title, custom.title))
+            passages.append((.customResult, custom.title, custom.text))
+        }
+        let row = RemoteConversationRow(entry: entry)
+        for passage in passages {
+            guard let found = SearchSnippet.make(in: passage.text, terms: terms) else { continue }
+            return RemoteSearchHit(
+                conversation: row,
+                field: passage.field,
+                label: passage.label,
+                snippet: found.text,
+                matchLocation: found.matchLocation,
+                matchLength: found.matchLength
+            )
+        }
+        return RemoteSearchHit(
+            conversation: row, field: .other, label: nil, snippet: "",
+            matchLocation: nil, matchLength: nil
+        )
+    }
+}
+
+/// `GET /v1/conversations/search?q=`: every conversation the Mac's own
+/// History search finds for `q`, newest first, so a word said fourteen
+/// minutes in is found too.
+nonisolated struct RemoteSearchResults: Codable, Equatable, Sendable {
+    let hits: [RemoteSearchHit]
 }
 
 /// The body of every 4xx/5xx reply.

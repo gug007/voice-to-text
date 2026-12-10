@@ -222,6 +222,9 @@ struct SettingsRow<Trailing: View, Below: View>: View {
         }
         .settingsRowPadding()
         .accessibilityElement(children: .contain)
+        // Where a sidebar search for this setting lands; a no-op unless
+        // `SettingsIndex` lists the title.
+        .settingsAnchor(title)
     }
 }
 
@@ -305,6 +308,7 @@ struct SettingsAddRow: View {
         }
         .padding(.horizontal, FormMetrics.rowHorizontalPadding)
         .padding(.vertical, Space.s5)
+        .settingsAnchor(title)
     }
 }
 

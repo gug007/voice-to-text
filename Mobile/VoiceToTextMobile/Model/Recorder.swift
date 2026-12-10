@@ -1,6 +1,8 @@
 import AVFoundation
+import CallKit
 import Foundation
 import Observation
+import OSLog
 
 nonisolated final class CaptureSink: @unchecked Sendable {
     private let lock = NSLock()
@@ -95,14 +97,19 @@ enum RecorderError: LocalizedError {
 final class Recorder {
     static let shared = Recorder()
 
-    nonisolated enum Phase: Equatable {
-        case idle
-        case recording
-        /// Stopped by the user's Pause; nothing is captured until `resume()`,
-        /// and an interruption ending never restarts it.
-        case paused
-        /// Stopped by another app taking the microphone.
-        case interrupted
+    typealias Phase = RecordingPhase
+
+    /// The "Resume after interruptions" switch in Settings, on by default.
+    static let resumeAfterInterruptionsKey = "recording.resumeAfterInterruptions"
+    /// The "Microphone" choice in Settings, a `MicrophonePreference`.
+    static let microphoneKey = "recording.microphone"
+
+    static var resumesAfterInterruptions: Bool {
+        UserDefaults.standard.object(forKey: resumeAfterInterruptionsKey) as? Bool ?? true
+    }
+
+    static var microphonePreference: MicrophonePreference {
+        UserDefaults.standard.string(forKey: microphoneKey).flatMap(MicrophonePreference.init(rawValue:)) ?? .automatic
     }
 
     private(set) var phase: Phase = .idle
@@ -111,6 +118,9 @@ final class Recorder {
     /// Moments marked in this take, in seconds into its audio, oldest first.
     /// Paused time is not in the file, so these line up with playback.
     private(set) var markers: [Double] = []
+    /// The microphone recording now, and the ones that could.
+    private(set) var input: MicrophoneInput?
+    private(set) var inputs: [MicrophoneInput] = []
     static let levelCount = 28
     /// Marks closer together than this are one mark: a double tap, or taps
     /// while paused, when the clock stands still.
@@ -123,6 +133,9 @@ final class Recorder {
     private var recordingID: UUID?
     private var ticker: Timer?
     private var observers: [NSObjectProtocol] = []
+    private var calls: CallWatch?
+    /// The microphone picked on the recording screen, for this take only.
+    private var chosenInputID: String?
 
     private init() {}
 
@@ -134,7 +147,7 @@ final class Recorder {
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .default, options: [])
+            try session.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
             try session.setActive(true)
         } catch {
             throw RecorderError.failed(error.localizedDescription)
@@ -156,6 +169,9 @@ final class Recorder {
 
         self.sink = sink
         self.recordingID = id
+        chosenInputID = nil
+        let ports = availablePorts
+        applyInputPreference(among: ports)
         do {
             try startEngine()
         } catch {
@@ -170,6 +186,7 @@ final class Recorder {
         levels = Array(repeating: 0, count: Self.levelCount)
         markers = []
         phase = .recording
+        refreshInputs(among: ports)
         observe()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -189,8 +206,9 @@ final class Recorder {
 
     /// Stops capturing without ending the take. The session is released so
     /// other audio can play during the break; `resume()` takes it back.
+    /// Pausing an interrupted take keeps it from carrying on by itself.
     func pause() {
-        guard phase == .recording else { return }
+        guard phase == .recording || phase.isInterrupted else { return }
         stopEngine()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if let sink { elapsed = sink.durationSeconds }
@@ -200,7 +218,7 @@ final class Recorder {
     /// Picks the take up again after Pause or an interruption. If the
     /// microphone is still taken, the take stays stopped as `.interrupted`.
     func resume() {
-        guard phase == .paused || phase == .interrupted else { return }
+        guard phase == .paused || phase.isInterrupted else { return }
         resumeCapture()
     }
 
@@ -209,10 +227,21 @@ final class Recorder {
     @discardableResult
     func mark() -> Double? {
         guard phase != .idle, let sink else { return nil }
-        let seconds = sink.durationSeconds
-        if let last = markers.last, seconds - last < Self.markerSpacing { return nil }
-        markers.append(seconds)
-        return seconds
+        return addMarker(at: sink.durationSeconds)
+    }
+
+    /// Records from `id`, one of `inputs`, for the rest of this take. While
+    /// stopped, the session is inactive, so the switch waits for the resume.
+    func chooseInput(_ id: String) {
+        guard phase != .idle, id != input?.id else { return }
+        chosenInputID = id
+        guard phase == .recording else {
+            input = inputs.first { $0.id == id } ?? input
+            return
+        }
+        let ports = availablePorts
+        applyInputPreference(among: ports)
+        refreshInputs(among: ports)
     }
 
     func cancel() {
@@ -247,16 +276,99 @@ final class Recorder {
         engine = nil
     }
 
+    /// Starts capturing again. Coming back from an interruption marks the
+    /// gap: the audio there is missing and the clock skipped it.
     private func resumeCapture() {
         guard phase != .idle else { return }
+        let gap = phase.isInterrupted ? sink?.durationSeconds : nil
         stopEngine()
+        // The inputs are read once the session is active again. If activating
+        // it fails, they are read afterwards, for the menu.
+        var ports: [AVAudioSessionPortDescription]?
         do {
             try AVAudioSession.sharedInstance().setActive(true)
+            let active = availablePorts
+            ports = active
+            applyInputPreference(among: active)
             try startEngine()
             phase = .recording
+            if let gap { addMarker(at: gap) }
         } catch {
-            phase = .interrupted
+            AppLog.audio.error("Recording couldn't resume: \(String(describing: error), privacy: .public)")
+            phase = InterruptionPolicy.afterFailedResume(phase, hasActiveCall: calls?.hasActiveCall ?? false)
         }
+        refreshInputs(among: ports ?? availablePorts)
+    }
+
+    @discardableResult
+    private func addMarker(at seconds: Double) -> Double? {
+        if let last = markers.last, seconds - last < Self.markerSpacing { return nil }
+        markers.append(seconds)
+        return seconds
+    }
+
+    private func interruption(_ event: InterruptionPolicy.Event) {
+        switch InterruptionPolicy.decide(event, phase: phase, resumesAutomatically: Self.resumesAfterInterruptions) {
+        case .ignore:
+            break
+        case .interrupt(let cause, let awaitingEnd):
+            stopEngine()
+            if let sink { elapsed = sink.durationSeconds }
+            phase = .interrupted(cause, awaitingEnd: awaitingEnd)
+        case .resume:
+            if case .interrupted(let cause, _) = phase { phase = .interrupted(cause, awaitingEnd: false) }
+            resumeCapture()
+        }
+    }
+
+    /// The inputs iOS offers now. Each read is a round trip to the audio
+    /// server, so an event reads them once and hands them to both
+    /// `applyInputPreference` and `refreshInputs`.
+    private var availablePorts: [AVAudioSessionPortDescription] {
+        AVAudioSession.sharedInstance().availableInputs ?? []
+    }
+
+    /// Asks iOS for the microphone that Settings, or a pick made during this
+    /// take, calls for. Nil hands the choice back to iOS.
+    private func applyInputPreference(among ports: [AVAudioSessionPortDescription]) {
+        let session = AVAudioSession.sharedInstance()
+        let wanted = MicrophoneRouting.preferredInput(
+            for: Self.microphonePreference,
+            chosen: chosenInputID,
+            among: ports.map(Self.microphoneInput)
+        )
+        let port = wanted.flatMap { wanted in ports.first { $0.uid == wanted.id } }
+        guard session.preferredInput?.uid != port?.uid else { return }
+        do {
+            try session.setPreferredInput(port)
+        } catch {
+            AppLog.audio.error("Couldn't switch microphone: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func refreshInputs(among ports: [AVAudioSessionPortDescription]) {
+        let available = ports.map(Self.microphoneInput)
+        if let live = AVAudioSession.sharedInstance().currentRoute.inputs.first.map(Self.microphoneInput) {
+            input = live
+        } else if let input, !available.contains(where: { $0.id == input.id }) {
+            self.input = nil
+        }
+        inputs = MicrophoneRouting.menu(current: input, available: available)
+    }
+
+    nonisolated private static func microphoneInput(_ port: AVAudioSessionPortDescription) -> MicrophoneInput {
+        let kind: MicrophoneInput.Kind
+        switch port.portType {
+        case .builtInMic: kind = .builtInMic
+        case .bluetoothHFP: kind = .bluetoothHFP
+        case .bluetoothLE: kind = .bluetoothLE
+        case .headsetMic: kind = .headsetMic
+        case .usbAudio: kind = .usbAudio
+        case .carAudio: kind = .carAudio
+        case .lineIn: kind = .lineIn
+        default: kind = .other
+        }
+        return MicrophoneInput(id: port.uid, kind: kind, portName: port.portName)
     }
 
     private func teardown() {
@@ -264,11 +376,15 @@ final class Recorder {
         ticker = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        calls = nil
         stopEngine()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         sink = nil
         recordingID = nil
         markers = []
+        chosenInputID = nil
+        input = nil
+        inputs = []
         phase = .idle
     }
 
@@ -282,22 +398,46 @@ final class Recorder {
     }
 
     private func observe() {
+        calls = CallWatch { [weak self] in
+            guard let self, let calls = self.calls else { return }
+            let refined = InterruptionPolicy.refined(self.phase, hasActiveCall: calls.hasActiveCall)
+            if refined != self.phase { self.phase = refined }
+        }
         let center = NotificationCenter.default
         observers.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
             queue: .main
-        ) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-            Task { @MainActor in
-                guard let self, self.phase == .recording || self.phase == .interrupted else { return }
-                if type == .began {
-                    self.stopEngine()
-                    self.phase = .interrupted
-                } else {
-                    self.resumeCapture()
+        ) { @Sendable [weak self] note in
+            let info = note.userInfo
+            let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = AVAudioSession.InterruptionOptions(rawValue: info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            let reason = info?[AVAudioSessionInterruptionReasonKey] as? UInt
+            MainActor.assumeIsolated {
+                guard let self, let type else { return }
+                switch type {
+                case .began:
+                    let cause = InterruptionPolicy.cause(hasActiveCall: self.calls?.hasActiveCall ?? false, reason: reason)
+                    self.interruption(.began(cause))
+                case .ended:
+                    self.interruption(.ended(shouldResume: options.contains(.shouldResume)))
+                @unknown default:
+                    break
                 }
+            }
+        })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { @Sendable [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            MainActor.assumeIsolated {
+                guard let self, self.phase != .idle else { return }
+                let ports = self.availablePorts
+                if reason == .newDeviceAvailable, self.phase == .recording { self.applyInputPreference(among: ports) }
+                self.refreshInputs(among: ports)
             }
         })
         observers.append(center.addObserver(
@@ -313,4 +453,25 @@ final class Recorder {
         })
     }
 
+}
+
+/// Tells whether a phone or FaceTime call is under way, so an interruption
+/// can say it's a call.
+private final class CallWatch: NSObject, CXCallObserverDelegate {
+    private let observer = CXCallObserver()
+    private let onChange: () -> Void
+
+    init(onChange: @escaping () -> Void) {
+        self.onChange = onChange
+        super.init()
+        observer.setDelegate(self, queue: .main)
+    }
+
+    var hasActiveCall: Bool {
+        observer.calls.contains { !$0.hasEnded }
+    }
+
+    nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
+        MainActor.assumeIsolated { onChange() }
+    }
 }

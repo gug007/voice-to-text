@@ -154,6 +154,33 @@ struct StatusLabel: View {
     }
 }
 
+/// A warning on a caption line: the triangle, what went wrong, then the ways
+/// out of it (Dismiss, Try Again, Open Cloud) beside it. For a failure under
+/// the thing that failed — a History row's job, an Ask History question.
+struct WarningNote<Actions: View>: View {
+    let message: String
+    @ViewBuilder var actions: Actions
+
+    init(message: String, @ViewBuilder actions: () -> Actions) {
+        self.message = message
+        self.actions = actions()
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
+            Image(systemName: StatusLevel.warning.symbol)
+                .font(Typo.caption)
+                .foregroundStyle(StatusLevel.warning.tint)
+                .accessibilityHidden(true)
+            Text(message)
+                .typo(.caption)
+                .foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            actions
+        }
+    }
+}
+
 #if DEBUG
 #Preview("StatusRow") {
     VStack(spacing: Space.s5) {

@@ -205,7 +205,28 @@ final class LiveHUDState {
     /// until it has been clean for a couple (`ClippingDetector`).
     var isTooLoud: Bool = false
     @ObservationIgnored fileprivate var clipping = ClippingDetector()
+    /// VoiceOver has been told about clipping on this take. Once is a
+    /// warning; every time the detector re-arms would be a nag.
+    @ObservationIgnored fileprivate var announcedTooLoud = false
     static let tooLoudMessage = "Too loud. Move back a little."
+    /// What the Small and Medium rows print in the clock's place.
+    static let tooLoudTitle = "Too loud"
+    /// Recording while the take's model loads (`MicFirstPolicy`): its name,
+    /// for the note beside the clock. Nil once it is loaded.
+    var loadingModelName: String?
+    static let keepTalkingHint = "Keep talking: everything is being recorded."
+    /// The review editor's text size (`ReviewTextSize`). Read once at launch
+    /// and changed only by ⌘+, ⌘− and ⌘0 on the card, which save it.
+    var reviewTextSize: CGFloat = ReviewTextSize.load() {
+        didSet {
+            guard reviewTextSize != oldValue else { return }
+            reviewTextMeasurePending = true
+            measureReviewText()
+        }
+    }
+    /// "133%" in the editor's corner for a moment after a size step, in the
+    /// word count's place.
+    var reviewZoomFlash: Int?
     /// Editable transcript bound to the review TextEditor.
     var reviewText: String = "" {
         didSet {
@@ -229,7 +250,7 @@ final class LiveHUDState {
     func measureReviewText() {
         guard reviewTextMeasurePending else { return }
         reviewTextMeasurePending = false
-        let height = reviewSizing.naturalHeight(of: reviewText)
+        let height = reviewSizing.naturalHeight(of: reviewText, fontSize: reviewTextSize)
         if height != reviewTextHeight { reviewTextHeight = height }
         let words = Self.wordCount(of: reviewText)
         if words != reviewWordCount { reviewWordCount = words }
@@ -442,6 +463,7 @@ final class LiveHUDPanel {
 
     private var panel: HUDPanel?
     private let state = LiveHUDState.shared
+    private var zoomFlashTask: Task<Void, Never>?
 
     /// Size, position and drag, anchored by the card's bottom-centre so the
     /// card grows upward from where the user last put it.
@@ -527,7 +549,7 @@ final class LiveHUDPanel {
         state.elapsedSeconds = 0
         state.level = 0
         state.levelHistory = Array(repeating: 0, count: LiveHUDState.levelHistoryCount)
-        resetClipping()
+        resetTakeIndicators()
         state.reviewText = ""
         state.reviewBanner = nil
         state.transcribingElapsedSeconds = 0
@@ -573,7 +595,7 @@ final class LiveHUDPanel {
         state.elapsedSeconds = 0
         state.level = 0
         state.levelHistory = Array(repeating: 0, count: LiveHUDState.levelHistoryCount)
-        resetClipping()
+        resetTakeIndicators()
         state.showsLiveText = showsLiveText
         state.partialTranscript = ""
         state.recordingPrefix = prefix
@@ -602,7 +624,9 @@ final class LiveHUDPanel {
         state.mode = .transcribing
         state.isRecording = false
         state.level = 0
-        resetClipping()
+        // A load still running now is the transcription's wait to show,
+        // not the recording's note.
+        resetTakeIndicators()
         state.transcribingElapsedSeconds = 0
         state.transcribingProgress = nil
         state.transcribingWaitPhase = nil
@@ -810,6 +834,12 @@ final class LiveHUDPanel {
         state.preparingMessage = message
     }
 
+    /// The take's model is loading while it records, or nil once it is in.
+    func setModelLoading(modelName: String?) {
+        guard state.mode == .recording || state.mode == .resumeRecording else { return }
+        if state.loadingModelName != modelName { state.loadingModelName = modelName }
+    }
+
     /// Live transcript update from a streaming engine (committed + partial).
     func setPartialTranscript(_ text: String) {
         state.partialTranscript = text
@@ -828,18 +858,44 @@ final class LiveHUDPanel {
             isClipping: smoothed > LevelBars.overloadThreshold,
             at: ProcessInfo.processInfo.systemUptime
         )
-        if tooLoud != state.isTooLoud { state.isTooLoud = tooLoud }
+        if tooLoud != state.isTooLoud {
+            state.isTooLoud = tooLoud
+            if tooLoud { announceTooLoudOnce() }
+        }
     }
 
-    private func resetClipping() {
+    /// VoiceOver hears the warning the card shows, once a take: someone who
+    /// can't see the card would otherwise find out from the transcript.
+    private func announceTooLoudOnce() {
+        guard !state.announcedTooLoud else { return }
+        state.announcedTooLoud = true
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: LiveHUDState.tooLoudMessage,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue
+            ]
+        )
+    }
+
+    /// Clears everything one take's recording or review showed: clipping
+    /// and its one VoiceOver warning, the model-loading note, the zoom
+    /// flash. Called on every way into and out of a take, so a new
+    /// indicator added here can't be left stale on the next one.
+    private func resetTakeIndicators() {
         state.clipping.reset()
         state.isTooLoud = false
+        state.announcedTooLoud = false
+        state.loadingModelName = nil
+        zoomFlashTask?.cancel()
+        state.reviewZoomFlash = nil
     }
 
     func hide() {
         state.isRecording = false
         state.level = 0
-        resetClipping()
+        resetTakeIndicators()
         state.reviewBanner = nil
         state.showsLiveText = false
         state.partialTranscript = ""
@@ -906,6 +962,22 @@ final class LiveHUDPanel {
     /// Current caret position inside the review editor (read at resume time
     /// to decide where to splice the next transcription).
     var currentCursorLocation: Int { state.selectedRange.location }
+
+    /// ⌘+, ⌘− or ⌘0 on the review card. The editor re-measures at the new
+    /// size and the card follows it, wider at the two largest steps.
+    func zoomReviewText(_ step: ReviewZoomShortcut.Step) {
+        guard state.mode == .reviewing else { return }
+        let size = ReviewTextSize.applying(step, to: state.reviewTextSize)
+        ReviewTextSize.save(size)
+        state.reviewTextSize = size
+        state.reviewZoomFlash = ReviewTextSize.percent(size)
+        zoomFlashTask?.cancel()
+        zoomFlashTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            self?.state.reviewZoomFlash = nil
+        }
+    }
 
     /// The review card's height followed its text. The frame waits a turn:
     /// this arrives inside a SwiftUI update, and resizing from there re-enters it.

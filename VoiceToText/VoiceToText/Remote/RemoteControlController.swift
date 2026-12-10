@@ -265,6 +265,11 @@ enum RemoteRequestRouter {
             return liveAudio(client: request.queryValue("client"))
         case .conversations:
             return .json(RemoteConversationList.make(from: RecordingHistoryStore.shared.entries))
+        case .searchConversations:
+            guard let query = RemoteProtocol.searchText(fromQueryValue: request.queryValue("q")) else {
+                return .error(400, "There's nothing to search for.")
+            }
+            return await searchConversations(query)
         case .conversation(let id):
             guard let entry = conversation(id) else { return .error(404, "That conversation isn't on this Mac.") }
             return .json(entry)
@@ -365,6 +370,20 @@ enum RemoteRequestRouter {
         while !condition(), clock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    /// History's own search over this Mac's conversations, the same match
+    /// its search field makes: whole transcripts, insights, dates. Only the
+    /// snapshot of the conversations (dictations stay on the Mac) is taken
+    /// on the main actor; reading every transcript, the snippets and the
+    /// JSON run off it, since the phone often searches while the Mac records.
+    private static func searchConversations(_ query: String) async -> RemoteHTTPResponse {
+        let conversations = RecordingHistoryStore.shared.entries.filter { $0.source == .meeting }
+        return await Task.detached(priority: .userInitiated) {
+            let terms = HistorySearch.terms(in: query)
+            let found = HistorySearch.filter(conversations, query: query)
+            return RemoteHTTPResponse.json(RemoteSearchResults(hits: found.map { RemoteSearchHit.make(entry: $0, terms: terms) }))
+        }.value
     }
 
     private static func conversation(_ id: UUID) -> RecordingHistoryEntry? {

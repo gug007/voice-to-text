@@ -57,7 +57,8 @@ struct DetailView: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: ReadableWidth.text, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -80,7 +81,7 @@ struct DetailView: View {
                 library.delete(id: id)
             }
         } message: {
-            Text("The audio and its transcript will be removed from this iPhone.")
+            Text("The audio and its transcript will be removed from this \(ThisDevice.name).")
         }
         .sheet(isPresented: $showShare) {
             ShareNotesSheet(entry: entry, audioURL: library.audioURL(for: entry))
@@ -105,7 +106,7 @@ struct DetailView: View {
 
     private func subtitle(_ entry: RecordingHistoryEntry) -> String {
         var parts = [DurationFormat.clock(entry.durationSeconds)]
-        if let model = entry.modelName { parts.append("\(model) · on this iPhone") }
+        if let model = entry.modelName { parts.append("\(model) · on this \(ThisDevice.name)") }
         return parts.joined(separator: " · ")
     }
 
@@ -414,7 +415,7 @@ struct TranscriptPane: View {
         let transcriber = Transcriber.shared
         VStack(alignment: .leading, spacing: 12) {
             if transcriber.activeID == entry.id {
-                Text("Transcribing on this iPhone…").font(.headline)
+                Text("Transcribing on this \(ThisDevice.name)…").font(.headline)
                 if let progress = transcriber.progress, progress.total > 1 {
                     ProgressView(value: progress.fraction)
                     Text("Part \(min(progress.done + 1, progress.total)) of \(progress.total)")
@@ -435,7 +436,7 @@ struct TranscriptPane: View {
                     Button("Try again") { transcriber.prepareModel() }.buttonStyle(.borderedProminent)
                 case .missing where !Transcriber.isModelDownloaded:
                     Text("This recording is saved").font(.headline)
-                    Text("Download the speech model (about \(Transcriber.approxDownloadMB) MB) to transcribe it on this iPhone.")
+                    Text("Download the speech model (about \(Transcriber.approxDownloadMB) MB) to transcribe it on this \(ThisDevice.name).")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Button("Download") { transcriber.prepareModel() }.buttonStyle(.borderedProminent)
@@ -445,7 +446,7 @@ struct TranscriptPane: View {
                 }
             } else if entry.isSavedForLater {
                 Text(HistorySearch.notTranscribedYetLabel).font(.headline)
-                Text("This recording was saved without a transcript. Transcribe it whenever you're ready, right on this iPhone.")
+                Text("This recording was saved without a transcript. Transcribe it whenever you're ready, right on this \(ThisDevice.name).")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Button("Transcribe") { transcriber.enqueue(entry.id) }.buttonStyle(.borderedProminent)

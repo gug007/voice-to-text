@@ -81,10 +81,12 @@ struct HUDCompactRow: View {
     /// What VoiceOver says for the finish slot while it is busy, when more
     /// than the phase's name: "Transcribing, part 3 of 12".
     var busyAccessibilityLabel: String?
-    /// Recording: a problem with the input worth saying — the dot turns to
-    /// the warning colour and the sentence goes in the tooltip and the
-    /// accessibility value.
-    var warning: String?
+    /// Recording: a problem with the input worth saying. The dot turns to the
+    /// warning colour, `title` (two or three words) is printed with a triangle
+    /// in the readout's place, and `detail` goes in the tooltip and the
+    /// accessibility value. Colour alone is not a message: the amber dot was
+    /// invisible to anyone who can't tell it from the red one.
+    var warning: (title: String, detail: String)?
     /// Recording: what the take captures, and who is listening in.
     var readoutBadges: [Badge] = []
     /// Before the finish slot in every phase, in the same spot: the dictation
@@ -98,6 +100,8 @@ struct HUDCompactRow: View {
     var recordingControl: Control?
     /// Finish, or Stop & Transcribe. Live only while recording.
     let finishControl: Control
+
+    @Environment(\.motion) private var motion
 
     var body: some View {
         HStack(spacing: Space.s4) {
@@ -125,10 +129,18 @@ struct HUDCompactRow: View {
                         .frame(height: metrics.meterHeight)
                         .frame(maxWidth: .infinity)
                     }
-                    readoutView
-                        // The meter gives way, never the readout: a conversation's
-                        // clock grows to "1:02:33" past the hour.
-                        .fixedSize()
+                    Group {
+                        if let warningTitle = shownWarningTitle {
+                            HUDCaption(warningTitle)
+                                .transition(.opacity)
+                        } else {
+                            readoutView
+                                .transition(.opacity)
+                        }
+                    }
+                    // The meter gives way, never the readout: a conversation's
+                    // clock grows to "1:02:33" past the hour.
+                    .fixedSize()
                     if phase == .recording {
                         ForEach(readoutBadges) { badge in
                             HUDReadoutBadge(badge: badge, showsTitle: false)
@@ -137,10 +149,12 @@ struct HUDCompactRow: View {
                         }
                     }
                 }
-                .help(phase == .recording ? (warning ?? "") : "")
+                .help(phase == .recording ? (warning?.detail ?? "") : "")
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(phase == .recording ? "Recording" : "Transcribing")
                 .accessibilityValue(leadingAccessibilityValue)
+                .accessibilityAddTraits(phase == .recording ? .updatesFrequently : [])
+                .animation(motion.hover, value: shownWarningTitle)
                 // The finish slot already says what a titled transcribing row does.
                 .accessibilityHidden(phase == .transcribing && transcribingTitle != nil)
             }
@@ -172,9 +186,16 @@ struct HUDCompactRow: View {
         }
     }
 
+    private var shownWarningTitle: String? {
+        phase == .recording ? warning?.title : nil
+    }
+
+    /// The clock, the input level the meter draws, then badges and any
+    /// warning: "0:14. Input level 80%. Too loud. Move back a little."
     private var leadingAccessibilityValue: String {
         guard phase == .recording else { return readoutText }
-        let parts = [readoutText] + readoutBadges.map(\.spoken) + [warning].compactMap { $0 }
+        let level = "Input level \(LevelBars.percent(samples.last ?? 0))%"
+        let parts = [readoutText, level] + readoutBadges.map(\.spoken) + [warning?.detail].compactMap { $0 }
         return parts.joined(separator: ". ")
     }
 
@@ -252,6 +273,33 @@ struct HUDCompactRow: View {
     }
 }
 
+/// A glyph and a few words in one colour, in the readout's slot or beside the
+/// clock. By default a warning: a triangle, so it reads without telling amber
+/// from red.
+struct HUDCaption: View {
+    let text: String
+    let systemImage: String
+    let tint: Color
+
+    init(_ text: String, systemImage: String = "exclamationmark.triangle.fill", tint: Color = Palette.signalWarn) {
+        self.text = text
+        self.systemImage = systemImage
+        self.tint = tint
+    }
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: systemImage)
+                .font(.system(size: 10, weight: .semibold))
+            Text(text)
+                .typo(.captionMedium)
+                .lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct HUDReadoutBadge: View {
     let badge: HUDCompactRow.Badge
     let showsTitle: Bool
@@ -284,6 +332,16 @@ struct HUDReadoutBadge: View {
 
 extension HUDCompactRow.Badge {
     static let phoneListening = Self(title: "iPhone listening", systemImage: "iphone.radiowaves.left.and.right")
+
+    /// Recording while the take's model loads (`MicFirstPolicy`).
+    static func modelLoading(_ modelName: String) -> Self {
+        Self(
+            title: "Loading model",
+            systemImage: "hourglass",
+            tone: .neutral,
+            detail: "Loading \(modelName). \(LiveHUDState.keepTalkingHint)"
+        )
+    }
 
     /// What a conversation records. Red only while the screen is filmed: the
     /// mic is what every recording has.

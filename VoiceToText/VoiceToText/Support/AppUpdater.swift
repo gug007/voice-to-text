@@ -62,6 +62,7 @@ final class AppUpdater {
     /// Where every failed or refused install sends the user: the latest
     /// release's page, to download the DMG and install it by hand.
     nonisolated static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases/latest")!
+
     private static let skippedVersionKey = "updater.skippedVersion"
     private static let lastCheckedKey = "updater.lastCheckedAt"
     private static let automaticChecksKey = "updater.automaticChecks"
@@ -70,6 +71,11 @@ final class AppUpdater {
     /// than this build. Kept apart from `status` so an install that fails, or
     /// a background check that can't get through, doesn't hide it.
     private(set) var availableVersion: String?
+
+    /// The GitHub page of the release `availableVersion` came from, for the
+    /// Updates pane's "Full release notes" link, which falls back to the
+    /// latest release's page — the same one — should the API leave it out.
+    private(set) var availableReleasePage: URL?
 
     /// The version "Skip This Version" was pressed for. Mirrored from
     /// UserDefaults so the indicators drop it the moment it's skipped.
@@ -290,10 +296,11 @@ final class AppUpdater {
 
     /// NSAlert's informativeText wraps but isn't scrollable, so long release
     /// notes get truncated visually. Preview-cap here and let the Updates
-    /// pane show the full text.
+    /// pane show the full text. The alert can't style Markdown, so the notes
+    /// go in as plain text.
     private static func promptBody(currentVersion: String, notes: String) -> String {
         let header = "You're running \(currentVersion)."
-        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = ReleaseNotes.plainText(from: notes).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return header }
         let previewLimit = 400
         let preview = trimmed.count > previewLimit
@@ -339,6 +346,7 @@ final class AppUpdater {
             guard UpdateEligibility.isNewer(latest: latest, current: current) else {
                 recordAnswer()
                 availableVersion = nil
+                availableReleasePage = nil
                 status = .upToDate
                 return .answered
             }
@@ -349,6 +357,7 @@ final class AppUpdater {
             }
             recordAnswer()
             availableVersion = latest
+            availableReleasePage = release.htmlURL
             status = .available(
                 latestVersion: latest,
                 assetURL: asset.browserDownloadURL,
@@ -490,10 +499,12 @@ final class AppUpdater {
     private struct Release: Decodable {
         let tagName: String
         let body: String?
+        let htmlURL: URL?
         let assets: [Asset]
         enum CodingKeys: String, CodingKey {
             case tagName = "tag_name"
             case body
+            case htmlURL = "html_url"
             case assets
         }
     }

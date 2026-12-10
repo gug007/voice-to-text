@@ -33,6 +33,28 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
 
+      # The release body is this version's CHANGELOG.md section, which the
+      # app's Updates pane shows. scripts/release.sh won't tag without one; a
+      # tag that gets here without it still ships, on GitHub's generated
+      # notes, with a warning on the run.
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          NOTES="$RUNNER_TEMP/changelog-notes.md"
+          if ./scripts/changelog-section.sh "$VERSION" > "$NOTES"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "body_path=$NOTES" >> "$GITHUB_OUTPUT"
+            echo "::group::Release notes for $VERSION"
+            cat "$NOTES"
+            echo "::endgroup::"
+          else
+            echo "::warning title=No CHANGELOG.md section for $VERSION::The release will use GitHub's generated notes. Add a \"## $VERSION — <date>\" section to CHANGELOG.md, then paste it into the release body."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Import signing certificate
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
@@ -210,7 +232,8 @@ jobs:
           files: |
             VoiceToText/VoiceToText-*.dmg
             VoiceToText/VoiceToText.dmg
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: ${{ steps.notes.outputs.found != 'true' }}
           name: VoiceToText ${{ steps.version.outputs.tag }}
           tag_name: ${{ steps.version.outputs.tag }}
         env:

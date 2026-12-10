@@ -12,6 +12,8 @@ import SwiftUI
 //     `Divider()` under every header unnecessary.
 //   • a 24pt (`Space.s7`) margin on all sides, replacing the old 32/36 mix.
 //   • one 20pt (`Space.section`) gap between top-level groups.
+//   • the scroll proxy in the environment, so a sidebar search result can
+//     scroll its row into view (`SettingsReveal`).
 //   • a 640pt max content column, left-aligned. Past ~688pt of pane width the
 //     column stops growing and the surplus becomes right-hand gutter, so a
 //     maximised window guttters instead of stretching a toggle row across a
@@ -36,17 +38,22 @@ struct PaneScaffold<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: spacing) {
-                content
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: spacing) {
+                    content
+                }
+                .frame(maxWidth: maxContentWidth, alignment: .leading)
+                .padding(Space.s7)
+                // Left-align the (capped) column inside a pane that may be much
+                // wider than it.
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: maxContentWidth, alignment: .leading)
-            .padding(Space.s7)
-            // Left-align the (capped) column inside a pane that may be much
-            // wider than it.
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // A search result's row scrolls itself into view with this
+            // (`.settingsAnchor(_:)`).
+            .environment(\.settingsScrollProxy, proxy)
+            .paneScrollEdge()
         }
-        .paneScrollEdge()
         .overlay { ToolbarFade() }
     }
 }

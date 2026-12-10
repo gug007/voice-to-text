@@ -43,6 +43,7 @@ targets:
           - History/TranscriptInsight.swift
           - History/TranscriptInsightRequest.swift
           - Remote/RemoteProtocol.swift
+          - Remote/SearchSnippet.swift
           - Remote/LiveAudioWire.swift
           - Remote/TailnetStatus.swift
           - Remote/TailnetController.swift
@@ -56,6 +57,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSMicrophoneUsageDescription: Voice to Text records your voice so it can be transcribed on this iPhone.
+        NSMicrophoneUsageDescription~ipad: Voice to Text records your voice so it can be transcribed on this iPad.
         NSLocalNetworkUsageDescription: Voice to Text connects straight to your Mac over Tailscale when both are on the same network.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -78,7 +80,7 @@ targets:
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic

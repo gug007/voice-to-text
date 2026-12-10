@@ -1,4 +1,22 @@
 import SwiftUI
+import UIKit
+
+/// The device the app runs on, as copy names it: where audio is recorded,
+/// kept and transcribed.
+enum ThisDevice {
+    static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    static let name = isPad ? "iPad" : "iPhone"
+    static let symbol = isPad ? "ipad" : "iphone"
+}
+
+/// The widest a column of reading text and its player get, so a transcript
+/// on a large iPad keeps lines short enough to follow. Wider than any
+/// iPhone, so a phone's layout is untouched.
+enum ReadableWidth {
+    static let text: CGFloat = 720
+    static let miniPlayer: CGFloat = 560
+    static let recorder: CGFloat = 600
+}
 
 enum Palette {
     static let ink = Color.primary

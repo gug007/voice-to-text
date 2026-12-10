@@ -2,12 +2,47 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// What the home list opens: pushed onto the stack on iPhone, shown in the
+/// detail column beside the list on iPad.
+enum HomeRoute: Hashable {
+    case recording(UUID)
+    case macConversations(String)
+    case macConversation(String, UUID, SearchFocus? = nil)
+}
+
+/// The search a Mac conversation was opened from: what to mark in it, and
+/// the tab the match is on.
+struct SearchFocus: Hashable {
+    let query: String
+    let field: RemoteSearchHit.Field
+}
+
+extension KeyboardShortcut {
+    /// ⌘R: starts a recording, and stops one.
+    static let record = KeyboardShortcut("r", modifiers: .command)
+}
+
+extension EnvironmentValues {
+    /// Off while a search field is being typed in, so Space types a space
+    /// there instead of playing.
+    @Entry var playbackShortcutEnabled = true
+}
+
+/// On iPhone, and on iPad in a narrow window, a stack: the list, and a
+/// recording pushed over it. On iPad at regular width, a split view: the
+/// same list in the sidebar, Record at its foot, and the selected recording
+/// beside it.
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var path = NavigationPath()
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var path: [HomeRoute] = []
+    @State private var selection: HomeRoute?
+    @State private var columns = NavigationSplitViewVisibility.all
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @State private var macSearch = MacSearch()
     @State private var showSettings = false
     @State private var showFilePicker = false
     @State private var showRecorder = false
@@ -18,39 +53,17 @@ struct RootView: View {
     private var importer: Importer { Importer.shared }
     private var remote: MacRemote { MacRemote.shared }
 
+    private var isSplit: Bool { sizeClass == .regular }
+
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if let destination {
-                    MacHomeList(link: destination, query: query)
-                } else {
-                    LibraryList(query: query)
-                }
+        Group {
+            if isSplit {
+                split
+            } else {
+                stack
             }
-                .overlay(alignment: .bottom) { undoToast }
-                .navigationTitle("Recordings")
-                .navigationDestination(for: UUID.self) { id in
-                    DetailView(id: id, openSettings: { showSettings = true })
-                }
-                .navigationDestination(for: MacRoute.self) { route in
-                    switch route {
-                    case .conversations(let macID): MacConversationsView(macID: macID)
-                    case .conversation(let macID, let id): MacConversationView(macID: macID, id: id)
-                    }
-                }
-                .searchable(text: $query, prompt: searchPrompt)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Settings", systemImage: "gearshape") { showSettings = true }
-                    }
-                    ToolbarItem(placement: .principal) { destinationMenu }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Import audio", systemImage: "square.and.arrow.down") { showFilePicker = true }
-                            .disabled(importer.isImporting)
-                    }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) { recordBar }
         }
+        .environment(\.playbackShortcutEnabled, !searchFocused)
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showRecorder) {
             RecordingView(
@@ -82,6 +95,14 @@ struct RootView: View {
             guard let destination, destination.conversationsLoaded else { return }
             Task { await destination.refreshConversations() }
         }
+        .onChange(of: sizeClass) { _, size in
+            if size == .regular {
+                if let open = path.last { selection = open }
+                path = []
+            } else if let selection {
+                path = [selection]
+            }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active: remote.setForeground(true)
@@ -96,15 +117,19 @@ struct RootView: View {
             if UserDefaults.standard.bool(forKey: "debugShowSettings") { showSettings = true }
             if UserDefaults.standard.bool(forKey: "debugRemoteSignIn") { remote.signIn() }
             if let open = UserDefaults.standard.string(forKey: "debugRemoteOpen"), let link = await DebugLaunch.waitForMac() {
-                path.append(MacRoute.conversations(link.id))
+                path.append(.macConversations(link.id))
                 if let id = UUID(uuidString: open) {
-                    path.append(MacRoute.conversation(link.id, id))
+                    path.append(.macConversation(link.id, id))
+                    selection = .macConversation(link.id, id)
                 } else if open == "first" {
                     await link.refreshConversations()
-                    if let first = link.conversations.first { path.append(MacRoute.conversation(link.id, first.id)) }
+                    if let first = link.conversations.first {
+                        path.append(.macConversation(link.id, first.id))
+                        selection = .macConversation(link.id, first.id)
+                    }
                 }
             }
-            if DebugLaunch.openFirst, let first = library.entries.first { path = NavigationPath([first.id]) }
+            if DebugLaunch.openFirst, let first = library.entries.first { open(.recording(first.id)) }
             if UserDefaults.standard.bool(forKey: "debugRecord") { startRecording() }
             if let seconds = UserDefaults.standard.object(forKey: "debugStopAfter") as? Double ?? Double(UserDefaults.standard.string(forKey: "debugStopAfter") ?? "") {
                 try? await Task.sleep(for: .seconds(seconds))
@@ -112,6 +137,127 @@ struct RootView: View {
             }
             #endif
         }
+    }
+
+    private var stack: some View {
+        NavigationStack(path: $path) {
+            home(selection: nil)
+                .navigationDestination(for: HomeRoute.self) { opened($0) }
+        }
+    }
+
+    private var split: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            home(selection: $selection)
+                .navigationSplitViewColumnWidth(min: 320, ideal: 360, max: 440)
+                .background {
+                    let item = destination == nil ? "Recording" : "Conversation"
+                    KeyShortcut(title: "Previous \(item)", shortcut: KeyboardShortcut(.upArrow, modifiers: []), enabled: !searchFocused) {
+                        moveSelection(by: -1)
+                    }
+                    KeyShortcut(title: "Next \(item)", shortcut: KeyboardShortcut(.downArrow, modifiers: []), enabled: !searchFocused) {
+                        moveSelection(by: 1)
+                    }
+                }
+        } detail: {
+            detail
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// The list of recordings, or of the chosen Mac's conversations, with
+    /// search, the toolbar and Record: the whole iPhone home screen, and the
+    /// iPad's sidebar.
+    private func home(selection: Binding<HomeRoute?>?) -> some View {
+        Group {
+            if let destination {
+                MacHomeList(link: destination, query: query, search: macSearch, selection: selection)
+            } else {
+                LibraryList(query: query, selection: selection)
+            }
+        }
+            .overlay(alignment: .bottom) { undoToast }
+            .navigationTitle("Recordings")
+            .searchable(text: $query, prompt: searchPrompt)
+            .searchFocused($searchFocused)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                }
+                ToolbarItem(placement: .principal) { destinationMenu }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Import audio", systemImage: "square.and.arrow.down") { showFilePicker = true }
+                        .disabled(importer.isImporting)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { recordBar }
+            .background {
+                KeyShortcut(title: "Search", shortcut: KeyboardShortcut("f", modifiers: .command)) {
+                    columns = .all
+                    searchFocused = true
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func opened(_ route: HomeRoute) -> some View {
+        switch route {
+        case .recording(let id):
+            DetailView(id: id, openSettings: { showSettings = true })
+        case .macConversations(let macID):
+            MacConversationsView(macID: macID)
+        case .macConversation(let macID, let id, let focus):
+            MacConversationView(macID: macID, id: id, focus: focus)
+        }
+    }
+
+    /// The detail column: the selected recording, fresh for each one so its
+    /// tab and player start over, or a prompt to pick one. A recording that
+    /// was deleted, or is waiting out Undo, shows the prompt.
+    @ViewBuilder
+    private var detail: some View {
+        switch selection {
+        case .recording(let id)? where library.visibleEntries.contains { $0.id == id }:
+            opened(.recording(id)).id(selection)
+        case .macConversation?:
+            if let selection { opened(selection).id(selection) }
+        default:
+            if let destination {
+                ContentUnavailableView(
+                    "No Conversation Selected",
+                    systemImage: "laptopcomputer",
+                    description: Text("Choose a conversation on \(destination.macName) to read it and play it.")
+                )
+            } else {
+                ContentUnavailableView(
+                    "No Recording Selected",
+                    systemImage: "waveform",
+                    description: Text("Choose a recording to read it and play it, or tap Record.")
+                )
+            }
+        }
+    }
+
+    private func open(_ route: HomeRoute) {
+        path = [route]
+        selection = route
+    }
+
+    /// ↑ and ↓ in the sidebar: the row above or below, stopping at either
+    /// end. With nothing selected, ↓ starts at the top and ↑ at the bottom.
+    private func moveSelection(by delta: Int) {
+        let routes = sidebarRoutes
+        guard !routes.isEmpty else { return }
+        guard let selection, let index = routes.firstIndex(of: selection) else {
+            self.selection = delta < 0 ? routes.last : routes.first
+            return
+        }
+        self.selection = routes[min(max(index + delta, 0), routes.count - 1)]
+    }
+
+    private var sidebarRoutes: [HomeRoute] {
+        if let destination { return MacHomeList.routes(link: destination, query: query, search: macSearch) }
+        return LibraryList.shown(query: query).map { .recording($0.id) }
     }
 
     private var shownProblem: RootProblem? {
@@ -151,7 +297,7 @@ struct RootView: View {
     }
 
     private var deviceName: String {
-        destination?.shortName ?? "This iPhone"
+        destination?.shortName ?? "This \(ThisDevice.name)"
     }
 
     private var searchPrompt: String {
@@ -163,13 +309,13 @@ struct RootView: View {
         let links = remote.homeLinks
         if !links.isEmpty {
             Menu {
-                Picker("Show and record on", selection: Binding(get: { destination?.id ?? "" }, set: { destinationID = $0 })) {
-                    Label("This iPhone", systemImage: "iphone").tag("")
+                Picker("Show and record on", selection: Binding(get: { destination?.id ?? "" }, set: { switchDestination(to: $0) })) {
+                    Label("This \(ThisDevice.name)", systemImage: ThisDevice.symbol).tag("")
                     ForEach(links) { Label($0.shortName, systemImage: "laptopcomputer").tag($0.id) }
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: destination == nil ? "iphone" : "laptopcomputer")
+                    Image(systemName: destination == nil ? ThisDevice.symbol : "laptopcomputer")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(deviceName)
@@ -185,6 +331,13 @@ struct RootView: View {
             .accessibilityLabel("Showing and recording on")
             .accessibilityValue(deviceName)
         }
+    }
+
+    /// Picking another device swaps the list, so what was open beside it on
+    /// iPad belongs to a list that is gone.
+    private func switchDestination(to id: String) {
+        if id != (destination?.id ?? "") { selection = nil }
+        destinationID = id
     }
 
     private var recordBar: some View {
@@ -204,7 +357,8 @@ struct RootView: View {
             } else {
                 RecordCapsule(
                     title: "Record",
-                    accessibility: remote.homeLinks.isEmpty ? "Start recording" : "Start recording on this iPhone",
+                    shortcut: .record,
+                    accessibility: remote.homeLinks.isEmpty ? "Start recording" : "Start recording on this \(ThisDevice.name)",
                     action: startRecording
                 )
             }
@@ -215,6 +369,7 @@ struct RootView: View {
     }
 
     private func startRecording() {
+        guard !showRecorder, !Recorder.shared.isActive else { return }
         Task {
             await remote.stopListening()
             do {
@@ -245,7 +400,7 @@ struct RootView: View {
         }
         library.addPending(id: finished.id, durationSeconds: finished.duration, markers: finished.markers)
         Transcriber.shared.enqueue(finished.id)
-        path = NavigationPath([finished.id])
+        open(.recording(finished.id))
     }
 }
 
@@ -269,7 +424,7 @@ enum RootProblem: Equatable {
     var message: String {
         switch self {
         case .microphoneOff:
-            return "Turn it on in Settings to record. Your audio is transcribed on this iPhone and stays here."
+            return "Turn it on in Settings to record. Your audio is transcribed on this \(ThisDevice.name) and stays here."
         case .recordingFailed(let reason), .importFailed(let reason):
             return reason
         case .nothingRecorded:
@@ -356,10 +511,30 @@ private struct UndoRing: View {
     }
 }
 
+/// A keyboard shortcut for something the screen already offers by touch, with
+/// no control of its own. It lists under ⌘ in iPad's shortcuts overlay.
+struct KeyShortcut: View {
+    let title: String
+    let shortcut: KeyboardShortcut
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .keyboardShortcut(shortcut)
+            .disabled(!enabled)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 struct RecordCapsule: View {
     let title: String
     var stops = false
     var enabled = true
+    var shortcut: KeyboardShortcut?
     let accessibility: String
     let action: () -> Void
 
@@ -384,6 +559,7 @@ struct RecordCapsule: View {
             .background(stops ? Palette.live : Color(.label), in: Capsule())
             .opacity(enabled ? 1 : 0.4)
         }
+        .keyboardShortcut(shortcut)
         .disabled(!enabled)
         .accessibilityLabel(accessibility)
         .padding(.horizontal, 20)
@@ -411,6 +587,7 @@ struct MacRecordCapsule: View {
                             title: canSave ? "Stop & Transcribe · \(clock)" : "Stop · \(clock)",
                             stops: true,
                             enabled: !link.isSending,
+                            shortcut: .record,
                             accessibility: canSave ? "Stop and transcribe on \(name)" : "Stop recording on \(name)"
                         ) {
                             Task { await link.stopRecording() }
@@ -449,6 +626,7 @@ struct MacRecordCapsule: View {
                 RecordCapsule(
                     title: link.isSending ? "Starting on \(name)…" : "Record on \(name)",
                     enabled: !link.isSending,
+                    shortcut: .record,
                     accessibility: "Start recording a conversation on \(name)"
                 ) {
                     Task { await link.startRecording() }
@@ -458,27 +636,71 @@ struct MacRecordCapsule: View {
     }
 }
 
+/// The home list: a plain `List` on iPhone, where rows push; on iPad one
+/// whose selection drives the detail column, kept scrolled to the selected
+/// row as ↑ and ↓ move it.
+struct HomeList<Content: View>: View {
+    let selection: Binding<HomeRoute?>?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if let selection {
+            ScrollViewReader { proxy in
+                List(selection: selection) { content }
+                    .onChange(of: selection.wrappedValue) { _, route in
+                        guard let id = route?.rowID else { return }
+                        proxy.scrollTo(id)
+                    }
+            }
+        } else {
+            List { content }
+        }
+    }
+}
+
+extension HomeRoute {
+    /// The id the row for this route is listed under.
+    var rowID: UUID? {
+        switch self {
+        case .recording(let id), .macConversation(_, let id, _): return id
+        case .macConversations: return nil
+        }
+    }
+}
+
 struct LibraryList: View {
     let query: String
+    /// The iPad sidebar's selection; nil on iPhone, where a row pushes.
+    var selection: Binding<HomeRoute?>?
 
     private var library: Library { Library.shared }
+
+    /// The rows on screen, top to bottom.
+    static func shown(query: String) -> [RecordingHistoryEntry] {
+        let visible = Library.shared.visibleEntries
+        return HistorySearch.isActive(query) ? HistorySearch.filter(visible, query: query) : visible
+    }
 
     var body: some View {
         let searching = HistorySearch.isActive(query)
         let visible = library.visibleEntries
-        let shown = searching ? HistorySearch.filter(visible, query: query) : visible
+        let shown = Self.shown(query: query)
 
-        List {
+        HomeList(selection: selection) {
             ModelBanner()
 
             if visible.isEmpty {
                 ContentUnavailableView(
                     "No recordings yet",
                     systemImage: "waveform",
-                    description: Text("Tap Record at a meeting, a lecture or on the go. The transcript is made on this iPhone.")
+                    description: Text("Tap Record at a meeting, a lecture or on the go. The transcript is made on this \(ThisDevice.name).")
                 )
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+            } else if searching, shown.isEmpty {
+                ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             } else if searching {
                 Section("Results · \(shown.count)") {
                     ForEach(shown) { RecordingRowLink(entry: $0, query: query) }
@@ -507,7 +729,7 @@ struct RecordingRowLink: View {
     let query: String
 
     var body: some View {
-        NavigationLink(value: entry.id) {
+        NavigationLink(value: HomeRoute.recording(entry.id)) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     if entry.transcriptIsPlaceholder {
@@ -592,7 +814,7 @@ struct ModelBanner: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Download the speech model", systemImage: "arrow.down.circle")
                             .font(.headline)
-                        Text("About \(Transcriber.approxDownloadMB) MB, once. After that, recordings are transcribed on this iPhone, with no internet and at no cost.")
+                        Text("About \(Transcriber.approxDownloadMB) MB, once. After that, recordings are transcribed on this \(ThisDevice.name), with no internet and at no cost.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Button("Download") { transcriber.prepareModel() }

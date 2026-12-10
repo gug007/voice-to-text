@@ -41,6 +41,8 @@
 	<string>Voice to Text connects straight to your Mac over Tailscale when both are on the same network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voice to Text records your voice so it can be transcribed on this iPhone.</string>
+	<key>NSMicrophoneUsageDescription~ipad</key>
+	<string>Voice to Text records your voice so it can be transcribed on this iPad.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

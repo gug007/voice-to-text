@@ -191,7 +191,8 @@ struct ProblemReportHarness {
             ("key sk-abcdefghijklmnop1234", "key [key removed]"),
             ("xi key sk_0123456789abcdef0123456789abcdef", "xi key [key removed]"),
             ("groq gsk_ABCDEFGH12345678", "groq [key removed]"),
-            ("tailscale tskey-auth-k123456CNTRL-abcdef", "tailscale [key removed]"),
+            // Joined at run time: whole, this fake trips GitHub's secret scanning.
+            ("tailscale tskey-" + "auth-k123456CNTRL-abcdef", "tailscale [key removed]"),
             ("Authorization: Bearer abc.def.ghi12345", "Authorization: Bearer [removed]"),
             ("task-oriented-12345678, disk_image_12345678, risk-free, sk-1", "task-oriented-12345678, disk_image_12345678, risk-free, sk-1"),
         ]

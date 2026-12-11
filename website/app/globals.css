@@ -3051,6 +3051,7 @@ span.brand__mark {
 .foot a:hover { color: var(--text-primary); }
 .foot .brand { color: var(--text-primary); }
 .foot__about { font-size: 14px; color: var(--text-muted); max-width: var(--measure); margin-top: 14px; line-height: 1.6; }
+.foot__badge { display: inline-flex; margin-top: 16px; }
 .foot__bar {
   margin-top: 38px;
   padding-top: 20px;

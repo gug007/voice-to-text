@@ -4,6 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/gug007/voice-to-text/total)](https://github.com/gug007/voice-to-text/releases)
 [![License: MIT](https://img.shields.io/github/license/gug007/voice-to-text)](LICENSE)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-black)
+<a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" height="20"></a>
 
 **Free, open-source speech-to-text for Mac.** Press `⌥ Space`, speak, and the transcript is pasted into the app you're in — Claude Code, Codex, Cursor, Slack, Notes, VS Code, Chrome, and more. Local transcription is the default: the Parakeet model runs on your Mac and works offline once it has been downloaded. OpenAI, ElevenLabs, and Groq models are optional: they're used only when you select one and add your own API key.
 

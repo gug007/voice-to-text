@@ -112,6 +112,20 @@ export function Footer({ linkPrefix = "" }: FooterProps) {
               No app telemetry. No account. Your audio stays on the Mac in local mode.{" "}
               <ExternalLink href={REPO_URL}>Audit the source on GitHub</ExternalLink>
             </p>
+            <a
+              className="foot__badge"
+              href="https://www.opensourcealternatives.to"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Image
+                src="/badge-osa.svg"
+                alt="As seen on Open Source Alternatives"
+                width={270}
+                height={20}
+                unoptimized
+              />
+            </a>
           </div>
           {COLUMNS.map((column) => (
             <nav key={column.id} aria-labelledby={column.id}>

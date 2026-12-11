@@ -21,6 +21,11 @@ How to keep this file:
 
 ## Unreleased
 
+## 0.3.21 — 2026-12-11
+
+### Fixed
+- Typing in Ask AI… or Rename Speakers in History no longer loses spaces, F and Return, and those keys no longer play, star or close the recording behind the box. This came in with History's keyboard shortcuts in 0.3.19.
+
 ## 0.3.20 — 2026-12-10
 
 ### New

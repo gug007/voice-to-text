@@ -531,7 +531,7 @@ struct HistoryPane: View {
 
     // MARK: - Keyboard
 
-    private var showsKeyLegend: Bool { isListFocused && !isSelecting }
+    private var showsKeyLegend: Bool { listTakesKeys }
 
     /// The list as one focusable column, the way the sidebar takes its arrow
     /// keys: ↑ ↓ move `keyboardCursor`, and Space, Return, ⌘C, F and ⌫ do
@@ -583,8 +583,14 @@ struct HistoryPane: View {
             }
     }
 
+    /// Whether a key press is the list's to act on. The handlers above also see
+    /// keys typed into a text field in a popover opened from a row (Ask AI,
+    /// Rename Speakers), as that field sits under the list: there the list
+    /// itself is not focused, and the key must reach the field.
+    private var listTakesKeys: Bool { isListFocused && !isSelecting }
+
     private func moveKeyboardSelection(by delta: Int, over visibleIDs: [UUID]) -> KeyPress.Result {
-        guard !isSelecting else { return .ignored }
+        guard listTakesKeys else { return .ignored }
         keyboardCursor.id = HistoryKeyboardSelection.moving(keyboardCursor.id, by: delta, in: visibleIDs)
         return .handled
     }
@@ -595,7 +601,7 @@ struct HistoryPane: View {
     }
 
     private func actOnKeyboardSelection(_ action: (RecordingHistoryEntry) -> Void) -> KeyPress.Result {
-        guard let entry = keyboardSelectedEntry else { return .ignored }
+        guard listTakesKeys, let entry = keyboardSelectedEntry else { return .ignored }
         action(entry)
         return .handled
     }

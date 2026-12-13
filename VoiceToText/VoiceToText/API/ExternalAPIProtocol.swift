@@ -14,6 +14,11 @@ nonisolated enum ExternalAPI {
     /// A line this long is a broken or hostile client, not a request.
     static let maxLineBytes = 64 * 1024
 
+    /// The most words a `start` may hint, and the longest word, in
+    /// characters. More than any model's prompt reads.
+    static let maxVocabularyTerms = 200
+    static let maxVocabularyTermLength = 80
+
     enum Method: String, Sendable {
         case status
         case start
@@ -77,6 +82,8 @@ nonisolated enum ExternalAPI {
         /// `params.pcm` of an `audio` request: base64 of 16-bit little-endian
         /// 16 kHz mono samples.
         var pcm: String? = nil
+        /// `params.vocabulary` of a `start` or `startStream` (`VocabularyHint.take`).
+        var vocabulary: [String] = []
     }
 
     /// Why a line isn't a request, with whatever `id` could be read from it so
@@ -103,8 +110,19 @@ nonisolated enum ExternalAPI {
             id: id,
             method: method,
             client: params?["client"] as? String,
-            pcm: params?["pcm"] as? String
+            pcm: params?["pcm"] as? String,
+            vocabulary: vocabulary(params?["vocabulary"])
         ))
+    }
+
+    /// The words of `params.vocabulary` as Add Word keeps them
+    /// (`TermCorrections`), less non-strings and overlong words, capped.
+    static func vocabulary(_ json: Any?) -> [String] {
+        guard let list = json as? [Any] else { return [] }
+        let words = list.compactMap { $0 as? String }
+            .flatMap(TermCorrections.vocabularyEntries(in:))
+            .filter { $0.count <= maxVocabularyTermLength }
+        return Array(TermCorrections.vocabulary(from: [], added: words, removed: []).prefix(maxVocabularyTerms))
     }
 
     /// The samples an `audio` request carries, or nil if it isn't whole 16-bit

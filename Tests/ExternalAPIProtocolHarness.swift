@@ -28,6 +28,7 @@ struct ExternalAPIProtocolHarness {
         try splitsLinesAcrossChunks()
         try overlongLineClosesTheBuffer()
         try parsesAudioRequests()
+        try parsesVocabulary()
         try decodesPCMSamples()
         print("External API protocol harness passed")
     }
@@ -43,6 +44,25 @@ struct ExternalAPIProtocolHarness {
         }
         try expect(audio.id == nil, "audio carries no id")
         try expect(audio.pcm == "AAA=", "audio keeps its samples")
+    }
+
+    private static func parsesVocabulary() throws {
+        let line = #"{"id":1,"method":"start","params":{"client":"lpm","vocabulary":["  saas-app ","Saas-App",3,"glimpse2, checkout; api",""]}}"#
+        guard case .success(let start) = ExternalAPI.parseRequest(Data(line.utf8)) else {
+            throw ExternalAPIProtocolHarnessFailure(description: "start with vocabulary parses")
+        }
+        try expect(start.vocabulary == ["saas-app", "glimpse2", "checkout", "api"],
+                   "words are trimmed, split at commas and semicolons, kept once, and non-strings skipped")
+
+        guard case .success(let plain) = ExternalAPI.parseRequest(Data(#"{"id":2,"method":"startStream","params":{"vocabulary":"saas-app"}}"#.utf8)) else {
+            throw ExternalAPIProtocolHarnessFailure(description: "startStream with a bad vocabulary parses")
+        }
+        try expect(plain.vocabulary.isEmpty, "a vocabulary that isn't a list is ignored")
+
+        let long = String(repeating: "a", count: ExternalAPI.maxVocabularyTermLength + 1)
+        try expect(ExternalAPI.vocabulary([long, "ok"]) == ["ok"], "a word that's too long is skipped")
+        let many = (0..<(ExternalAPI.maxVocabularyTerms + 5)).map { "word\($0)" }
+        try expect(ExternalAPI.vocabulary(many).count == ExternalAPI.maxVocabularyTerms, "the list stops at its cap")
     }
 
     private static func decodesPCMSamples() throws {

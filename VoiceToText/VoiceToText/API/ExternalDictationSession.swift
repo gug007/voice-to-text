@@ -46,6 +46,8 @@ final class ExternalDictationSession {
     private var streamShowedText = false
     private var progressTask: Task<Void, Never>?
     private var recordStart: Date?
+    /// The client's words for this take (`VocabularyHint.take`).
+    private var vocabulary: [String] = []
 
     private static let progressInterval: Duration = .milliseconds(200)
 
@@ -70,6 +72,7 @@ final class ExternalDictationSession {
         id: ExternalAPI.RequestID?,
         from connection: ExternalAPIConnection,
         client: String?,
+        vocabulary: [String],
         source: Source = .microphone
     ) async {
         guard phase == .idle else {
@@ -86,6 +89,7 @@ final class ExternalDictationSession {
         owner = connection
         startRequestID = id
         self.source = source
+        self.vocabulary = vocabulary
         phase = .preparing
 
         if source == .microphone {
@@ -130,9 +134,11 @@ final class ExternalDictationSession {
         streamShowedText = false
         if let streaming = prepared as? any StreamingTranscriptionEngine {
             do {
-                try await streaming.startStream(contextPrompt: nil) { text in
-                    Task { @MainActor in
-                        ExternalDictationSession.shared.noteLiveText(text, generation: generation)
+                try await hinted {
+                    try await streaming.startStream(contextPrompt: nil) { text in
+                        Task { @MainActor in
+                            ExternalDictationSession.shared.noteLiveText(text, generation: generation)
+                        }
                     }
                 }
                 guard generation == self.generation else {
@@ -272,9 +278,13 @@ final class ExternalDictationSession {
             if let streaming = stream {
                 stream = nil
                 recorder.onAudioChunk = nil
-                raw = try await streaming.finishStream()
+                raw = try await hinted {
+                    try await streaming.finishStream()
+                }
             } else if let engine {
-                raw = try await engine.transcribe(samples: samples, contextPrompt: nil, progress: nil)
+                raw = try await hinted {
+                    try await engine.transcribe(samples: samples, contextPrompt: nil, progress: nil)
+                }
             } else {
                 fail(generation, .modelUnavailable, "\(model.displayName) isn't loaded.")
                 return
@@ -357,6 +367,11 @@ final class ExternalDictationSession {
         finish()
     }
 
+    /// `work` with this take's words hinted to the engine (`VocabularyHint.take`).
+    private func hinted<T>(_ work: () async throws -> T) async rethrows -> T {
+        try await VocabularyHint.$take.withValue(vocabulary, operation: work)
+    }
+
     private func fail(
         _ generation: UInt64,
         _ code: ExternalAPI.ErrorCode,
@@ -380,6 +395,7 @@ final class ExternalDictationSession {
         model = nil
         engine = nil
         recordStart = nil
+        vocabulary = []
         recorder.onLevel = nil
         recorder.onAudioChunk = nil
         if source == .client { _ = Self.audioFeed.close() }

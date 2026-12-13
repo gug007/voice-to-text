@@ -26,6 +26,12 @@ nonisolated enum VocabularyHint {
     /// model reads.
     static let promptByteLimit = OpenAIModelCapabilities.groqPromptByteLimit
 
+    /// Words an app asked to hint for the take it started over the app API
+    /// (`params.vocabulary`), such as lpm's project names. Task-local, so
+    /// only that take's engine calls read them: History's re-transcriptions
+    /// and the hotkey's takes never see another app's words.
+    @TaskLocal static var take: [String] = []
+
     /// `initial` with as much of `vocabulary` after it as fits in what
     /// `byteLimit` leaves once `initial` and `context` are in — what to pass
     /// on as the standing prompt, ahead of the context. `initial` unchanged

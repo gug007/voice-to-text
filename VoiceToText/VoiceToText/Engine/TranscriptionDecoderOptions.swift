@@ -24,9 +24,10 @@ struct TranscriptionDecoderOptions {
     var keywords: [String]
     /// The user's vocabulary (Settings → Corrections), empty when they turned
     /// hinting off. Not a key of its own: read from the corrections store's
-    /// (`TermCorrectionStore.hintedVocabulary`). Each engine that takes a
-    /// hint adds it to the prompt or keywords it already sends, after the
-    /// user's own (`VocabularyHint`, `OpenAIModelCapabilities.keywords`).
+    /// (`TermCorrectionStore.hintedVocabulary`), after the words an app
+    /// asked to hint for this take (`VocabularyHint.take`). Each engine that
+    /// takes a hint adds it to the prompt or keywords it already sends, after
+    /// the user's own (`VocabularyHint`, `OpenAIModelCapabilities.keywords`).
     var vocabulary: [String]
     var temperatureFallbackCount: Int
     var compressionRatioThreshold: Float?
@@ -36,13 +37,15 @@ struct TranscriptionDecoderOptions {
     var suppressTokens: [Int]
     var noSpeechThreshold: Float?
 
+    /// Read per engine call, in the caller's task, never at load time or in
+    /// a detached task: `VocabularyHint.take` is task-local.
     nonisolated static var current: TranscriptionDecoderOptions {
         let ud = UserDefaults.standard
         return TranscriptionDecoderOptions(
             language: ud.nonEmptyString(forKey: "decoder.language"),
             initialPrompt: ud.nonEmptyString(forKey: "decoder.initialPrompt"),
             keywords: ud.stringListCSV(forKey: "decoder.keywords"),
-            vocabulary: TermCorrectionStore.hintedVocabulary(in: ud),
+            vocabulary: TermCorrectionStore.hintedVocabulary(in: ud, take: VocabularyHint.take),
             temperatureFallbackCount: ud.int(forKey: "decoder.temperatureFallbackCount", default: 5),
             compressionRatioThreshold: ud.float(forKey: "decoder.compressionRatioThreshold", default: 2.4),
             logProbThreshold: ud.float(forKey: "decoder.logProbThreshold", default: -1.0),

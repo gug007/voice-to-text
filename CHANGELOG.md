@@ -21,6 +21,9 @@ How to keep this file:
 
 ## Unreleased
 
+### Improved
+- Apps that dictate through VoiceToText, such as lpm, can now hint the names a take is likely to hear, like your project names, so Whisper and the OpenAI and Groq models spell them right. Your own Vocabulary is unchanged, and turning hints off turns these off too.
+
 ## 0.3.21 — 2026-12-11
 
 ### Fixed

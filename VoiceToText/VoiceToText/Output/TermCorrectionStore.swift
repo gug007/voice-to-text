@@ -32,9 +32,10 @@ final class TermCorrectionStore {
         didSet { UserDefaults.standard.set(learnsFromEdits, forKey: Keys.learnsFromEdits) }
     }
 
-    /// Whether the engines that take a hint are sent `vocabulary`
-    /// (`TranscriptionDecoderOptions.vocabulary`). On by default: the words
-    /// are the user's own fixes, and corrections still apply either way.
+    /// Whether the engines that take a hint are sent `vocabulary`, and an
+    /// app's words for its take (`TranscriptionDecoderOptions.vocabulary`).
+    /// On by default: the words are the user's own fixes, and corrections
+    /// still apply either way.
     var hintsVocabulary: Bool {
         didSet { UserDefaults.standard.set(hintsVocabulary, forKey: Keys.hintsVocabulary) }
     }
@@ -179,14 +180,18 @@ final class TermCorrectionStore {
     /// The vocabulary the engines are to hint (`TranscriptionDecoderOptions`),
     /// read from `defaults` rather than the store so an engine can ask from
     /// any thread, and so it is there from the first take after launch,
-    /// before anything has touched the store. Empty when hinting is off.
-    nonisolated static func hintedVocabulary(in defaults: UserDefaults) -> [String] {
+    /// before anything has touched the store. `take`, the words an app hints
+    /// for its take (`VocabularyHint.take`), go first. Empty when hinting is
+    /// off, `take` too.
+    nonisolated static func hintedVocabulary(in defaults: UserDefaults, take: [String]) -> [String] {
         guard defaults.object(forKey: Keys.hintsVocabulary) as? Bool ?? true else { return [] }
-        return TermCorrections.vocabulary(
+        let user = TermCorrections.vocabulary(
             from: decodedList(defaults.data(forKey: Keys.list)) ?? [],
             added: defaults.stringArray(forKey: Keys.addedWords) ?? [],
             removed: Set(defaults.stringArray(forKey: Keys.removedWords) ?? [])
         )
+        guard !take.isEmpty else { return user }
+        return TermCorrections.vocabulary(from: [], added: take + user, removed: [])
     }
 
     // MARK: - Storage

@@ -56,7 +56,7 @@ started the recording.
 | Method | What it does | Response |
 | --- | --- | --- |
 | `status` | Current state, model, and microphone permission. | `{"api", "app", "version", "state", "busy", "owner", "microphone", "model", "elapsed"?}` |
-| `start` | Prepares the model (downloading it on first use) and starts recording. | Sent once recording has started, with the `model`, or an error. |
+| `start` | Prepares the model (downloading it on first use) and starts recording. `params.vocabulary` may hint words: see [Hinting words](#hinting-words). | Sent once recording has started, with the `model`, or an error. |
 | `startStream` | `start` without the microphone: see [Sending your own audio](#sending-your-own-audio). | The same as `start`. |
 | `audio` | One piece of a `startStream` take. | None. |
 | `stop` | Stops recording and transcribes. | Sent at once; the text arrives as a `transcript` event. |
@@ -68,6 +68,26 @@ started the recording.
   `undetermined` (the first `start` asks).
 - One recording at a time, owned by the connection that started it. Closing that
   connection cancels it. While it runs, VoiceToText's own shortcut does nothing.
+
+## Hinting words
+
+`start` and `startStream` may carry `vocabulary`: words this take is likely to
+hear that a model could miss, such as your app's project or product names.
+
+```json
+{"id": 1, "method": "start", "params": {"client": "my-app", "vocabulary": ["glimpse2", "saas-app", "checkout"]}}
+```
+
+- They count for this take only, ahead of the user's own words (Settings →
+  Corrections → Vocabulary), and never change what the user keeps there.
+- They reach the models that take a hint: Whisper on this Mac, and the OpenAI and
+  Groq models that take a prompt or keywords. Parakeet and the other models take
+  none and transcribe as before. Corrections still apply after.
+- Nothing is hinted, yours included, while the user has turned hinting off.
+- Each word is trimmed and single-spaced; commas and semicolons split one into
+  two, a word over 80 characters is skipped, and the list stops at 200. A prompt
+  model reads only so much, so put the likeliest words first.
+- An older copy ignores `vocabulary` and transcribes without it.
 
 ## Sending your own audio
 

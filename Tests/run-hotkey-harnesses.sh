@@ -453,6 +453,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/API/ExternalAPIProtocol.swift \
+  VoiceToText/VoiceToText/Output/TermCorrection.swift \
   Tests/ExternalAPIProtocolHarness.swift \
   -o "$TMPDIR/external-api-protocol-harness"
 "$TMPDIR/external-api-protocol-harness"

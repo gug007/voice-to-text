@@ -81,10 +81,14 @@ final class ExternalAPIController {
             result["version"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             result["owner"] = session.owns(connection)
             connection.send(ExternalAPI.response(id: request.id, result: result))
-        case .start:
-            await session.start(id: request.id, from: connection, client: request.client)
-        case .startStream:
-            await session.start(id: request.id, from: connection, client: request.client, source: .client)
+        case .start, .startStream:
+            await session.start(
+                id: request.id,
+                from: connection,
+                client: request.client,
+                vocabulary: request.vocabulary,
+                source: request.method == .startStream ? .client : .microphone
+            )
         case .audio:
             break
         case .stop:

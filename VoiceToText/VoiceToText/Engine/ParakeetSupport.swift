@@ -53,3 +53,17 @@ nonisolated enum ParakeetProgress {
         return compileStart + max(clamped - 0.5, 0) * 2 * (1 - compileStart)
     }
 }
+
+/// The audio Parakeet is handed. FluidAudio refuses anything under a second
+/// ("Invalid audio data provided"), and a take may be half that
+/// (`DictationConfig.minTranscribeSamples`), so a shorter one is filled out
+/// with silence.
+nonisolated enum ParakeetInput {
+    /// One second at the 16 kHz every engine is handed.
+    static let minimumSamples = 16_000
+
+    static func padded(_ samples: [Float]) -> [Float] {
+        guard !samples.isEmpty, samples.count < minimumSamples else { return samples }
+        return samples + [Float](repeating: 0, count: minimumSamples - samples.count)
+    }
+}

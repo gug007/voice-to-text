@@ -107,7 +107,48 @@ struct TermCorrectionHarness {
         try countsOnlyRealFixes()
         try fillsTheVocabulary()
         try captionsUsage()
+        try undoPutsBackOnlyWhatWasRemoved()
         print("Term correction harness passed")
+    }
+
+    private static func undoPutsBackOnlyWhatWasRemoved() throws {
+        let code = rule("cloud code", "Claude Code")
+        let hub = rule("git hub", "GitHub")
+        let vercel = rule("versal", "Vercel")
+
+        // Removed, then another added before Undo: both are there after it.
+        let afterAdding = TermCorrections.placing(vercel, in: [code])
+        try expect(
+            TermCorrections.restoring(hub, at: 1, in: afterAdding) == [code, hub, vercel],
+            "the removed one goes back where it was, the new one stays"
+        )
+        try expect(TermCorrections.restoring(hub, at: 0, in: [code]) == [hub, code], "back at the top")
+        try expect(TermCorrections.restoring(hub, at: 9, in: [code]) == [code, hub], "an index past the end appends")
+        try expect(TermCorrections.restoring(hub, at: 0, in: [code, hub]) == [code, hub], "one still listed isn't added twice")
+
+        // A phrase has one correction: the one asked back replaces a newer one for the same words.
+        let respelled = rule("Git Hub", "Github")
+        try expect(
+            TermCorrections.restoring(hub, at: 1, in: [code, respelled]) == [code, hub],
+            "the same words keep a single correction"
+        )
+
+        // A word typed in by hand, removed, then another added before Undo.
+        var words = TermCorrections.restoringWord("Kubernetes", at: 0, added: ["Postgres"], removed: [])
+        try expect(words.added == ["Kubernetes", "Postgres"] && words.removed.isEmpty, "the word is back in its place: \(words)")
+        words = TermCorrections.restoringWord("Kubernetes", at: 5, added: ["Postgres"], removed: [])
+        try expect(words.added == ["Postgres", "Kubernetes"], "an index past the end appends: \(words)")
+        words = TermCorrections.restoringWord("kubernetes", at: 0, added: ["Kubernetes"], removed: [])
+        try expect(words.added == ["Kubernetes"], "a word added again meanwhile isn't doubled: \(words)")
+
+        // A word a correction brings was only taken out; Undo lets it back in.
+        let hubKey = TermCorrections.key("GitHub")
+        words = TermCorrections.restoringWord("GitHub", at: nil, added: ["Postgres"], removed: [hubKey, "x"])
+        try expect(words.added == ["Postgres"] && words.removed == ["x"], "only its own key leaves the removed set: \(words)")
+        try expect(
+            TermCorrections.vocabulary(from: [hub], added: words.added, removed: words.removed) == ["GitHub", "Postgres"],
+            "and the correction's word is hinted again"
+        )
     }
 
     private static func countsOnlyRealFixes() throws {

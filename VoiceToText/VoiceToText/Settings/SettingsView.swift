@@ -831,7 +831,13 @@ struct GeneralPane: View {
         case .idle:
             // "● Ready · Press ⌥ Space in any app." The sidebar chip owns the
             // model, so it isn't repeated here.
+            // With dictation idle, a live or busy status is something else's
+            // (a conversation recording or being transcribed, the model
+            // loading), so the line says what the key is for: "Recording
+            // conversation… · Press ⌥ Space in any app." read as the way to
+            // record the conversation.
             let status = AppStatus.current()
+            let isAboutDictation = status.tone == .ready || status.tone == .attention
             HStack(spacing: Space.s2) {
                 StatusDot(status.tone, size: 6)
                     .accessibilityHidden(true)
@@ -839,7 +845,7 @@ struct GeneralPane: View {
                     .typo(.caption)
                     .foregroundStyle(Palette.inkMuted)
                 Keycap(keys: HotkeyStore.shared.binding.displayKeys, size: .small)
-                Text("in any app.")
+                Text(isAboutDictation ? "in any app." : "in any app to dictate.")
                     .typo(.caption)
                     .foregroundStyle(Palette.inkMuted)
             }

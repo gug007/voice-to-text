@@ -171,10 +171,11 @@ struct CorrectionsPane: View {
 
     /// No confirmation: a correction is two short phrases, and Undo has them.
     private func delete(_ correction: TermCorrection) {
-        let previous = store.corrections
-        store.remove(id: correction.id)
+        guard let index = store.corrections.firstIndex(where: { $0.id == correction.id }) else { return }
+        let removed = store.corrections[index]
+        store.remove(id: removed.id)
         pendingUndo = PendingUndo(title: "Correction deleted") {
-            store.restore(previous)
+            store.restore(removed, at: index)
         }
     }
 
@@ -233,11 +234,12 @@ struct CorrectionsPane: View {
 
     /// No confirmation, as for a correction: Undo puts the word back.
     private func removeWord(_ word: String) {
-        let added = store.addedWords
-        let removed = store.removedWords
+        let key = TermCorrections.key(word)
+        let index = store.addedWords.firstIndex { TermCorrections.key($0) == key }
+        let typed = index.map { store.addedWords[$0] } ?? word
         store.removeWord(word)
         pendingUndo = PendingUndo(title: "Word removed") {
-            store.setVocabulary(added: added, removed: removed)
+            store.restoreWord(typed, at: index)
         }
     }
 }

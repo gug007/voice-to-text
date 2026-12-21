@@ -112,6 +112,35 @@ nonisolated enum TermCorrections {
         return updated
     }
 
+    /// `list` with a removed `correction` back at `index`, where it was: the
+    /// Undo for a removal. Whatever was added or changed since stays, except
+    /// a correction for the same words, which the one asked back replaces.
+    static func restoring(_ correction: TermCorrection, at index: Int, in list: [TermCorrection]) -> [TermCorrection] {
+        guard !list.contains(where: { $0.id == correction.id }) else { return list }
+        let heardKey = key(correction.heard)
+        var updated = list.filter { key($0.heard) != heardKey }
+        updated.insert(correction, at: min(max(index, 0), updated.count))
+        return updated
+    }
+
+    /// The words added by hand with a removed `word` back at `index`, and
+    /// the `key`s taken out without its own: the Undo for a word's removal,
+    /// which leaves alone the words added or taken out since. `index` is nil
+    /// for a word a correction brings, which was never among the added.
+    static func restoringWord(
+        _ word: String,
+        at index: Int?,
+        added: [String],
+        removed: Set<String>
+    ) -> (added: [String], removed: Set<String>) {
+        let wordKey = key(word)
+        var added = added
+        if let index, !added.contains(where: { key($0) == wordKey }) {
+            added.insert(word, at: min(max(index, 0), added.count))
+        }
+        return (added, removed.subtracting([wordKey]))
+    }
+
     /// Corrections ready to make in one text after another: put in order
     /// once, each matcher built the first time its phrase turns up.
     struct Prepared {

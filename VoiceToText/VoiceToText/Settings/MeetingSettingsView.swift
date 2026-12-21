@@ -606,27 +606,26 @@ struct MeetingsPane: View {
     private var sessionActions: some View {
         switch controller.state {
         case .idle, .error:
-            actionRow(verb: "in any app") {
-                Button {
-                    Task { await controller.start() }
-                } label: {
-                    Label("Start Conversation", systemImage: "record.circle")
+            VStack(alignment: .leading, spacing: Space.s3) {
+                // The Undo notice sits beside the buttons where the card is
+                // wide enough and under them where it isn't: squeezed into
+                // one row, it wrapped the buttons' titles.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s4) {
+                        idleButtons
+                        if let discarded = controller.discarded {
+                            Spacer(minLength: Space.s4)
+                            discardedNotice(discarded)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: Space.s3) {
+                        HStack(spacing: Space.s4) { idleButtons }
+                        if let discarded = controller.discarded {
+                            discardedNotice(discarded)
+                        }
+                    }
                 }
-                .buttonTier(.primary)
-                .help(startRecordingHelp)
-
-                Button {
-                    MediaFileImport.chooseAndImport()
-                } label: {
-                    Label("Transcribe File…", systemImage: "waveform.badge.plus")
-                }
-                .buttonTier(.secondary)
-                .help("Transcribe an audio or video file already on this Mac. You can also drop one on this pane.")
-
-                if let discarded = controller.discarded {
-                    Spacer(minLength: Space.s4)
-                    discardedNotice(discarded)
-                }
+                conversationShortcutHint(verb: "in any app")
             }
         case .recording:
             actionRow(verb: "to stop and transcribe") {
@@ -664,6 +663,25 @@ struct MeetingsPane: View {
         case .transcribing, .importing:
             EmptyView()
         }
+    }
+
+    @ViewBuilder
+    private var idleButtons: some View {
+        Button {
+            Task { await controller.start() }
+        } label: {
+            Label("Start Conversation", systemImage: "record.circle")
+        }
+        .buttonTier(.primary)
+        .help(startRecordingHelp)
+
+        Button {
+            MediaFileImport.chooseAndImport()
+        } label: {
+            Label("Transcribe File…", systemImage: "waveform.badge.plus")
+        }
+        .buttonTier(.secondary)
+        .help("Transcribe an audio or video file already on this Mac. You can also drop one on this pane.")
     }
 
     /// Where Discard was, once it has been pressed: Undo, its ring draining

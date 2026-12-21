@@ -68,8 +68,26 @@ final class MeetingController {
     /// `.transcribing` then — the recording is over and the controller is
     /// busy — but nothing is being transcribed, so the cards say Saving.
     private(set) var isSavingWithoutTranscript = false
-    /// Set briefly after a successful save so the pane can confirm where it went.
-    private(set) var lastSavedSummary: String?
+    /// Set briefly after a successful save so the pane can confirm where it
+    /// went. A Stop & Save's line ends "Not transcribed yet.", which stops
+    /// being true once History transcribes or deletes that recording, so it
+    /// goes then.
+    var lastSavedSummary: String? {
+        guard let lastSaved else { return nil }
+        if let id = lastSaved.awaitingTranscript,
+           RecordingHistoryStore.shared.entries.first(where: { $0.id == id })?.needsTranscript != true {
+            return nil
+        }
+        return lastSaved.summary
+    }
+
+    private struct SavedNotice {
+        let summary: String
+        /// The History row the summary calls untranscribed; nil when it doesn't.
+        let awaitingTranscript: UUID?
+    }
+
+    private var lastSaved: SavedNotice?
 
     /// A recording that reached History although the run ended in `.error`,
     /// so the card can offer to show it — and the quit guard can say, before
@@ -238,7 +256,7 @@ final class MeetingController {
         guard !isBusy, !AppUpdater.shared.isFinishingInstall else { return }
         transitioning = true
         defer { transitioning = false }
-        lastSavedSummary = nil
+        lastSaved = nil
         // A new recording takes the card the Undo is on.
         finalizeDiscard()
 
@@ -405,7 +423,7 @@ final class MeetingController {
         guard !isBusy, !AppUpdater.shared.isFinishingInstall else { return }
         transitioning = true
         defer { transitioning = false }
-        lastSavedSummary = nil
+        lastSaved = nil
         finalizeDiscard()
 
         let name = url.lastPathComponent
@@ -462,7 +480,7 @@ final class MeetingController {
     /// disturb the state machine, and the drop already bounces back visibly.
     func rejectImport(_ message: String) {
         guard !isBusy else { return }
-        lastSavedSummary = nil
+        lastSaved = nil
         state = .error(message)
     }
 
@@ -474,6 +492,8 @@ final class MeetingController {
         let issue: MeetingTranscriptionIssue?
         let summary: String?
         let saved: SavedRecording?
+        /// True when it was filed without a transcript on purpose (Stop & Save).
+        var awaitsTranscript = false
     }
 
     /// Transcribes the WAV at `url` with the active model and files it into
@@ -594,7 +614,8 @@ final class MeetingController {
         return Archived(
             issue: nil,
             summary: ([summary] + notes).joined(separator: " "),
-            saved: saved
+            saved: saved,
+            awaitsTranscript: !transcribe
         )
     }
 
@@ -624,7 +645,9 @@ final class MeetingController {
             state = .error(issue.message(fileName: fileName))
             erroredRecording = archived.saved
         } else {
-            lastSavedSummary = archived.summary
+            lastSaved = archived.summary.map {
+                SavedNotice(summary: $0, awaitingTranscript: archived.awaitsTranscript ? archived.saved?.historyID : nil)
+            }
             state = .idle
         }
     }
@@ -694,7 +717,7 @@ final class MeetingController {
         case .recording, .transcribing, .importing: return
         }
         clearDiscard()
-        lastSavedSummary = nil
+        lastSaved = nil
         AppLog.audio.info("Discarded meeting recording restored")
 
         // The Saving card Stop & Save shows, holding the recording's length.

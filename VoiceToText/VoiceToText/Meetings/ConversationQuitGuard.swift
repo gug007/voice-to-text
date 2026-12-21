@@ -5,8 +5,8 @@ import OSLog
 /// update's relaunch) and a conversation that is still recording or
 /// transcribing. Quitting there used to cut the capture off and bring the audio
 /// back on the next launch as an untranscribed placeholder. Now the user
-/// chooses: Stop & Save runs the normal stop → transcribe → archive and then
-/// quits, Keep Recording cancels the quit, Quit Anyway quits at once and leaves
+/// chooses: Stop & Transcribe runs the normal stop → transcribe → archive and
+/// then quits, Keep Recording cancels the quit, Quit Anyway quits at once and leaves
 /// the audio for launch-time recovery. A save that ends without a transcript
 /// says so before the app quits, and offers to stay and show it in History.
 @MainActor
@@ -139,8 +139,8 @@ final class ConversationQuitGuard {
         switch moment {
         case .recording:
             alert.messageText = "A conversation is still recording"
-            alert.informativeText = "Stop & Save ends the recording, transcribes it and saves it to History, then quits. \(aftermath)"
-            alert.addButton(withTitle: "Stop & Save")
+            alert.informativeText = "Stop & Transcribe ends the recording, transcribes it and saves it to History, then quits. \(aftermath)"
+            alert.addButton(withTitle: "Stop & Transcribe")
             alert.addButton(withTitle: "Keep Recording")
         case .transcribing:
             alert.messageText = "A conversation is still being transcribed"

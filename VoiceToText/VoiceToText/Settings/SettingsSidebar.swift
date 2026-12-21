@@ -489,10 +489,13 @@ private struct SidebarStatusChip: View {
                 // below get the chip's full width.
                 HStack(spacing: Space.s3) {
                     StatusDot(status.tone)
+                    // "Recording conversation…" is a little wider than the
+                    // chip; it shrinks to fit rather than lose its end.
                     Text(status.title)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: Space.s2)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))

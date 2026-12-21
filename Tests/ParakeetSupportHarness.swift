@@ -15,7 +15,22 @@ struct ParakeetSupportHarness {
     static func main() throws {
         try onlyAWholeFolderIsDownloaded()
         try theDownloadFillsTheWholeRange()
+        try aShortTakeIsFilledOutToASecond()
         print("Parakeet support harness passed")
+    }
+
+    private static func aShortTakeIsFilledOutToASecond() throws {
+        let half = [Float](repeating: 0.25, count: 8_000)
+        let padded = ParakeetInput.padded(half)
+        try expect(padded.count == ParakeetInput.minimumSamples, "half a second becomes a whole one")
+        try expect(Array(padded.prefix(8_000)) == half, "the audio itself is untouched")
+        try expect(padded.suffix(8_000).allSatisfy { $0 == 0 }, "what is added is silence")
+
+        let second = [Float](repeating: 0.25, count: 16_000)
+        try expect(ParakeetInput.padded(second) == second, "a second is left alone")
+        let long = [Float](repeating: 0.25, count: 48_000)
+        try expect(ParakeetInput.padded(long) == long, "so is anything longer")
+        try expect(ParakeetInput.padded([]).isEmpty, "nothing stays nothing")
     }
 
     private static func touch(_ url: URL) throws {

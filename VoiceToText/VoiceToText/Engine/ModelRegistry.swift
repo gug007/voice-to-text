@@ -713,8 +713,12 @@ final class ModelRegistry {
             // A download in flight is its own readiness: its folder already
             // holds files, which would read as installed.
             if preparationTasks[model.id] != nil, case .preparing = readiness[model.id] { return }
+            // Nor is the folder of a download the app quit part way through
+            // installed: it reads as not downloaded, and Download finishes it.
             let state = ModelStorage.installedState(model)
-            next = state.installed ? .installed(sizeBytes: state.sizeBytes) : .notInstalled
+            next = state.installed && ModelStorage.isWhole(model)
+                ? .installed(sizeBytes: state.sizeBytes)
+                : .notInstalled
         }
         // Avoid spurious view invalidation: @Observable propagates assignments
         // regardless of equality, so guard with an explicit compare.

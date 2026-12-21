@@ -81,7 +81,15 @@ enum ModelStorage {
     /// catches a download cancelled, dropped or stalled out part way, which
     /// leaves the files it finished behind.
     static func isDownloaded(_ descriptor: ModelDescriptor, readiness: ModelReadiness) -> Bool {
-        guard !readiness.isDownloading, isInstalled(descriptor) else { return false }
+        !readiness.isDownloading && isWhole(descriptor)
+    }
+
+    /// Whether the model's folder holds every file a load needs, whoever is
+    /// writing into it. What the Models list calls Installed: a download the
+    /// app quit in the middle of leaves files behind too, and those are
+    /// not a model.
+    static func isWhole(_ descriptor: ModelDescriptor) -> Bool {
+        guard isInstalled(descriptor) else { return false }
         #if arch(x86_64)
         if !descriptor.isCloud {
             return TranscribeCppModel.model(forCatalogID: descriptor.id)?.isDownloaded() ?? false

@@ -73,7 +73,7 @@ actor FluidAudioEngine: TranscriptionEngine {
         }
         do {
             var decoderState = try TdtDecoderState()
-            let result = try await manager.transcribe(samples, decoderState: &decoderState)
+            let result = try await manager.transcribe(ParakeetInput.padded(samples), decoderState: &decoderState)
             return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             throw TranscriptionEngineError.transcriptionFailed(error.localizedDescription)

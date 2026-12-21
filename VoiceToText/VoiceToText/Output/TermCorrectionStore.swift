@@ -117,10 +117,16 @@ final class TermCorrectionStore {
         set(corrections.filter { $0.id != id })
     }
 
-    /// Puts the list back as it was: the Undo for a removal in Settings and
-    /// for a change the user has just accepted on the review card.
+    /// Puts the list back as it was: the Undo for a change the user has just
+    /// accepted on the review card.
     func restore(_ previous: [TermCorrection]) {
         set(previous)
+    }
+
+    /// Puts a correction removed in Settings back where it was, keeping what
+    /// was added since (`TermCorrections.restoring`).
+    func restore(_ correction: TermCorrection, at index: Int) {
+        set(TermCorrections.restoring(correction, at: index, in: corrections))
     }
 
     /// Counts what a transcript's corrections just fixed
@@ -225,8 +231,15 @@ final class TermCorrectionStore {
         UserDefaults.standard.set(data, forKey: Keys.usage)
     }
 
-    /// Stores the words added and taken out by hand. Also the Undo for a
-    /// word removed in Settings, which puts back what they were.
+    /// Puts a word removed in Settings back where it was, keeping the words
+    /// added since. `index` is where it sat in `addedWords`, nil for a word
+    /// a correction brings.
+    func restoreWord(_ word: String, at index: Int?) {
+        let restored = TermCorrections.restoringWord(word, at: index, added: addedWords, removed: removedWords)
+        setVocabulary(added: restored.added, removed: restored.removed)
+    }
+
+    /// Stores the words added and taken out by hand.
     func setVocabulary(added: [String], removed: Set<String>) {
         guard added != addedWords || removed != removedWords else { return }
         if added != addedWords {

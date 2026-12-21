@@ -21,6 +21,15 @@ How to keep this file:
 
 ## Unreleased
 
+### Fixed
+- A dictation shorter than a second, like a quick "Yes", is now transcribed by Parakeet instead of failing with "Invalid audio data provided".
+- A local model whose download was cut off by quitting no longer shows as Installed after the next launch. It offers Download again, which finishes it.
+- Undo after deleting a correction or a vocabulary word puts back only that one. It used to throw away anything you had added in the meantime.
+- Quitting while a conversation records now offers Stop & Transcribe, which is what the button does. It was labelled Stop & Save, which everywhere else keeps the audio without a transcript.
+- "Saved … to History. Not transcribed yet." in Conversations goes away once you transcribe or delete that recording.
+- After Discard in a narrow window, the Undo notice sits under Start Conversation and Transcribe File… instead of squeezing their names onto two lines.
+- The sidebar status shows "Recording conversation…" in full, and General no longer reads as if the dictation shortcut records the conversation.
+
 ## 0.3.22 — 2026-12-13
 
 ### Improved

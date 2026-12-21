@@ -21,6 +21,8 @@ How to keep this file:
 
 ## Unreleased
 
+## 0.3.23 — 2026-12-21
+
 ### Fixed
 - A dictation shorter than a second, like a quick "Yes", is now transcribed by Parakeet instead of failing with "Invalid audio data provided".
 - A local model whose download was cut off by quitting no longer shows as Installed after the next launch. It offers Download again, which finishes it.

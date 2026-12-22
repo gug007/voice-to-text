@@ -19,6 +19,7 @@ nonisolated enum AudioFileExtractor {
         case unreadable(String)
         case decodeFailed(String)
         case writeFailed
+        case tooLong
 
         var errorDescription: String? {
             switch self {
@@ -30,6 +31,8 @@ nonisolated enum AudioFileExtractor {
                 return "Couldn't decode the audio: \(reason)"
             case .writeFailed:
                 return "Couldn't write the extracted audio to disk."
+            case .tooLong:
+                return "That file is longer than 37 hours, the most VoiceToText can transcribe at once."
             }
         }
     }
@@ -133,6 +136,13 @@ nonisolated enum AudioFileExtractor {
         default:
             writer.discard()
             throw ExtractionError.decodeFailed(reader.error?.localizedDescription ?? "Decoding stopped before the end of the file.")
+        }
+
+        // The writer drops everything after a failure, so what's there is only
+        // the start of the file.
+        if let failure = writer.failure {
+            writer.discard()
+            throw failure is WAVLengthLimitError ? ExtractionError.tooLong : ExtractionError.writeFailed
         }
 
         onProgress?(1)

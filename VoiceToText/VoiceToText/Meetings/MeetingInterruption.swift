@@ -239,6 +239,8 @@ nonisolated enum MeetingRecorderError: LocalizedError {
     case noDisplayAvailable
     /// The WAV writer's first failed write — usually a full disk.
     case diskWriteFailed(Error)
+    /// The WAV holds as much audio as the format allows.
+    case lengthLimitReached
 
     var errorDescription: String? {
         switch self {
@@ -246,6 +248,8 @@ nonisolated enum MeetingRecorderError: LocalizedError {
             return "No display is available to capture system audio from."
         case .diskWriteFailed(let underlying):
             return "The recording couldn't be written to disk: \(underlying.localizedDescription)"
+        case .lengthLimitReached:
+            return "it reached the 37-hour limit for one recording"
         }
     }
 }

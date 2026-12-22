@@ -26,6 +26,7 @@ struct MeetingInterruptionHarness {
         try unknownErrorsFallBackToTheirDescription()
         try salvageNeedsAtLeastOneSecond()
         try composesSavedMessage()
+        try composesLengthLimitMessage()
         try composesSavedMessageWithTranscriptionIssue()
         try composesNothingCapturedMessage()
         try outOfSpaceAsksToFreeSpace()
@@ -118,6 +119,18 @@ struct MeetingInterruptionHarness {
             transcriptionIssue: nil
         )
         try expect(long.hasPrefix("Recording stopped at 1:02:33 — x."), "clock grows an hour field past an hour: \(long)")
+    }
+
+    private static func composesLengthLimitMessage() throws {
+        let message = MeetingInterruption.message(
+            for: MeetingRecorderError.lengthLimitReached,
+            capturedSeconds: 134_217,
+            transcriptionIssue: nil
+        )
+        try expect(
+            message == "Recording stopped at 37:16:57 — it reached the 37-hour limit for one recording. Everything up to then was saved to History.",
+            "the length limit isn't blamed on the disk: \(message)"
+        )
     }
 
     private static func composesSavedMessageWithTranscriptionIssue() throws {

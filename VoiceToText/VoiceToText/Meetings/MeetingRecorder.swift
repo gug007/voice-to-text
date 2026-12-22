@@ -303,7 +303,8 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         reportedWriteFailure = true
         AppLog.audio.error("Meeting WAV write failed: \(failure.localizedDescription, privacy: .public)")
         let callback = onStopWithError
-        Task { @MainActor in callback?(MeetingRecorderError.diskWriteFailed(failure)) }
+        let error: MeetingRecorderError = failure is WAVLengthLimitError ? .lengthLimitReached : .diskWriteFailed(failure)
+        Task { @MainActor in callback?(error) }
     }
 
     private func emitLevelIfNeeded(_ samples: [Float]) {

@@ -28,6 +28,8 @@ struct StreamingWAVWriterHarness {
         try writesValidHeaderAndData()
         try repairsZeroedHeader()
         try repairRejectsHeaderOnlyFile()
+        try repairsFileLongerThanAHeaderCanDescribe()
+        try stopsAtTheLengthLimit()
         try writeFailureStopsAppendingAndKeepsAlignedAudio()
         print("Streaming WAV writer harness passed")
     }
@@ -78,6 +80,42 @@ struct StreamingWAVWriterHarness {
         let writer = try StreamingWAVWriter(url: url, sampleRate: 16_000)
         _ = writer.finalize()  // header only, no samples
         try expect(!StreamingWAVWriter.repairHeaderInPlace(at: url), "header-only file isn't a recoverable recording")
+    }
+
+    /// A 37-hour recording outgrew the 32-bit size fields; repairing it at
+    /// launch trapped, so the app crashed every time it was opened.
+    private static func repairsFileLongerThanAHeaderCanDescribe() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try StreamingWAVWriter(url: url, sampleRate: 16_000)
+        writer.append([Float](repeating: 0.1, count: 100))
+        _ = writer.finalize()
+
+        // Sparse, so this takes no real disk space.
+        let size: UInt64 = 4_295_113_644
+        let handle = try FileHandle(forUpdating: url)
+        try handle.truncate(atOffset: size)
+        try handle.close()
+
+        try expect(StreamingWAVWriter.repairHeaderInPlace(at: url), "an oversized file is still recoverable")
+        let reader = try FileHandle(forReadingFrom: url)
+        defer { try? reader.close() }
+        let header = try reader.read(upToCount: 44) ?? Data()
+        try expect(readUInt32LE(header, 40) == UInt32(StreamingWAVWriter.maxDataSize), "data size clamped")
+        try expect(readUInt32LE(header, 4) == UInt32(StreamingWAVWriter.maxDataSize + 36), "RIFF size clamped")
+        try expect(try reader.seekToEnd() == size, "no audio is cut from the disk")
+    }
+
+    private static func stopsAtTheLengthLimit() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try StreamingWAVWriter(url: url, sampleRate: 16_000, dataSizeLimit: 2_000)
+        writer.append([Float](repeating: 0.1, count: 1_000))
+        try expect(!writer.didFail, "filling the limit exactly is fine")
+        writer.append([Float](repeating: 0.1, count: 1))
+        try expect(writer.failure is WAVLengthLimitError, "going past the limit ends the recording")
+        try expect(writer.finalize() != nil, "what fit is kept")
+        try expect(try Data(contentsOf: url).count == 44 + 2_000, "the file holds exactly what fit")
     }
 
     /// Caps this process's file size (RLIMIT_FSIZE) so a write fails part-way

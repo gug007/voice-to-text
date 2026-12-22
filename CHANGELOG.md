@@ -21,8 +21,10 @@ How to keep this file:
 
 ## Unreleased
 
+## 0.3.24 — 2026-12-22
+
 ### Fixed
-- VoiceToText no longer crashes every time it opens after a conversation was left recording for more than 37 hours. The recording is recovered to History instead.
+- VoiceToText no longer crashes every time it opens after a conversation was left recording for more than 37 hours. The recording is recovered to History instead. If the app already crashes on opening, download this version and replace the old one.
 - A conversation that reaches 37 hours, the most one recording can hold, now stops and is saved instead of crashing the app.
 - Transcribing a file no longer passes off only its beginning as the whole when the disk fills up partway through. It says what went wrong instead.
 

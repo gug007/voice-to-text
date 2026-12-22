@@ -1,5 +1,8 @@
 import Foundation
 
+/// The recording reached the most audio a WAV header can describe.
+nonisolated struct WAVLengthLimitError: Error {}
+
 /// Incrementally writes mono Float32 PCM samples (range -1…1) to a 16-bit
 /// little-endian WAV file on disk, so an hour-long meeting streams to storage
 /// instead of being held in RAM. The 44-byte header is written up front with
@@ -24,10 +27,17 @@ nonisolated final class StreamingWAVWriter {
 
     private static let headerSize = WAVEncoder.headerSize
     private static let bytesPerSample = 2
+    /// WAV sizes are 32-bit, and the RIFF one also counts the header after it:
+    /// the largest whole-sample data chunk is just under 4 GiB, about 37 hours
+    /// at 16 kHz.
+    static let maxDataSize = (Int(UInt32.max) - (headerSize - 8)) / bytesPerSample * bytesPerSample
+    private let dataSizeLimit: Int
 
-    init(url: URL, sampleRate: Int) throws {
+    /// `dataSizeLimit` is lowered only by tests.
+    init(url: URL, sampleRate: Int, dataSizeLimit: Int = StreamingWAVWriter.maxDataSize) throws {
         self.url = url
         self.sampleRate = sampleRate
+        self.dataSizeLimit = min(dataSizeLimit, Self.maxDataSize)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         self.handle = try FileHandle(forWritingTo: url)
         try handle.write(contentsOf: WAVEncoder.header(sampleRate: sampleRate, dataSize: 0))
@@ -36,6 +46,10 @@ nonisolated final class StreamingWAVWriter {
     /// Appends one buffer of samples, converting Float32 → Int16 LE.
     func append(_ samples: [Float]) {
         guard !finalized, !didFail, !samples.isEmpty else { return }
+        guard (totalSamples + samples.count) * Self.bytesPerSample <= dataSizeLimit else {
+            failure = WAVLengthLimitError()
+            return
+        }
         do {
             try handle.write(contentsOf: WAVEncoder.int16LEData(from: samples))
             totalSamples += samples.count
@@ -95,12 +109,14 @@ nonisolated final class StreamingWAVWriter {
     /// interrupted recording: rewrites the RIFF + data sizes from the file's
     /// actual byte count so the audio becomes playable/decodable. Returns true
     /// when the repaired file holds real audio. Used by launch-time recovery.
+    /// A file longer than a WAV can describe gets the largest size that fits:
+    /// all but its last moments play, and nothing is cut from the disk.
     @discardableResult
     static func repairHeaderInPlace(at url: URL) -> Bool {
         guard let handle = try? FileHandle(forUpdating: url) else { return false }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd(), size > UInt64(headerSize) else { return false }
-        let dataSize = Int(size) - headerSize
+        let dataSize = min(Int(size) - headerSize, maxDataSize)
         do {
             try handle.seek(toOffset: 4)
             try handle.write(contentsOf: WAVEncoder.uint32LE(UInt32(headerSize - 8 + dataSize)))

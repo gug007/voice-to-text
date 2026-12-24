@@ -1,306 +1,199 @@
-"use client";
-
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
-import { GUIDE_PATH } from "@/lib/constants";
+import { Glyph } from "@/components/ui/glyph";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
 import { HudPill } from "@/components/ui/hud-pill";
+import { Icon } from "@/components/ui/icon";
+import { WindowDots } from "@/components/ui/window-dots";
+import { BUILT_IN_ACTIONS } from "@/lib/app-facts";
+import { GUIDE_PATH, SAMPLE_DICTATION } from "@/lib/constants";
 
-const TRANSCRIPT = "Ship the release notes, then ping design.";
+import styles from "./story.module.css";
 
-function Tick() {
+/* ---------- The five drawings. Decorative: the panels say it all in words. ---------- */
+
+function SlackWindow({ pasted = false }: { pasted?: boolean }) {
   return (
-    <svg
-      className="tick"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M1.8 6.4l2.7 2.7L10.2 3" />
-    </svg>
-  );
-}
-
-/* ---------- per-beat art, shown once the sticky stage is dropped ---------- */
-
-function EmptyFieldArt() {
-  return (
-    <div className="mini">
-      <span className="mini__setting">
-        <span className="mini__label">#design — Slack</span>
-        <span className="mini__field">
-          <span className="caret" />
-          <span className="mini__hint">Message #design</span>
-        </span>
-      </span>
+    <div className={styles.window}>
+      <div className={styles.titlebar}>
+        <WindowDots />
+        <span className={styles.title}>#design — Slack</span>
+      </div>
+      <div className={styles.channel}>
+        <div className={styles.message}>
+          <span className={styles.avatar}>R</span>
+          <span>
+            <b>Rui</b>
+            Notes first, or design first?
+          </span>
+        </div>
+        <div className={styles.composer} data-pasted={pasted || undefined}>
+          {pasted ? (
+            <span className={styles.pasted}>
+              <span>{SAMPLE_DICTATION}</span>
+              <span className={`caret ${styles.caret}`} />
+            </span>
+          ) : (
+            <>
+              <span className={`caret ${styles.caret}`} />
+              <span className={styles.placeholder}>Message #design</span>
+            </>
+          )}
+          <span className={styles.send} />
+        </div>
+      </div>
     </div>
   );
 }
 
-/** Beat 02's heading already shows the keys, so its art shows the choice behind them. */
-function ShortcutArt() {
+type Key = { width: number; label?: string; corner?: string; pressed?: boolean };
+
+const letters = (row: string): Key[] => Array.from(row, (label) => ({ width: 1, label }));
+
+/** A Mac keyboard from the Tab row down, widths in key units. The drawing is
+ *  cropped at Option and at the space bar, so the keys left of it stay blank. */
+const KEY_ROWS: readonly (readonly Key[])[] = [
+  [{ width: 1.5 }, ...letters("QWERTYUIOP[]")],
+  [{ width: 1.75 }, ...letters("ASDFGHJKL;’")],
+  [{ width: 2.25 }, ...letters("ZXCVBNM,./")],
+  [
+    { width: 1 },
+    { width: 1 },
+    { width: 1, label: "⌥", pressed: true },
+    { width: 1.25, corner: "⌘" },
+    { width: 5, label: "Space", pressed: true },
+    { width: 1.25, corner: "⌘" },
+    { width: 1, corner: "⌥" },
+  ],
+];
+
+function Keyboard() {
   return (
-    <div className="mini">
-      <span className="mini__setting">
-        <span className="mini__label">Dictation shortcut</span>
-        <span className="mini__seg">
-          <span className="is-on">Press to toggle</span>
-          <span>Hold to record</span>
-        </span>
-      </span>
+    <div className={styles.keyboard}>
+      {KEY_ROWS.map((row, y) => (
+        <div key={y} className={styles.keyRow}>
+          {row.map(({ width, label, corner, pressed }, x) => (
+            <span
+              key={x}
+              className={styles.key}
+              data-pressed={pressed || undefined}
+              style={{ "--w": width } as CSSProperties}
+            >
+              {label}
+              {corner ? <span className={styles.corner}>{corner}</span> : null}
+            </span>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
 
-function HudArt() {
+function Speaking() {
   return (
-    <div className="mini" data-pause-offscreen>
+    <div className={styles.speaking}>
+      <p>“{SAMPLE_DICTATION}”</p>
       <HudPill clock="0:04" />
     </div>
   );
 }
 
-function ReviewArt() {
+function ReviewCard() {
   return (
-    <div className="mini">
-      <span className="mini__card">
-        <span className="rv__text">{TRANSCRIPT}</span>
-        <span className="rv__chips">
-          <span className="hud__btn">
-            Clean transcript <em>⌘1</em>
+    <div className={styles.review}>
+      <p>
+        {SAMPLE_DICTATION}
+        <span className={`caret ${styles.caret}`} />
+      </p>
+      <div className={styles.actions}>
+        {BUILT_IN_ACTIONS.slice(0, 3).map((action, i) => (
+          <span key={action} className={i === 2 ? styles.roomy : undefined}>
+            {action} <em>⌘{i + 1}</em>
           </span>
-          <span className="hud__btn">
-            Fix grammar <em>⌘2</em>
-          </span>
+        ))}
+      </div>
+      <div className={styles.buttons}>
+        <span className={styles.cancel}>
+          Cancel <em>esc</em>
         </span>
-        <span className="rv__foot">
-          <span className="hud__spacer" />
-          <span className="hud__btn">
-            Resume <em>⌘R</em>
-          </span>
-          <span className="hud__btn">
-            Paste <em>⌥Space</em>
-          </span>
+        <span className={`${styles.copy} ${styles.roomy}`}>
+          <Glyph name="versions" />
         </span>
-      </span>
-    </div>
-  );
-}
-
-function PastedArt() {
-  return (
-    <div className="mini">
-      <span className="mini__ok">
-        <Tick />
-      </span>
-      <span className="mini__field">{TRANSCRIPT}</span>
+        <span>
+          <Icon name="mic" className={styles.roomy} />
+          Resume <em>⌘R</em>
+        </span>
+        <span className={styles.paste}>
+          Paste <em>⌥Space</em>
+        </span>
+      </div>
     </div>
   );
 }
 
 type Beat = {
-  step: number;
   title: ReactNode;
-  body: string;
-  note: string;
+  /** Completes "More about step N, …" for a screen reader. */
+  topic: string;
   art: ReactNode;
+  body: string;
+  more: string;
+  note: string;
 };
 
-const BEATS: Beat[] = [
+const BEATS: readonly Beat[] = [
   {
-    step: 1,
     title: "You’re already in the app.",
-    body:
-      "You don’t switch to VoiceToText to use it. It keeps running in the background, in the Dock and the menu bar (hide the Dock icon to run from the menu bar alone), while you work in Slack, Mail, Cursor, a browser address bar — anything with a text field.",
+    topic: "the app you are in",
+    art: <SlackWindow />,
+    body: "You don’t switch to VoiceToText to use it. It waits in the background while you work in Slack, Mail, Cursor or a browser.",
+    more: "It keeps running in the Dock and the menu bar (hide the Dock icon to run from the menu bar alone), and works in anything with a text field, a browser address bar included.",
     note: "Nothing to launch first, and no per-app setup.",
-    art: <EmptyFieldArt />,
   },
   {
-    step: 2,
     title: (
       <>
         Press <HotkeyCombo />.
       </>
     ),
-    body:
-      "One global shortcut starts and stops a take. It toggles by default; switch it to hold-to-record if you prefer push to talk. Rebind it to any key with a modifier, a lone F-key, or Right Control on its own, which also needs Input Monitoring.",
+    topic: "the shortcut",
+    art: <Keyboard />,
+    body: "One global shortcut starts a take, and the same one stops it.",
+    more: "It toggles by default; switch it to hold-to-record if you prefer push to talk. Rebind it to any key with a modifier, a lone F-key, or Right Control on its own, which also needs Input Monitoring.",
     note: "In the review panel, pressing the shortcut again pastes.",
-    art: <ShortcutArt />,
   },
   {
-    step: 3,
     title: "Say what you mean.",
-    body:
-      "A small HUD floats over whatever you are doing, with a live level meter and a timer; pick Small, Medium or Large in Settings. Speak in full sentences, casual or technical; punctuation is inferred. Esc cancels at any point.",
+    topic: "speaking",
+    art: <Speaking />,
+    body: "A small HUD floats over your work with a live level meter and a timer. Esc cancels at any point.",
+    more: "Pick Small, Medium or Large in Settings. Speak in full sentences, casual or technical; punctuation is inferred.",
     note: "With a local model the audio never leaves your Mac. Text appears while you speak only with the Large HUD and a streaming cloud model.",
-    art: <HudArt />,
   },
   {
-    step: 4,
     title: "Read it before anyone else does.",
-    body:
-      "The transcript opens in a review panel. Fix a name, cut a sentence, or press ⌘R to resume and add another take at the caret. Optional AI actions such as Clean transcript, Fix grammar, and Improve prompt run with ⌘1–⌘9 on your own OpenAI key, and Undo steps back through them; they stay off until you turn them on.",
+    topic: "the review",
+    art: <ReviewCard />,
+    body: "The transcript opens in a review panel. Fix a name, cut a sentence, or press ⌘R to resume and add another take at the caret.",
+    more: "Optional AI actions such as Clean transcript, Fix grammar, and Improve prompt run with ⌘1–⌘9 on your own OpenAI key, and Undo steps back through them; they stay off until you turn them on.",
     note: "In a hurry? Turn review off and it pastes right away.",
-    art: <ReviewArt />,
   },
   {
-    step: 5,
     title: "It pastes where your cursor was.",
-    body:
-      "Return pastes the text into the field you were in: the composer, the terminal, the address bar. VoiceToText saves your clipboard, pastes with ⌘V, then puts the clipboard back. macOS calls the permission for that Accessibility; it is also what lets the global shortcut and Esc work anywhere. It is not keylogging.",
+    topic: "the paste",
+    art: <SlackWindow pasted />,
+    body: "⌥Space or Return pastes the text into the field you were in: the composer, the terminal, the address bar.",
+    more: "VoiceToText saves your clipboard, pastes with ⌘V, then puts the clipboard back. macOS calls the permission for that Accessibility; it is also what lets the global shortcut and Esc work anywhere. It is not keylogging.",
     note: "Back to work — you never left the app you were in.",
-    art: <PastedArt />,
   },
 ];
-
-const SIDE_ROWS = 7;
-
-const MESSAGES: ReadonlyArray<{ name: string; initials: string; avatar?: string; lines: string[] }> = [
-  { name: "Kavi", initials: "K", lines: ["", "w2"] },
-  { name: "Rui", initials: "R", avatar: "ava--2", lines: ["w3"] },
-  { name: "Tomas", initials: "T", avatar: "ava--3", lines: ["w5", "w4"] },
-  { name: "Eibhlin", initials: "Ei", avatar: "ava--4", lines: ["w2"] },
-  { name: "Kavi", initials: "K", lines: ["w3", "w4"] },
-  { name: "Rui", initials: "R", avatar: "ava--2", lines: ["w5"] },
-];
-
-/** Decorative: everything the stage illustrates is written out in the beats. */
-function Stage({ step }: { step: number }) {
-  return (
-    <div className="stage" data-state={step} data-pause-offscreen>
-      <div className="win">
-        <div className="win__bar">
-          <span className="dot dot--r" />
-          <span className="dot dot--y" />
-          <span className="dot dot--g" />
-          <span className="win__title">#design — Slack</span>
-          <span className="win__pad" />
-        </div>
-        <div className="win__body">
-          <aside className="win__side">
-            {Array.from({ length: SIDE_ROWS }, (_, i) => (
-              <span key={i} className={i === 1 ? "side__row side__row--on" : "side__row"} />
-            ))}
-          </aside>
-          <div className="win__main">
-            {MESSAGES.map(({ name, initials, avatar, lines }, i) => (
-              <div key={i} className="msg">
-                <span className={avatar ? `ava ${avatar}` : "ava"}>{initials}</span>
-                <span className="msg__b">
-                  <b>{name}</b>
-                  {lines.map((width, j) => (
-                    <i key={j} className={width || undefined} />
-                  ))}
-                </span>
-              </div>
-            ))}
-            <div className="composer">
-              <span className="composer__text">
-                <span className="typed">{TRANSCRIPT}</span>
-                <span className="caret" />
-              </span>
-              <span className="composer__send" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="ov ov--key">
-        <kbd>⌥</kbd>
-        <kbd>Space</kbd>
-      </div>
-
-      {/* The recording HUD at the app's default Small size: one capsule of dot,
-          meter and clock, with Cancel and Finish as circles. Their keys live in
-          the app's tooltips, so nothing here prints "esc" or "⌥Space". */}
-      <div className="ov ov--hud">
-        <HudPill clock="0:04" />
-      </div>
-
-      <div className="ov ov--review">
-        <p className="rv__text">
-          Ship the release notes<u>,</u> then ping design<u>.</u>
-        </p>
-        <p className="rv__chips">
-          <span className="hud__btn">
-            Clean transcript <em>⌘1</em>
-          </span>
-          <span className="hud__btn">
-            Fix grammar <em>⌘2</em>
-          </span>
-          <span className="hud__btn">
-            Improve prompt <em>⌘3</em>
-          </span>
-        </p>
-        <p className="rv__foot">
-          <span className="hud__btn">
-            Cancel <em>esc</em>
-          </span>
-          <span className="hud__spacer" />
-          <span className="hud__btn">
-            Resume <em>⌘R</em>
-          </span>
-          <span className="hud__btn hud__btn--primary">
-            Paste <em>⌥Space</em>
-          </span>
-        </p>
-      </div>
-
-    </div>
-  );
-}
 
 export function Story() {
-  const [step, setStep] = useState(1);
-  const beatRefs = useRef<Array<HTMLLIElement | null>>([]);
-
-  useEffect(() => {
-    const beats = beatRefs.current.filter((el): el is HTMLLIElement => el !== null);
-    if (!beats.length) return;
-    if (typeof IntersectionObserver === "undefined") {
-      // No observer: show every beat at full contrast rather than leaving
-      // beats 2-5 faint forever.
-      for (const beat of beats) beat.classList.add("is-active");
-      return;
-    }
-
-    // At a boundary two beats can share the band, so take the one nearest the
-    // viewport centre.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        let best: HTMLElement | null = null;
-        let bestDistance = Infinity;
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const rect = entry.boundingClientRect;
-          const distance = Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2);
-          if (distance < bestDistance) {
-            bestDistance = distance;
-            best = entry.target as HTMLElement;
-          }
-        }
-        const next = Number(best?.dataset.step);
-        if (next) setStep(next);
-      },
-      { rootMargin: "-45% 0px -45% 0px", threshold: 0 },
-    );
-
-    for (const beat of beats) observer.observe(beat);
-    return () => observer.disconnect();
-  }, []);
-
-  const railStyle = { "--p": `${((step - 1) / (BEATS.length - 1)) * 100}%` } as CSSProperties;
-
   return (
-    <section className="story section--band" id="how-it-works" aria-labelledby="story-title">
+    <section className="section section--band" id="how-it-works" aria-labelledby="story-title">
       <div className="wrap">
-        <div className="sec-head">
+        <div className="sec-head sec-head--split">
           <p className="kicker kicker--ch">
             <span className="kicker__n" aria-hidden="true">
               01
@@ -310,54 +203,39 @@ export function Story() {
           <h2 id="story-title">What happens when you speak.</h2>
           <p className="lede">
             One sentence, from the moment you press the key to the moment it appears in the field you were already
-            typing in. Nothing is staged off-screen — this is the whole loop.
+            typing in. Nothing is staged <span className={styles.keep}>off-screen</span> — this is the whole loop.
           </p>
         </div>
 
-        <div className="story__rig">
-          <ol className="beats">
-            {BEATS.map(({ step: beatStep, title, body, note, art }, i) => (
-              <li
-                key={beatStep}
-                ref={(el) => {
-                  beatRefs.current[i] = el;
-                }}
-                className={step === beatStep ? "beat is-active" : "beat"}
-                data-step={beatStep}
-              >
-                <p className="beat__no">Beat {String(beatStep).padStart(2, "0")}</p>
-                <h3>{title}</h3>
-                <div className="beat__art" aria-hidden="true">
-                  {art}
-                </div>
+        <ol className={styles.board} data-pause-offscreen>
+          {BEATS.map(({ title, topic, art, body, more, note }, i) => (
+            <li key={topic} className={styles.panel}>
+              <div className={styles.art} aria-hidden="true">
+                {art}
+              </div>
+              <div className={styles.step}>
+                <h3>
+                  <span className={styles.number} aria-hidden="true">
+                    {i + 1}
+                  </span>{" "}
+                  <span>{title}</span>
+                </h3>
                 <p>{body}</p>
-                <p className="beat__note">{note}</p>
-              </li>
-            ))}
-          </ol>
+              </div>
+              <details className={styles.more}>
+                <summary>
+                  More
+                  <span className="sr-only">{` about step ${i + 1}, ${topic}`}</span>
+                  <Icon name="chevron-down" />
+                </summary>
+                <p>{more}</p>
+                <p className={styles.note}>{note}</p>
+              </details>
+            </li>
+          ))}
+        </ol>
 
-          <div className="stagecol" aria-hidden="true">
-            <div className="rail" style={railStyle}>
-              <span className="rail__line">
-                <span className="rail__fill" />
-              </span>
-              {BEATS.map(({ step: beatStep }) => (
-                <b
-                  key={beatStep}
-                  className={["rail__node", beatStep <= step ? "is-on" : "", beatStep === step ? "is-now" : ""]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  {beatStep}
-                </b>
-              ))}
-            </div>
-
-            <Stage step={step} />
-          </div>
-        </div>
-
-        <p className="lede muted" style={{ marginTop: "clamp(24px, 4vw, 40px)" }}>
+        <p className={styles.guide}>
           <Link className="link" href={GUIDE_PATH}>
             Every setting is explained in the Mac setup guide
           </Link>

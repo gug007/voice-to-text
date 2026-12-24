@@ -168,9 +168,9 @@ export const appleDictationAlternativeConfig: SeoLandingConfig = {
         </>,
         <>
           VoiceToText types nothing as you speak with a local model: text appears when you stop. It has no
-          spoken punctuation, no voice editing commands and no language setting. Parakeet handles 25 European
-          languages automatically; anything else needs a cloud model and an API key. Local models also take
-          disk space and an initial download. There is no paid tier or account, but also no enterprise
+          spoken punctuation and no voice editing commands. Parakeet, the default, handles 25 European
+          languages automatically; any other needs a local Whisper model, or a cloud model and an API key.
+          Local models also take disk space and an initial download. There is no paid tier or account, but also no enterprise
           support, cross-device sync or Apple-level system integration.
         </>,
       ],
@@ -488,7 +488,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         },
         {
           title: `${languageCount(PARAKEET)} languages vs ${languageCount(LARGE_V3)}`,
-          body: `Parakeet TDT v3 covers ${PARAKEET.languagesInApp}, English included. Whisper Large v3 and Turbo cover ${LARGE_V3.languagesInApp}. All three detect the language themselves; VoiceToText has no language picker.`,
+          body: `Parakeet TDT v3 covers ${PARAKEET.languagesInApp}, English included. Whisper Large v3 and Turbo cover ${LARGE_V3.languagesInApp}. All three detect the language themselves. You can also set it for Whisper in ${APP_LABELS.languageSetting}; Parakeet doesn’t use that setting.`,
         },
         {
           title: "0.6 billion parameters vs 1.55 billion",
@@ -547,7 +547,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         {
           title: "25 European languages, automatically",
           body:
-            "NVIDIA lists Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian and Ukrainian. There is no language setting to change: the model detects it.",
+            "NVIDIA lists Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian and Ukrainian. The model detects which one you speak by itself; the app’s language setting doesn’t apply to it.",
         },
         {
           title: "Punctuation and capitalization",
@@ -573,9 +573,9 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         </>,
         <>
           Upstream, Whisper is multilingual and can translate speech into English. VoiceToText uses it to
-          transcribe, not translate: there is no language picker, and the model detects the language itself,
-          once per recording from its first speech, then keeps it, so a recording that switches language
-          stays in the first one. Accuracy varies by language, strongest in English and other widely spoken
+          transcribe, not translate. By default the model detects the language itself, once per recording from
+          its first speech, then keeps it, so a recording that switches language stays in the first one. If
+          it guesses wrong, set your language in {APP_LABELS.languageSetting}. Accuracy varies by language, strongest in English and other widely spoken
           ones, so test it on your own speech.
         </>,
         <>
@@ -795,7 +795,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
     {
       question: "Can local Whisper in VoiceToText transcribe languages other than English?",
       answer:
-        "Yes. The local Whisper models cover 99 languages and detect the one you speak automatically, once per recording from its first speech; there is no language picker. Accuracy varies by language, so test your own speech against Parakeet or a cloud model.",
+        `Yes. The local Whisper models cover 99 languages and detect the one you speak automatically, once per recording from its first speech. You can also set it yourself in ${APP_LABELS.languageSetting}. Accuracy varies by language, so test your own speech against Parakeet or a cloud model.`,
     },
     {
       question: "How much disk space do the local models need?",

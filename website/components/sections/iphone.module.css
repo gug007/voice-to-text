@@ -1,6 +1,6 @@
 /* Aside — the iPhone app. Copy on the left, three App Store screenshots fanned
    on the right. Tokens come from globals.css, so dark mode needs no rules of
-   its own; the bezel is near-black in both themes, as a phone's is. */
+   its own. The phones themselves are `.phones` there. */
 
 .rig {
   display: grid;
@@ -8,7 +8,7 @@
   gap: clamp(32px, 5vw, var(--space-16));
   align-items: center;
 }
-.rig :global(.sec-head) { margin-bottom: 28px; }
+.rig :global(.sec-head) { margin-bottom: 26px; }
 
 /* ---------- Points ---------- */
 .points {
@@ -16,7 +16,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 18px;
+  gap: 16px;
   max-width: 36em;
 }
 .point {
@@ -40,21 +40,75 @@
 }
 .point p {
   font-size: 15px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--text-secondary);
   text-wrap: pretty;
 }
 
-.cta {
+/* ---------- Getting it onto the phone ---------- */
+/* On a phone, or a tablet with no mouse, the button is the whole answer. Where
+   there is a pointer, the visitor is probably on their Mac and the app belongs
+   on another device, so the button shares a card with a code to scan. */
+.cta { margin-top: 30px; }
+.get {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 18px;
-  margin-top: 30px;
 }
 .meta {
   font-size: 13.5px;
   color: var(--text-muted);
+}
+.qr,
+.scan { display: none; }
+
+@media (min-width: 641px) and (any-pointer: fine) {
+  .cta {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+    max-width: 36em;
+    margin-top: 24px;
+    padding: 9px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+  }
+  /* 45 modules with the quiet zone, so 4px each: whole pixels stay sharp */
+  .qr {
+    display: block;
+    width: 180px;
+    height: 180px;
+    border-radius: 12px;
+    forced-color-adjust: none;
+  }
+  .get { display: grid; justify-items: start; gap: 0; }
+  .scan {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 14px;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    text-wrap: pretty;
+  }
+  .scanTitle {
+    font-size: 20px;
+    font-weight: var(--fw-semibold);
+    line-height: 1.25;
+    letter-spacing: -.018em;
+    color: var(--text-primary);
+  }
+  .get :global(.btn) {
+    height: 44px;
+    padding-inline: 18px;
+    font-size: 15px;
+    border-radius: 11px;
+  }
+  .get .meta { margin-top: 10px; font-size: 13px; }
 }
 .more {
   margin-top: 14px;
@@ -70,36 +124,10 @@
   max-width: var(--measure);
 }
 
-/* ---------- Phones ---------- */
-.stage {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding-block: 12px;
+/* beside the phones, "Transcribed on the phone." has to fit one line */
+@media (min-width: 961px) {
+  .copy h2 { font-size: clamp(34px, 3.4vw, 44px); }
 }
-.phone {
-  flex: none;
-  width: clamp(150px, 14vw, 200px);
-  margin: 0;
-  padding: 5px;
-  border-radius: 34px;
-  background: #0F1014;
-  box-shadow: var(--shadow-2);
-}
-.phone:not(.front) { transform: scale(.88); }
-.phone + .phone { margin-left: -48px; }
-.phone img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 29px;
-}
-.front {
-  z-index: 1;
-  width: clamp(176px, 18vw, 260px);
-  box-shadow: var(--shadow-macos);
-}
-
 /* One column: the phones move up under the heading, so a phone visitor sees
    the app before the list. `display: contents` lets the copy's children join
    the grid, so only the two items that move need an order. */
@@ -107,17 +135,8 @@
   .rig { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .copy { display: contents; }
   .rig :global(.sec-head) { order: -2; }
-  .rig .stage { order: -1; margin-bottom: 36px; }
-  .phone { width: clamp(120px, 26vw, 190px); }
-  .front { width: clamp(140px, 31vw, 225px); }
+  .rig :global(.phones) { order: -1; margin-bottom: 36px; }
 }
 @media (max-width: 640px) {
   .point h3 { font-size: 16px; }
-  .phone { padding: 4px; border-radius: 24px; }
-  .phone img { border-radius: 20px; }
-  .phone + .phone { margin-left: -28px; }
-}
-
-@media (forced-colors: active) {
-  .phone { border: 1px solid CanvasText; }
 }

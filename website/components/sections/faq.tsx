@@ -13,7 +13,7 @@ export function Faq() {
   return (
     <section className="section section--band" id="faq" aria-labelledby="faq-title">
       <div className="wrap">
-        <div className="faq">
+        <div className="faq-split">
           <div className="sec-head">
             <p className="kicker">Aside &middot; the fine print</p>
             <h2 id="faq-title">What to know before installing.</h2>

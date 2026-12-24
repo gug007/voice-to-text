@@ -1,0 +1,454 @@
+/* Chapter three: where the audio goes. The figure (privacy-drawing.tsx), its
+   two captions, the network ledger and the permissions. */
+
+/* ---------- The figure ---------- */
+.figure {
+  container-type: inline-size;
+  /* the internet's column; the captions under the drawing share it, so the
+     Mac's edge runs through both as one line */
+  --net: max(300px, 30%);
+  --inset: clamp(20px, calc(15.4cqi - 125px), 44px);
+  margin: 0 0 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* Stacked first: the Mac on top, the edge under it, then the connections that
+   cross it, strung on one wire. */
+.draw {
+  --pad: 16px;
+  --rail: 78px;
+  --mac-foot: 26px;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--text-muted);
+}
+.draw b { font-weight: var(--fw-semibold); letter-spacing: -.015em; color: var(--text-primary); }
+.draw svg { max-width: none; }
+.mac { padding: 16px var(--pad) var(--mac-foot); background: var(--surface); }
+.net { position: relative; padding: 16px var(--pad) 14px; border-top: 2px solid var(--text-primary); }
+.sideHead { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; padding-bottom: 14px; }
+.sideHead b { font-size: 18px; line-height: 24px; }
+.stays { text-wrap: balance; display: inline-flex; gap: 7px; font-weight: var(--fw-semibold); color: var(--ready); }
+.stays svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The Mac */
+.screen {
+  border: 8px solid var(--text-primary);
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.menubar {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 26px;
+  padding: 0 14px;
+  background: var(--surface-sunken);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.menubar b { letter-spacing: 0; }
+.menuMark { width: 18px; height: 16px; margin-left: auto; flex: none; color: var(--text-primary); }
+.base {
+  position: relative;
+  height: 14px;
+  margin-inline: -8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 0 0 11px 11px;
+  background: var(--surface-sunken);
+}
+.base::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 84px;
+  height: 6px;
+  margin-left: -42px;
+  border-radius: 0 0 6px 6px;
+  background: var(--border-strong);
+}
+
+/* Voice and model side by side, the app under the model: short enough to see
+   the whole Mac at once on a phone. */
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px 104px;
+  gap: 0 6px;
+  padding: 20px 14px 18px;
+}
+.step { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; text-align: center; text-wrap: balance; }
+.step > b { font-size: 14.5px; }
+.stepArt { display: grid; place-items: center; width: 100%; height: 112px; margin-bottom: 10px; }
+.voice .stepArt { grid-template-columns: auto minmax(0, 1fr); gap: 9px; }
+.mic {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+}
+.draw .wave { width: 100%; max-width: 141px; height: auto; color: var(--text-primary); }
+.modelBox {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  background: var(--text-primary);
+  color: var(--accent-ink);
+}
+.modelMark { width: 42px; height: 26px; margin-bottom: 11px; }
+.modelBox b { font-size: 16px; color: inherit; }
+.modelBox span { font-size: 13px; opacity: .8; }
+.app { grid-column: 1 / -1; }
+.app .stepArt { height: auto; }
+.window {
+  width: 100%;
+  max-width: 300px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  text-align: left;
+}
+.windowBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-bottom: 1px solid var(--border);
+}
+.windowBar i { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--border-strong); }
+.windowBar span { position: absolute; inset-inline: 0; text-align: center; font-size: 13px; font-weight: var(--fw-semibold); }
+.windowText {
+  padding: 13px 15px 16px;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: var(--fw-medium);
+  letter-spacing: -.015em;
+  color: var(--text-primary);
+}
+.caret { width: 2px; height: 19px; margin-left: 2px; vertical-align: -4px; border-radius: 1px; }
+
+/* Wires */
+.link, .wires { fill: none; stroke: var(--text-primary); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.link { width: 28px; height: 10px; margin-top: 51px; overflow: visible; }
+.model + .link { grid-column: 3; justify-self: center; margin: 18px 0; rotate: 90deg; }
+.wires { display: none; }
+.wires circle { fill: var(--text-primary); stroke: none; }
+.wires .dotted { stroke: var(--text-faint); stroke-width: 2; stroke-dasharray: 1 6; }
+.wires .onFrame { stroke: var(--accent-ink); }
+
+/* The connections */
+.net > .sideHead { padding-left: calc(var(--rail) + 14px); padding-bottom: 6px; }
+.conn {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: center;
+  padding: 9px 0;
+}
+.conn > * { grid-column: 2; }
+.conn > b { font-size: 16px; line-height: 24px; text-wrap: balance; }
+.gate {
+  grid-area: 1 / 1;
+  justify-self: center;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 62px;
+  height: 30px;
+  margin-block: -3px; /* no taller than the name beside it */
+  padding: 0 11px;
+  border: 1.5px solid var(--text-primary);
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  font-weight: var(--fw-semibold);
+  color: var(--text-primary);
+}
+.switch { width: 28px; height: 16px; border-radius: var(--radius-full); background: var(--text-faint); }
+.switch::before {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  border-radius: inherit;
+  background: var(--bg);
+}
+/* The wire: solid from the Mac to the last connection that is on, dotted from
+   there to the one that is off. */
+.net > .sideHead::before, .conn::before, .huggingFace::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--rail) / 2 - 1px);
+  width: 1.5px;
+  background: var(--text-primary);
+}
+.net > .sideHead::before { top: calc(-2px - var(--mac-foot)); height: calc(var(--mac-foot) + 50px); left: calc(var(--pad) + var(--rail) / 2 - 1px); }
+.github::before { inset-block: 0; }
+.huggingFace::before { top: 0; height: 24px; }
+.huggingFace::after, .nothing::before, .cloud::before {
+  left: calc(var(--rail) / 2 - 2px);
+  width: 3px;
+  background: radial-gradient(circle, var(--text-faint) 1px, transparent 1.5px) 50% 0 / 3px 7px repeat-y;
+}
+.huggingFace::after { top: 24px; bottom: 0; }
+.nothing::before { inset-block: 0; }
+.cloud::before { top: 0; height: 24px; }
+
+/* Room for the whole path in one row, still stacked over the connections. */
+@container (min-width: 560px) {
+  .draw { --pad: 24px; --mac-foot: 30px; }
+  .mac { padding-top: 20px; }
+  .screen { border-width: 10px; border-radius: 22px; }
+  .base { height: 18px; margin-inline: -14px; border-radius: 0 0 13px 13px; }
+  .flow {
+    grid-template-columns: minmax(0, 1fr) 28px 112px 28px 208px;
+    gap: 0 4px;
+    max-width: 720px;
+    margin-inline: auto;
+    padding: 30px 16px 28px;
+  }
+  .stepArt { height: 124px; margin-bottom: 14px; }
+  .voice .stepArt { grid-template-columns: auto minmax(0, 141px); justify-content: center; gap: 12px; }
+  .mic { width: 44px; height: 44px; }
+  .app { grid-column: auto; }
+  .app .stepArt { height: 124px; }
+  .window { height: 100%; }
+  .link { margin-top: 57px; }
+  .model + .link { grid-column: auto; margin: 57px 0 0; rotate: none; }
+  .conn { grid-template-columns: var(--rail) 210px minmax(0, 1fr); min-height: 48px; }
+  .conn > :last-child { grid-column: 3; }
+  .cloud > :last-child > span { display: block; }
+  .cloud { align-items: start; }
+  .cloud > :last-child { margin-top: 2px; }
+}
+
+/* The smallest phones: the voice keeps its wave and gives up the microphone. */
+@container (max-width: 299px) {
+  .flow { grid-template-columns: minmax(0, 1fr) 24px 96px; gap: 0 4px; padding-inline: 10px; }
+  .mic { display: none; }
+  .voice .stepArt { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Side by side: the edge stands upright and every connection crosses it
+   through its own gate. The numbers here and in CrossingWires are one drawing. */
+@container (min-width: 940px) {
+  .draw {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--net);
+    height: 508px;
+  }
+  .mac { padding: 0 46px 0 var(--inset); }
+  .net { padding: 0 0 0 62px; border-top: 0; border-left: 2px solid var(--text-primary); }
+  .sideHead { justify-content: space-between; height: 64px; padding: 6px 0 0; }
+  .net > .sideHead { padding: 6px 0 0; }
+  .screen { height: 396px; }
+  .menubar { padding: 0 24px 0 18px; }
+  .base { margin-inline: calc(var(--inset) / -2 - 2px) -24px; }
+  .flow { grid-template-columns: minmax(0, 1fr) 112px 244px; gap: 0; max-width: none; padding: 86px 16px 0 0; }
+  .voice { margin-right: 28px; }
+  .voice .stepArt { padding-left: 14px; gap: 10px; }
+  .mic { width: 40px; height: 40px; }
+  .app { margin-left: 36px; }
+  .stepArt, .app .stepArt { height: 152px; margin-bottom: 10px; }
+  .modelBox { height: 124px; }
+  .link { position: absolute; top: 257px; margin: 0; }
+  .voice + .link { right: calc(var(--net) + 425px); }
+  .model + .link { right: calc(var(--net) + 284px); margin: 0; }
+  .voice + .link .linkHead { display: none; }
+  .wires { display: block; position: absolute; top: 0; left: -460px; width: 518px; height: 508px; }
+
+  .net > .sideHead::before, .conn::before, .huggingFace::after { content: none; }
+  .conn { position: absolute; left: 62px; right: 10px; display: block; min-height: 0; padding: 0; }
+  .conn > b, .conn > span:last-child { display: block; }
+  .conn > :last-child, .cloud > :last-child { margin: 0; }
+  .gate { position: absolute; top: -3px; left: -63px; margin: 0; translate: -50%; }
+  .github { top: 75px; }
+  .huggingFace { top: 145px; }
+  .nothing { top: 250px; }
+  .cloud { top: 400px; }
+}
+
+/* ---------- Its captions ---------- */
+.captions { display: grid; border-top: 1px solid var(--border); }
+.captions > div { padding: 18px 16px 20px; }
+.captions > div:first-child { background: var(--surface); }
+.captions > div + div { border-top: 1px solid var(--border); }
+.captions h3 { margin-bottom: 5px; font-size: 16px; letter-spacing: -.015em; text-wrap: balance; }
+.captions p { max-width: 46em; font-size: 14px; line-height: 1.55; color: var(--text-muted); text-wrap: pretty; }
+@container (min-width: 560px) {
+  .captions > div { padding: 20px 24px 24px; }
+}
+@container (min-width: 940px) {
+  .captions { grid-template-columns: minmax(0, 1fr) var(--net); }
+  .captions > div:first-child { padding-inline: var(--inset) 46px; }
+  .captions > div + div { padding-inline: 62px 18px; border-top: 0; border-left: 2px solid var(--text-primary); }
+}
+
+/* ---------- Network ledger ---------- */
+.ledger {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface);
+  font-family: var(--mono);
+}
+.ledgerTop {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.led { width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--ready); flex: none; }
+.ledgerTop > :last-child { margin-left: auto; color: var(--text-faint); }
+.rows { list-style: none; margin: 0; padding: 6px 0; }
+.row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 10px 16px;
+}
+.row + .row { border-top: 1px solid var(--border); }
+.row b { display: block; font-family: var(--sans); font-size: 14.5px; line-height: 1.5; font-weight: var(--fw-medium); letter-spacing: -.01em; color: var(--text-primary); }
+.row em { display: block; font-size: 12.5px; line-height: 1.55; font-style: normal; color: var(--text-faint); text-wrap: pretty; }
+.never b { color: var(--text-muted); }
+.mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 12px;
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+}
+.tag { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; color: var(--text-faint); }
+/* green happens by itself; ink only happens once you switch it on */
+.happens .mark { background: color-mix(in srgb, var(--ready) 15%, transparent); color: var(--ready); }
+.happens .tag { color: var(--ready); }
+.optIn .mark { background: var(--accent-soft); color: var(--accent); }
+.optIn .tag { color: var(--accent); }
+.whole { white-space: nowrap; }
+.optInHead {
+  padding: 16px 16px 2px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.ledgerFoot { padding: 14px 16px 16px; border-top: 1px solid var(--border); font-size: 12.5px; line-height: 1.6; color: var(--text-faint); text-wrap: pretty; }
+@media (min-width: 901px) {
+  .ledger { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ledgerTop { grid-column: 1 / -1; }
+  .always { border-right: 1px solid var(--border); }
+  .optInHead { border-top: 0; }
+}
+@media (max-width: 640px) {
+  .ledgerTop > :last-child { display: none; }
+  .row { grid-template-columns: 20px minmax(0, 1fr); padding-block: 11px; }
+  .row b { font-size: 15px; }
+  .row em, .ledgerFoot, .tag, .optInHead, .ledgerTop { font-size: 13px; }
+  .ledgerTop, .tag, .optInHead { letter-spacing: .06em; }
+  .tag { grid-column: 2; }
+}
+
+/* ---------- Permissions ---------- */
+.permissions {
+  margin-top: 20px;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.permissions h3 { font-size: var(--fs-h3); letter-spacing: -.015em; }
+.permissions ul { list-style: none; display: grid; margin: 14px 0 0; padding: 0; }
+.permissions li { font-size: 14.5px; line-height: 1.52; color: var(--text-muted); text-wrap: pretty; }
+.permissions b { display: block; margin-bottom: 2px; font-weight: var(--fw-semibold); color: var(--text-primary); }
+@media (max-width: 599px) {
+  .permissions { padding-inline: 16px; }
+  .permissions li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+}
+@media (min-width: 600px) {
+  .permissions ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 0; }
+  .permissions li { padding-right: 20px; }
+  .permissions li:nth-child(even) { padding-left: 20px; border-left: 1px solid var(--border); }
+}
+/* each column as wide as its reason is long */
+@media (min-width: 1000px) {
+  .permissions ul { grid-template-columns: .8fr 1.15fr 1fr 1.35fr; }
+  .permissions li + li { padding-left: 20px; border-left: 1px solid var(--border); }
+}
+
+.proof {
+  margin-top: 26px;
+  padding-left: 18px;
+  max-width: 52em;
+  border-left: 2px solid var(--border-strong);
+  font-size: 14.5px;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.proof code {
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+/* The drawing is mostly fills, which forced colours would flatten to nothing,
+   so it opts out and takes the same system colours by name. */
+@media (forced-colors: active) {
+  .draw {
+    forced-color-adjust: none;
+    --bg: Canvas;
+    --surface: Canvas;
+    --surface-sunken: Canvas;
+    --text-primary: CanvasText;
+    --text-muted: CanvasText;
+    --text-faint: CanvasText;
+    --accent-ink: Canvas;
+    --ready: CanvasText;
+    --border: CanvasText;
+    --border-strong: CanvasText;
+  }
+}

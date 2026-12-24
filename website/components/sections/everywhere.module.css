@@ -1,0 +1,178 @@
+/* Chapter five: four windows with a dictated line in each, then the app names.
+   The "Built in" grid below them is styled in globals.css. */
+
+.places {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px 24px;
+  margin: 0 0 40px;
+  padding: 0;
+  list-style: none;
+}
+.places > li { display: flex; flex-direction: column; min-width: 0; }
+.caption { margin: 13px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-muted); }
+.caption b { margin-right: 6px; font-weight: var(--fw-semibold); color: var(--text-primary); }
+
+/* ---------- The windows ---------- */
+.win {
+  container-type: inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 224px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  line-height: 1.4;
+}
+.bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.bar > i { width: 10px; height: 10px; flex: none; border-radius: var(--radius-full); background: var(--border-strong); }
+.title { position: absolute; inset-inline: 0; text-align: center; font-size: 13px; font-weight: var(--fw-semibold); color: var(--text-secondary); }
+/* what was dictated: the only full-strength text in each window */
+.said { font-weight: var(--fw-medium); color: var(--text-primary); }
+.caret { width: 2px; height: 1.2em; margin-left: 2px; vertical-align: -.22em; border-radius: 1px; }
+
+/* Terminal: `.ink` on the window keeps it dark on both themes */
+.terminal { margin: 0; padding: 15px 20px 18px; font-family: var(--mono); font-size: 14px; line-height: 1.68; white-space: pre-wrap; color: var(--text-muted); }
+
+/* Chat */
+.chat { flex: 1; display: flex; flex-direction: column; gap: 20px; padding: 16px 18px; }
+.message { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 11px; font-size: 14.5px; color: var(--text-secondary); }
+.message i {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+  font-style: normal;
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+}
+.message b { font-size: 14px; font-weight: var(--fw-semibold); color: var(--text-primary); }
+.composer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  margin-top: auto;
+  padding: 8px 8px 8px 16px;
+  border: 1.5px solid var(--text-primary);
+  border-radius: 12px;
+  font-size: 16px;
+}
+.send { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--text-primary); color: var(--bg); }
+
+/* Spreadsheet */
+.sheet {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 38px 118px minmax(0, 1fr) 92px;
+  grid-template-rows: 28px repeat(4, minmax(38px, 1fr));
+  /* the last row and column end at the window's own edge */
+  margin: 0 -1px -1px 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.sheet > * { display: flex; align-items: center; padding: 0 12px; border-right: 1px solid var(--divider); border-bottom: 1px solid var(--divider); white-space: nowrap; }
+.sheet > .label { justify-content: center; padding: 0; background: var(--surface); font-size: 12px; color: var(--text-muted); }
+.sheet > .field { font-weight: var(--fw-semibold); color: var(--text-primary); }
+.sheet > .cell { position: relative; font-size: 15px; outline: 2px solid var(--text-primary); outline-offset: -1px; border-color: transparent; }
+
+/* Browser */
+.browserBar { height: 54px; }
+.address {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 36px;
+  margin-left: 14px;
+  padding: 0 14px;
+  border: 1.5px solid var(--text-primary);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 15.5px;
+  white-space: nowrap;
+}
+.address svg { width: 15px; height: 15px; stroke-width: 2; color: var(--text-muted); }
+.page { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 30%; gap: 0 32px; align-content: start; padding: 26px 28px; }
+.page i { display: block; height: 9px; border-radius: 5px; background: var(--surface-sunken); }
+.lines { display: grid; gap: 12px; align-content: start; }
+.lines i:first-child { width: 62%; height: 18px; margin-bottom: 6px; }
+.lines i:nth-child(4) { width: 88%; }
+.lines i:nth-child(5) { width: 54%; }
+.page .picture { height: 104px; border-radius: 10px; }
+
+@container (max-width: 509px) {
+  .sheet { grid-template-columns: 34px 84px minmax(0, 1fr) 84px; }
+}
+/* Half of a tablet, or a phone: the sheet drops its last column and the address
+   bar takes a row of its own, so neither shrinks its text. */
+@container (max-width: 459px) {
+  .terminal { padding-inline: 16px; }
+  .sheet { grid-template-columns: 28px 62px minmax(0, 1fr); margin-right: 0; }
+  .sheet > * { padding-inline: 9px; }
+  .sheet > :nth-child(4n + 3) { border-right: 0; }
+  .sheet > .cell { font-size: 14px; outline-offset: -2px; }
+  .sheet > :nth-child(4n) { display: none; }
+  .browserBar { flex-wrap: wrap; height: auto; padding: 13px 12px 12px; row-gap: 12px; }
+  .address { flex: 1 0 100%; margin-left: 0; padding-inline: 12px; font-size: 15px; }
+  .page { padding: 20px; gap: 0 24px; }
+  .page .picture { height: 84px; }
+}
+@container (max-width: 329px) {
+  .sheet { grid-template-columns: 26px 54px minmax(0, 1fr); }
+  .sheet > * { padding-inline: 7px; }
+  .sheet > .cell { letter-spacing: -.02em; }
+  .address { gap: 7px; font-size: 14px; letter-spacing: -.01em; }
+}
+/* the smallest phones */
+@container (max-width: 299px) {
+  .sheet { grid-template-columns: 26px minmax(0, 1fr); }
+  .sheet > :nth-child(4n + 2), .address svg { display: none; }
+  .address { font-size: 13.5px; }
+}
+
+/* ---------- The app names ---------- */
+.names {
+  margin: 0 0 14px;
+  padding: 26px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  font-size: 21px;
+  line-height: 1.62;
+  font-weight: var(--fw-medium);
+  letter-spacing: -.015em;
+  text-wrap: pretty;
+}
+.names li { display: inline; white-space: nowrap; }
+.names .any { font-weight: var(--fw-regular); white-space: normal; color: var(--text-muted); }
+.rule { margin: 0; font-size: 15px; color: var(--text-muted); text-wrap: pretty; }
+.rule b { font-weight: var(--fw-semibold); color: var(--text-primary); }
+
+@media (max-width: 640px) {
+  .places { grid-template-columns: minmax(0, 1fr); gap: 26px; margin-bottom: 32px; }
+  .win { min-height: 200px; }
+  .names { padding-top: 22px; font-size: 18px; line-height: 1.6; }
+}
+
+/* filled shapes lose their fill here, so the ones that carry the picture get an edge */
+@media (forced-colors: active) {
+  .bar > i, .page i, .send, .message i { border: 1px solid CanvasText; }
+}

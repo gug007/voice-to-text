@@ -153,8 +153,8 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
           body: (
             <>
               On the Mac, Parakeet covers 25 European languages automatically, and the local Whisper models
-              cover 99, with accuracy that varies by language. The app has no language setting. Cloud models
-              also detect the language (OpenAI covers 99+, Groq’s hosted Whisper 99 and ElevenLabs 90+), but
+              cover 99, with accuracy that varies by language. Whisper detects the language too, or you can
+              set it in {APP_LABELS.languageSetting}. Cloud models also detect the language (OpenAI covers 99+, Groq’s hosted Whisper 99 and ElevenLabs 90+), but
               they are not offline. The{" "}
               <Link href="/whisper-vs-parakeet-mac">Whisper vs. Parakeet guide</Link> compares
               the six local models.

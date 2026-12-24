@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { ConversationMockup } from "@/components/ui/conversation-mockup";
 import { APP_LABELS } from "@/lib/app-facts";
@@ -24,7 +24,7 @@ const STEPS: Step[] = [
         so it works with Zoom, Google Meet, Teams, FaceTime, Webex or Discord. No bot joins the call.
       </>
     ),
-    note: "Needs Microphone and Screen Recording permission. Screen Recording is how macOS shares call audio — the screen itself is recorded only if you choose Screen + Audio.",
+    note: "Needs Microphone and Screen Recording permission. Screen Recording is how macOS shares call audio — the screen itself is recorded only if you choose Screen\u00a0+\u00a0Audio.",
   },
   {
     title: "Or drop in a file.",
@@ -71,25 +71,85 @@ const STEPS: Step[] = [
   },
 ];
 
+/* The two level strips beside the headline: one call on one timeline, so while
+   one side talks the other is a row of dots. Drawn once per build from a seeded
+   generator, so the server and the browser agree on every bar. */
+type Side = "you" | "them";
+type Bar = { level: number; loud: boolean };
+
+const BAR_COUNT = 56;
+const TURNS: ReadonlyArray<{ side: Side; from: number; to: number }> = [
+  { side: "you", from: 0, to: 13 },
+  { side: "them", from: 13, to: 25 },
+  { side: "you", from: 25, to: 38 },
+  { side: "them", from: 38, to: 44 },
+  { side: "them", from: 44, to: BAR_COUNT },
+];
+
+function levels(side: Side, seed: number): Bar[] {
+  let state = seed;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+
+  return Array.from({ length: BAR_COUNT }, (_, i) => {
+    const turn = TURNS.find(({ from, to }) => i >= from && i < to);
+    if (turn?.side !== side) return { level: 7 + random() * 4, loud: false };
+    // a phrase swells and falls away; the noise on top keeps it from looking drawn
+    const swell = Math.sin(Math.PI * (0.1 + (0.82 * (i - turn.from)) / (turn.to - turn.from)));
+    return { level: 24 + 74 * swell ** 0.7 * (0.45 + 0.55 * random()), loud: true };
+  });
+}
+
+const STRIPS: ReadonlyArray<{ label: string; bars: Bar[] }> = [
+  { label: "Your voice", bars: levels("you", 11) },
+  { label: "Everyone you hear", bars: levels("them", 2029) },
+];
+
+type BarVars = CSSProperties & Record<"--level" | "--i", string | number>;
+const STRIP_VARS = { "--count": BAR_COUNT } as CSSProperties;
+
+function LevelStrips() {
+  return (
+    <div className={s.strips} style={STRIP_VARS} aria-hidden="true" data-pause-offscreen>
+      {STRIPS.map(({ label, bars }) => (
+        <div key={label} className={s.strip}>
+          <span className={s.stripLabel}>{label}</span>
+          <div className={s.bars}>
+            {bars.map(({ level, loud }, i) => (
+              <i
+                key={i}
+                data-loud={loud || undefined}
+                style={{ "--level": `${level.toFixed(0)}%`, "--i": i } as BarVars}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Conversations() {
   return (
-    <section className="section section--band" id="conversations" aria-labelledby="conversations-title">
+    <section className="section ink" id="conversations" aria-labelledby="conversations-title">
       <div className="wrap">
-        <div className="sec-head">
-          <p className="kicker kicker--ch">
-            <span className="kicker__n" aria-hidden="true">02</span>
-            <span>Chapter two · calls and recordings</span>
-          </p>
-          <h2 id="conversations-title">Record the call.{" "}<br />Keep what was decided.</h2>
-          <p className="lede">
-            Conversations records both sides of a call — your voice and everyone you hear — and turns it into a
-            transcript when you stop. It runs on your Mac by default, and nothing joins the meeting.
-          </p>
+        <div className={s.opener}>
+          <div className="sec-head sec-head--chapter">
+            <p className="kicker kicker--ch">
+              <span className="kicker__n" aria-hidden="true">02</span>
+              <span>Chapter two · calls and recordings</span>
+            </p>
+            <h2 id="conversations-title">Record the call.{" "}<br />Keep what was decided.</h2>
+            <p className="lede">
+              Conversations records both sides of a call — your voice and everyone you hear — and turns it into a
+              transcript when you stop. It runs on your Mac by default, and nothing joins the meeting.
+            </p>
+          </div>
+          <LevelStrips />
         </div>
 
         <div className={s.rig}>
           <div className={s.stage}>
-            <ConversationMockup />
+            <ConversationMockup paper />
           </div>
 
           <div>

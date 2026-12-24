@@ -3,24 +3,8 @@ import { Icon, type IconName } from "@/components/ui/icon";
 import { CLOUD_PROVIDERS_OR } from "@/lib/app-facts";
 import { REPO_URL } from "@/lib/constants";
 
-type PrivacyCard = {
-  icon: IconName;
-  title: string;
-  body: string;
-};
-
-const CARDS: PrivacyCard[] = [
-  {
-    icon: "bolt",
-    title: "Transcription runs on your Mac",
-    body: "Parakeet and Whisper run directly on your Mac — through FluidAudio and WhisperKit on Apple Silicon, transcribe.cpp on Intel — so your audio never leaves it. Parakeet, the default, and the Whisper models work with the network off after their one-time download.",
-  },
-  {
-    icon: "cloud",
-    title: "Cloud is opt-in, with your own key",
-    body: `Pick a cloud model and the audio goes straight from your Mac to ${CLOUD_PROVIDERS_OR} on your key. AI actions and recording summaries send transcript text to OpenAI the same way. VoiceToText has no servers of its own to sit in that path.`,
-  },
-];
+import s from "./features.module.css";
+import { PrivacyDrawing } from "./privacy-drawing";
 
 type Permission = { name: string; when: string };
 
@@ -29,53 +13,46 @@ const PERMISSIONS: Permission[] = [
   { name: "Microphone", when: "so it can hear you" },
   { name: "Accessibility", when: "for the global shortcut, Esc and pasting — dictation won’t start without it" },
   { name: "Input Monitoring", when: "only if your shortcut is Right Control on its own" },
-  { name: "Screen Recording", when: "only for Conversations — it carries the call audio; the screen is recorded only if you choose Screen + Audio" },
+  { name: "Screen Recording", when: "only for Conversations — it carries the call audio; the screen is recorded only if you choose Screen\u00a0+\u00a0Audio" },
 ];
 
 type LedgerRow = {
   label: string;
   note: string;
   tag: string;
-  /** A row that does happen (an icon and a green tag) vs. one that never does. */
-  happens: boolean;
+  /** Only on a row that does happen, with a coloured tag; one that never does gets a cross. */
   icon?: IconName;
 };
 
 const LEDGER: LedgerRow[] = [
   {
-    happens: true,
     icon: "download",
     label: "Model download",
     note: "once per model, from Hugging Face",
     tag: "once",
   },
   {
-    happens: true,
     icon: "cloud",
     label: "Update check",
     note: "GitHub Releases, at launch and every 24 h; you confirm installs",
     tag: "daily",
   },
   {
-    happens: false,
     label: "Your audio",
     note: "transcribed on your Mac",
     tag: "never leaves",
   },
   {
-    happens: false,
     label: "Your transcripts",
     note: "saved in History on your Mac; saving dictations can be switched off",
     tag: "stays local",
   },
   {
-    happens: false,
     label: "App telemetry",
     note: "no analytics, no crash-reporting SDK",
     tag: "none",
   },
   {
-    happens: false,
     label: "Accounts & sync",
     note: "no sign-in exists",
     tag: "none",
@@ -85,21 +62,18 @@ const LEDGER: LedgerRow[] = [
 /** What adds a destination, and only when you turn it on. */
 const OPT_IN: LedgerRow[] = [
   {
-    happens: true,
     icon: "cloud",
     label: "Cloud transcription",
     note: `audio to ${CLOUD_PROVIDERS_OR}`,
     tag: "your key",
   },
   {
-    happens: true,
     icon: "sparkle",
     label: "AI actions & summaries",
     note: "transcript text, not audio, to OpenAI",
     tag: "your key",
   },
   {
-    happens: true,
     icon: "lock",
     label: "Adding an API key",
     note: "one request to verify it with that provider",
@@ -110,20 +84,18 @@ const OPT_IN: LedgerRow[] = [
 /** `optIn` rows are drawn in the accent, not the "happens" green: they are
     connections you switch on, not ones the app makes by itself. */
 function LedgerRows({ rows, optIn = false }: { rows: LedgerRow[]; optIn?: boolean }) {
-  const yes = optIn ? "opt" : "yes";
+  const happensClass = optIn ? s.optIn : s.happens;
   return (
-    <ul>
-      {rows.map(({ happens, icon, label, note, tag }) => (
-        <li key={label} className={happens ? undefined : "no"}>
-          <span className={happens ? `lg-i ${yes}` : "lg-i no"} aria-hidden="true">
-            {happens && icon ? <Icon name={icon} size="sm" /> : "×"}
+    <ul className={s.rows} role="list">
+      {rows.map(({ icon, label, note, tag }) => (
+        <li key={label} className={`${s.row} ${icon ? happensClass : s.never}`}>
+          <span className={s.mark} aria-hidden="true">
+            {icon ? <Icon name={icon} size="sm" /> : "×"}
           </span>
           <span>
-            <b>{label}</b>{" "}
-            <br />
-            <em>{note}</em>
-          </span>
-          <span className={happens ? `lg-tag lg-tag--${yes}` : "lg-tag"}>{tag}</span>
+            <b>{label}</b> <em>{note}</em>
+          </span>{" "}
+          <span className={s.tag}>{tag}</span>
         </li>
       ))}
     </ul>
@@ -134,7 +106,7 @@ export function Features() {
   return (
     <section className="section" id="features" aria-labelledby="features-title">
       <div className="wrap">
-        <div className="sec-head">
+        <div className="sec-head sec-head--split">
           <p className="kicker kicker--ch">
             <span className="kicker__n" aria-hidden="true">03</span>
             <span>Chapter three · where the audio goes</span>
@@ -146,58 +118,69 @@ export function Features() {
           </p>
         </div>
 
-        <div className="priv">
-          <div>
-            <div className="priv__cards">
-              {CARDS.map(({ icon, title, body }) => (
-                <article className="card" key={title}>
-                  <span className="card__ico" aria-hidden="true"><Icon name={icon} /></span>
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </article>
-              ))}
-              <article className="card">
-                <span className="card__ico" aria-hidden="true"><Icon name="lock" /></span>
-                <h3>Permissions, and what each is for</h3>
-                <ul className="perms">
-                  {PERMISSIONS.map(({ name, when }) => (
-                    <li key={name}>
-                      <b>{name}</b> <span>{when}</span>
-                    </li>
-                  ))}
-                </ul>
-              </article>
+        <figure className={s.figure}>
+          <PrivacyDrawing />
+          <figcaption className={s.captions}>
+            <div>
+              <h3>Transcription runs on your Mac</h3>
+              <p>
+                Parakeet, the default, and Whisper run right here, so your audio never leaves: through FluidAudio
+                and WhisperKit on Apple Silicon, transcribe.cpp on Intel. After a single download, each model
+                works with the network off.
+              </p>
             </div>
+            <div>
+              <h3>Cloud is opt-in, with your own key</h3>
+              <p>
+                Audio for a cloud model, or text for AI actions and summaries, goes straight from your Mac to the
+                provider. VoiceToText has no servers in between.
+              </p>
+            </div>
+          </figcaption>
+        </figure>
 
-            <p className="priv__quote" id="source">
-              Don’t take our word for it: the source is{" "}
-              <ExternalLink
-                className="link"
-                href={REPO_URL}
-                data-analytics-event="github_outbound"
-                data-analytics-placement="privacy"
-              >
-                public on GitHub
-              </ExternalLink>
-              , and you can point <code>Little Snitch</code> at the app and watch it stay quiet while
-              you dictate with Parakeet, the default model.
-            </p>
-          </div>
-
-          <div className="ledger">
-            <p className="ledger__top">
-              <span className="ledger__led" aria-hidden="true" /> Network activity — local mode
-              <span className="ledger__top-r">traffic</span>
-            </p>
+        <div className={s.ledger}>
+          <p className={s.ledgerTop}>
+            <span className={s.led} aria-hidden="true" /> Network activity — local mode
+            <span>traffic</span>
+          </p>
+          <div className={s.always}>
             <LedgerRows rows={LEDGER} />
-            <p className="ledger__sub">Only if you opt in</p>
+          </div>
+          <div>
+            <p className={s.optInHead}>Only if you opt in</p>
             <LedgerRows rows={OPT_IN} optIn />
-            <p className="ledger__foot">
-              With local models and no API keys, the first list is complete. Every opt-in connection goes
+            <p className={s.ledgerFoot}>
+              With local models and no API keys, the first list is complete. Every <span className={s.whole}>opt-in</span> connection goes
               straight from your Mac to the provider you chose, on your own key.
             </p>
           </div>
         </div>
+
+        <article className={s.permissions}>
+          <h3>Permissions, and what each is for</h3>
+          <ul role="list">
+            {PERMISSIONS.map(({ name, when }) => (
+              <li key={name}>
+                <b>{name}</b> <span>{when}</span>
+              </li>
+            ))}
+          </ul>
+        </article>
+
+        <p className={s.proof} id="source">
+          Don’t take our word for it: the source is{" "}
+          <ExternalLink
+            className="link"
+            href={REPO_URL}
+            data-analytics-event="github_outbound"
+            data-analytics-placement="privacy"
+          >
+            public on GitHub
+          </ExternalLink>
+          , and you can point <code>Little Snitch</code> at the app and watch it stay quiet while
+          you dictate with Parakeet, the default model.
+        </p>
       </div>
     </section>
   );

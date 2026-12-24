@@ -1,0 +1,329 @@
+/* Chapter one — Dictation. Five steps on one storyboard card, three panels over
+   two. The drawings are the app and a Mac window in the page's own tokens, so
+   the dark theme needs no rules here. */
+
+/* ---------- The board ----------
+   Every panel lays its three parts (drawing, text, More) on the board's own
+   rows, so they line up across a row of panels. Opening one More grows only the
+   last of those rows: its neighbours stay exactly where they were. */
+.board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-1);
+}
+.panel {
+  grid-column: span 2;
+  grid-row: span 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  align-items: start;
+  padding: 10px 10px 8px;
+  /* the rules between panels; the board clips the ones on its own edge */
+  border: solid var(--border);
+  border-width: 0 1px 1px 0;
+  margin: 0 -1px -1px 0;
+}
+@media (min-width: 1001px) { .panel:nth-child(n + 4) { grid-column: span 3; } }
+
+.keep { white-space: nowrap; }
+
+.step { margin: 17px 12px 0; }
+.step h3 {
+  display: flex;
+  gap: 10px;
+  min-height: 27px;
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+}
+.number {
+  margin-top: 1px;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-full);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: var(--fw-medium);
+  letter-spacing: 0;
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.step p {
+  margin-top: 8px;
+  max-width: 32em;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+/* ---------- More ---------- */
+.more {
+  interpolate-size: allow-keywords;
+  margin: 2px 12px 0;
+  max-width: 34em;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 11px;
+  list-style: none;
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.more summary::-webkit-details-marker { display: none; }
+.more summary :global(.icon) {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+.more[open] summary :global(.icon) { transform: rotate(180deg); }
+.more p { text-wrap: pretty; }
+.more .note { margin: 8px 0 12px; color: var(--text-muted); }
+.more::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size var(--duration-base) var(--ease-standard),
+              content-visibility var(--duration-base) allow-discrete;
+}
+.more[open]::details-content { block-size: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .more summary:hover { text-decoration: underline; text-decoration-color: var(--hairline-3); text-underline-offset: 3px; }
+}
+
+.guide { margin-top: 24px; font-size: 16px; color: var(--text-secondary); text-wrap: balance; }
+
+/* ---------- The drawings ---------- */
+.art {
+  position: relative;
+  container: art / inline-size;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  height: 186px;
+  border-radius: 13px;
+  background: var(--surface-sunken);
+}
+
+.caret {
+  flex: none;
+  width: 1.5px;
+  height: 17px;
+  margin-left: 1px;
+  vertical-align: -3px;
+}
+
+/* 1 and 5: the channel, before and after */
+.window {
+  width: calc(100% - 44px);
+  max-width: 420px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-1);
+}
+.titlebar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 11px;
+  background: var(--surface-elevated);
+  border-bottom: 1px solid var(--border);
+}
+.title {
+  position: absolute;
+  inset-inline: 0;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+}
+.channel { display: grid; gap: 13px; padding: 13px; }
+.message {
+  display: flex;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.message b { display: block; font-size: 12px; font-weight: var(--fw-semibold); color: var(--text-primary); }
+.avatar {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: var(--fw-semibold);
+  color: #FFFFFF;
+  background: #8A6E5E; /* Rui, not a page colour */
+}
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 0 3px;
+  min-height: 40px;
+  padding: 6px 9px 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.composer[data-pasted] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.pasted { min-width: 0; margin-left: -4px; }
+.pasted > :first-child {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  -webkit-box-decoration-break: clone;
+          box-decoration-break: clone;
+}
+.placeholder { color: var(--text-muted); }
+.send {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-left: auto;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+}
+.composer[data-pasted] .send { background: var(--accent); }
+
+/* 2: the bottom of a Mac keyboard, cropped so that Option starts the picture
+   and the space bar ends it. `--u` is one key; the crop holds at any width. */
+.keyboard {
+  --u: min(100cqi / 7.5, 60px);
+  position: absolute;
+  left: calc(var(--u) * -1.79);
+  bottom: 30px;
+  width: max-content;
+}
+.keyRow { display: flex; }
+.key {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(var(--w) * var(--u) - 5px);
+  height: calc(var(--u) - 5px);
+  margin: 2.5px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  color: var(--text-faint);
+  background: linear-gradient(var(--surface), var(--surface-elevated));
+  box-shadow: 0 0 0 .5px var(--border-strong), 0 1.5px 1px var(--border-strong);
+}
+.corner { position: absolute; top: 5px; right: 7px; font-size: 13px; line-height: 1.2; }
+.key[data-pressed] {
+  z-index: 1;
+  font-size: 15px;
+  color: var(--accent-ink);
+  background: linear-gradient(color-mix(in srgb, var(--accent) 88%, var(--accent-ink)), var(--accent));
+  box-shadow: 0 0 0 5px var(--accent-soft);
+  transform: translateY(1.5px);
+}
+
+/* 3: what is said, over the pill that hears it */
+.speaking { display: grid; justify-items: center; gap: 20px; padding-inline: 16px; }
+.speaking p {
+  max-width: 15em;
+  font-size: 17px;
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
+  letter-spacing: -.01em;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-primary);
+}
+
+/* 4: the review card */
+.review {
+  width: calc(100% - 44px);
+  max-width: 440px;
+  padding: 13px;
+  background: var(--hud-canvas);
+  border: 1px solid var(--hud-edge);
+  border-radius: 18px;
+  box-shadow: var(--shadow-2);
+}
+.review p { padding: 3px 4px 14px; font-size: 15px; line-height: 1.45; color: var(--text-primary); }
+.actions, .buttons { display: flex; align-items: center; gap: 6px; }
+.buttons { margin-top: 10px; }
+.actions > span, .buttons > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: var(--hud-control);
+  box-shadow: inset 0 0 0 .5px var(--hud-edge);
+}
+.actions > span { height: 27px; font-size: 11.5px; font-weight: var(--fw-medium); }
+.buttons > span { height: 28px; font-size: 13px; font-weight: var(--fw-semibold); }
+.review em { font-family: var(--mono); font-size: 11.5px; font-style: normal; font-weight: var(--fw-regular); color: var(--text-muted); }
+.buttons :global(.icon) { width: 14px; height: 14px; }
+.buttons > .cancel { margin-right: auto; }
+.buttons > .copy { padding-inline: 7px; }
+.buttons > .paste { background: var(--hud-primary); }
+
+/* A narrow drawing drops what the card can spare, never its Paste button. */
+@container art (max-width: 420px) {
+  .review { width: calc(100% - 28px); padding: 12px; }
+  .review .roomy, .cancel em { display: none; }
+}
+@container art (max-width: 340px) {
+  .window { width: calc(100% - 28px); }
+}
+@container art (max-width: 310px) {
+  .buttons > .cancel { display: none; }
+  .buttons { justify-content: flex-end; }
+}
+
+/* ---------- Two columns: the fifth panel spans both, drawing beside text ---------- */
+@media (min-width: 641px) and (max-width: 1000px) {
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel { grid-column: span 1; }
+  .panel:last-child { grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .panel:last-child > .art { grid-row: 1 / -1; margin-right: 10px; }
+  .panel:last-child > :not(.art) { grid-column: 2; margin-left: 22px; }
+}
+
+/* ---------- One column ---------- */
+@media (max-width: 640px) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .panel { grid-column: 1; }
+  .art { height: 172px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more::details-content, .more summary :global(.icon) { transition: none; }
+}
+@media (forced-colors: active) {
+  .art, .key, .review, .actions > span, .buttons > span { border: 1px solid CanvasText; }
+  .key[data-pressed], .number, .composer[data-pasted] .send { forced-color-adjust: none; color: HighlightText; background: Highlight; }
+}

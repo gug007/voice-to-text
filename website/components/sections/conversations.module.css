@@ -1,22 +1,72 @@
 /* Chapter two — Conversations. The mockup (components/ui/conversation-mockup.tsx)
    shares this module, so the section and its window are styled in one place.
-   Everything reads the Clear Coat tokens from globals.css, so dark mode needs no
-   rules of its own. */
+   Everything reads the Clear Coat tokens from globals.css, so neither dark mode
+   nor the ink band the chapter stands on needs colours of its own. */
 
 /* ---------- Layout: the window pins while the steps scroll ---------- */
+/* the opener shares the rig's columns, so the strips start where the steps do */
+.opener,
 .rig {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
-  gap: clamp(32px, 5vw, var(--space-16));
-  align-items: start;
+  column-gap: clamp(32px, 5vw, var(--space-16));
 }
+.opener {
+  align-items: end;
+  margin-bottom: clamp(40px, 4.4vw, 60px);
+}
+.opener :global(.sec-head) { margin-bottom: 0; }
+.rig { align-items: start; }
+/* pinned at mid-screen, not under the nav: the steps run twice the window's
+   height, and centred it keeps them company instead of leaving a hole below */
 .stage {
   position: sticky;
-  top: calc(var(--nav-h) + 28px);
+  top: max(calc(var(--nav-h) + 28px), calc(50svh + var(--nav-h) / 2 - 312px));
 }
 @media (max-width: 960px) {
+  .opener,
   .rig { grid-template-columns: minmax(0, 1fr); }
+  .opener { row-gap: 32px; }
+  .rig { row-gap: 36px; }
   .stage { position: static; }
+}
+
+/* ---------- Both sides of the call ---------- */
+.strips { display: grid; gap: 22px; padding-bottom: 6px; }
+.strip { display: grid; gap: 10px; }
+.stripLabel {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+.bars {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 58px;
+}
+/* the newest sound is the brightest; what was said earlier fades to the left */
+.bars i {
+  flex: 1;
+  height: var(--level);
+  min-height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--text-primary);
+  opacity: calc(.2 + .72 * var(--i) / (var(--count) - 1));
+}
+/* only the side that is talking moves, and only a little */
+.bars i[data-loud] {
+  animation: breathe 2.8s ease-in-out calc(var(--i) * -.37s) infinite alternate;
+}
+@keyframes breathe { to { transform: scaleY(.76); } }
+@media (max-width: 960px) {
+  .strips { gap: 16px; max-width: 34em; padding-bottom: 0; }
+  .strip { gap: 8px; }
+  .bars { height: 40px; }
+}
+@media (max-width: 640px) {
+  .bars { gap: 2px; height: 36px; }
+  .bars i { min-height: 3px; }
 }
 
 /* ---------- Steps ---------- */
@@ -89,6 +139,10 @@
   background: var(--surface);
   box-shadow: var(--shadow-2);
 }
+/* On ink the edge and the shadow are the band's, not the window's: the edge
+   disappears into a white window, and outlines the dark theme's, which is darker
+   than the band around it. */
+.winOnInk { border-color: var(--ink-edge); box-shadow: var(--ink-shadow); }
 .bar {
   display: flex;
   align-items: center;
@@ -98,10 +152,6 @@
   background: var(--surface-sunken);
   border-bottom: 1px solid var(--border);
 }
-.dot { width: 9px; height: 9px; border-radius: var(--radius-full); flex: none; }
-.dotR { background: #ED6A5E; }
-.dotY { background: #F4BF50; }
-.dotG { background: #61C554; }
 .barTitle {
   margin-inline: auto;
   font-size: 11.5px;
@@ -413,6 +463,8 @@
   line-height: 1.5;
   color: var(--text-muted);
 }
+/* .stage is the home page's alone; /meeting-recording draws this figure without it */
+.stage .caption { text-wrap: pretty; }
 
 /* phone legibility: nothing readable in the window drops under 13px */
 @media (max-width: 640px) {
@@ -427,9 +479,11 @@
 @media (prefers-reduced-motion: reduce) {
   .tab { transition: none; }
   .panel { animation: none; }
+  .bars i[data-loud] { animation: none; }
 }
 
 @media (forced-colors: active) {
   .win, .row { border: 1px solid CanvasText; }
+  .bars i { background: CanvasText; }
   .tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

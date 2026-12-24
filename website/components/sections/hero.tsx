@@ -1,19 +1,17 @@
 import { HeroStage } from "@/components/hero-stage";
-import { IPhoneTrustItem } from "@/components/iphone-trust-item";
-import { DownloadButton } from "@/components/ui/download-button";
+import { AppStoreButton } from "@/components/ui/app-store-button";
+import { DownloadButton, SendToMacButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
+import { Icon } from "@/components/ui/icon";
 import { WaveBars } from "@/components/ui/wave-bars";
+import { APP_REQUIREMENTS } from "@/lib/app-facts";
 import { DEMO_SECONDS } from "@/lib/demo-take";
 import type { LatestRelease } from "@/lib/release";
 
-const TRUST = [
-  "Free · source on GitHub",
-  "Works offline by default",
-  "No account, no app telemetry",
-  "Signed & notarized",
-  "macOS 15+ · Apple Silicon or Intel",
-];
+import s from "./hero.module.css";
+
+const DEMO_LABEL = `Watch the ${DEMO_SECONDS}-second demo`;
 
 /** "2026-09-22" → "Sep 22, 2026": short enough to keep the release line on one row on a phone. */
 function shortDate(iso: string): string {
@@ -22,20 +20,64 @@ function shortDate(iso: string): string {
   );
 }
 
-function Tick() {
+/** Both sets of buttons are in the HTML and CSS shows one, from the `data-device`
+ *  that themeInitScript puts on <html> before first paint. An iPhone therefore
+ *  never sees the buttons change, and everyone else, crawlers and visitors
+ *  without JavaScript included, gets the Mac download. `.hero__cta` stays on the
+ *  outer box, which is always visible: the sticky bar measures it. */
+function HeroCta() {
   return (
-    <svg
-      className="tick"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M1.8 6.4l2.7 2.7L10.2 3" />
-    </svg>
+    <div className="hero__cta">
+      <div className={s.ctaMac}>
+        <DownloadButton placement="home_hero" />
+        <a className="btn btn--ghost btn--lg" href="#watch">
+          <span>{DEMO_LABEL}</span>
+        </a>
+      </div>
+      <div className={s.ctaIPhone}>
+        <AppStoreButton placement="home_hero" label="Get the iPhone app" />
+        <SendToMacButton placement="home_hero" variant="ghost" label="Send the Mac app to your Mac" />
+        <p className={s.ctaNote}>
+          The iPhone app records and transcribes. It doesn’t type into other apps.
+        </p>
+        <a className={s.ctaDemo} href="#watch">
+          {DEMO_LABEL}
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/** The five things a visitor checks before downloading. Only the last one is a link. */
+function Facts() {
+  return (
+    <ul className={s.facts} role="list">
+      <li>
+        <b>Free</b>
+        <span>Source on GitHub</span>
+      </li>
+      <li>
+        <b>Offline by default</b>
+        <span>After one download</span>
+      </li>
+      <li>
+        <b>No account</b>
+        <span>No app telemetry</span>
+      </li>
+      <li className={s.factWide}>
+        <b>macOS {parseInt(APP_REQUIREMENTS.minMacOS, 10)}+</b>
+        <span>{APP_REQUIREMENTS.processor}, signed &amp; notarized</span>
+      </li>
+      <li>
+        <a href="#iphone">
+          <b>
+            <u>Also on iPhone</u>
+            <Icon name="arrow-right" />
+          </b>
+          <span>Free on the App Store</span>
+        </a>
+      </li>
+    </ul>
   );
 }
 
@@ -54,12 +96,7 @@ export function Hero({ release }: { release: LatestRelease }) {
             Press <HotkeyCombo /> in any app, speak, and your words are pasted at your cursor. Record a call or
             drop in a file to get a transcript, plus optional AI summaries and action items.
           </p>
-          <div className="hero__cta">
-            <DownloadButton placement="home_hero" />
-            <a className="btn btn--ghost btn--lg" href="#demo">
-              <span>Watch the {DEMO_SECONDS}-second demo</span>
-            </a>
-          </div>
+          <HeroCta />
           <p className="hero__release">
             <span>{release.tag}</span>
             <span aria-hidden="true">&middot;</span>
@@ -79,17 +116,9 @@ export function Hero({ release }: { release: LatestRelease }) {
         </div>
       </div>
 
-      <div className="hero__below">
-        <ul className="hero__trust">
-          {TRUST.map((item) => (
-            <li key={item}>
-              <Tick />
-              {item}
-            </li>
-          ))}
-          <IPhoneTrustItem tick={<Tick />} />
-        </ul>
+      <div className={s.below}>
         <HeroStage />
+        <Facts />
       </div>
     </section>
   );

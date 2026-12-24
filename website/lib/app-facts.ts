@@ -80,9 +80,10 @@ export type ModelFact = {
   diarize: boolean;
   /**
    * What the model covers inside VoiceToText. Every model detects the spoken
-   * language itself; the app has no language picker. Local Whisper detects it
-   * once per recording (per 10-minute part of a longer one), from the first
-   * speech, and keeps it for the whole recording.
+   * language itself, and some can be set to one (APP_LABELS.languageSetting).
+   * Left to detect, local Whisper does it once per recording (per 10-minute
+   * part of a longer one), from the first speech, and keeps it for the whole
+   * recording.
    */
   languagesInApp: string;
   /** Provider list price per hour of audio, billed to the user's own key. 0 for local models. */
@@ -100,6 +101,12 @@ export type ModelFact = {
   chip?: ModelChip;
   /** One plain-language line on when to pick it. */
   bestFor: string;
+  /**
+   * For the local models that are not the default: the reason to leave the
+   * default for this one. It finishes the sentence "Switch to Whisper when…",
+   * so it starts in lower case and has no full stop. Readers fall back to `bestFor`.
+   */
+  switchWhen?: string;
 };
 
 const AA = "Artificial Analysis AA-WER" as const;
@@ -156,6 +163,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     ],
     approxDownloadMB: 1638,
     bestFor: "Whisper on your Mac in 99 languages, quicker than Large v3.",
+    switchWhen: "you need one of 99 languages, quicker than Large v3",
   },
   {
     id: "whisper-large-v3",
@@ -179,6 +187,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     approxDownloadMB: 1620,
     chip: "Most accurate",
     bestFor: "The most accurate model that stays on your Mac, if you can wait a little longer.",
+    switchWhen: "you want the most accurate local model, and can wait a little longer",
   },
   {
     id: "whisper-small",
@@ -198,6 +207,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     wer: [{ benchmark: OPEN_ASR, percent: 8.59, estimate: false }],
     approxDownloadMB: 486,
     bestFor: "Whisper on a Mac short on disk space, with more mistakes.",
+    switchWhen: "your Mac is short on disk space, and you accept more mistakes",
   },
   {
     id: "whisper-base",
@@ -217,6 +227,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     wer: [{ benchmark: OPEN_ASR, percent: 10.32, estimate: false }],
     approxDownloadMB: 147,
     bestFor: "Slow Macs where a small download matters more than accuracy.",
+    switchWhen: "your Mac is slow, and a small download matters more than accuracy",
   },
   {
     id: "whisper-tiny",
@@ -236,6 +247,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     wer: [{ benchmark: OPEN_ASR, percent: 12.81, estimate: false }],
     approxDownloadMB: 77,
     bestFor: "Testing your setup. Too many mistakes for daily use.",
+    switchWhen: "you’re only testing your setup; too many mistakes for daily use",
   },
   {
     id: "elevenlabs-scribe-v2-realtime",

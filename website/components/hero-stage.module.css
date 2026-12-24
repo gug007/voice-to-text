@@ -1,0 +1,210 @@
+/* The hero stage: one Mac desktop with a Mail window in the middle and the app's
+   recording pill floating above the bottom edge, as the real one floats above the
+   Dock. The desktop has one fixed height at each width and every phase fits
+   inside it, so the loop never moves anything around it. */
+
+.stage { width: min(100%, 1100px); }
+
+/* The desktop is a picture of a Mac in light mode, so `.daylight` dresses the
+   window and the pill (`.hud`), which would otherwise go dark with the page. */
+.stage .desktop {
+  --surface: #FFFFFF;
+  --surface-sunken: #F3F4F7;
+  --menu-live: #FF6B63;          /* the app's signalLive over a dark menu bar */
+}
+.desktop {
+  position: relative;
+  isolation: isolate;
+  height: 456px;
+  overflow: hidden;
+  border-radius: 20px;
+  background:
+    radial-gradient(75% 95% at 50% 0%, rgba(255, 255, 255, .12), transparent 72%),
+    linear-gradient(180deg, #2F2B3B 0%, #211D2C 48%, #15121E 100%);
+  box-shadow: 0 1px 2px rgba(21, 22, 26, .12), 0 26px 50px -34px rgba(21, 22, 26, .55);
+}
+/* A hairline of light round the screen's edge, above the wallpaper and menu bar.
+   On the dark theme it is what separates the desktop from the page. */
+.desktop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--screen-edge, rgba(255, 255, 255, .09));
+  pointer-events: none;
+}
+.wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wallpaper path { stroke: #FFFFFF; stroke-opacity: .13; stroke-width: 1.2; }
+
+/* ---------- Menu bar ---------- */
+.menubar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 16px 0 18px;
+  font-size: 13px;
+  line-height: 1;
+  color: rgba(255, 255, 255, .92);
+  background: rgba(12, 10, 20, .26);
+}
+.menus, .status { display: flex; align-items: center; white-space: nowrap; }
+.menus { gap: 19px; }
+.menus b { font-weight: var(--fw-semibold); }
+.status { gap: 16px; font-variant-numeric: tabular-nums; }
+.status svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* MenuBarItem.swift tints the waveform while it records, and at no other time */
+.appIcon { transition: color .2s var(--ease-standard); }
+.stage[data-phase="rec"] .appIcon { color: var(--menu-live); }
+
+/* ---------- Mail window ---------- */
+.window {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  width: min(740px, 100% - 72px);
+  height: 254px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  text-align: left;
+  background: var(--surface);
+  border-radius: 13px;
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 34px 70px -14px rgba(0, 0, 0, .62), 0 10px 26px rgba(0, 0, 0, .26);
+}
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border);
+}
+/* the padding matches the traffic lights, so the title sits on the window's centre */
+.title {
+  flex: 1;
+  padding-right: 48px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 22px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--divider);
+}
+.row span { color: var(--text-muted); }
+.row b { font-weight: var(--fw-medium); color: var(--text-primary); }
+.body { padding: 18px 22px; font-size: 16px; line-height: 1.55; color: var(--text-primary); }
+/* the paste lands in one go, so it gets a selection-like flash, not typing */
+.pasted { border-radius: 3px; animation: paste 1.6s var(--ease-standard) both; }
+@keyframes paste {
+  from { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  to   { background: transparent; }
+}
+.caret { width: 1.5px; height: 1.1em; margin-left: 1px; vertical-align: -.18em; }
+
+/* ---------- Recording pill ----------
+   HudPill draws the app's pill at its real 248x40. Beside a 740px window that
+   reads too small, so the whole drawing is scaled up in place; its proportions
+   stay the app's. */
+.pill {
+  --pill-scale: 1.18;
+  position: absolute;
+  inset: auto 0 36px;
+  display: flex;
+  justify-content: center;
+  transform: scale(var(--pill-scale));
+  transform-origin: 50% 100%;
+  transition: opacity .3s var(--ease-standard), transform .45s var(--ease-enter);
+}
+.pill[data-hidden] { opacity: 0; transform: translateY(12px) scale(calc(var(--pill-scale) * .96)); }
+.pill > :global(.hud) {
+  border-color: rgba(255, 255, 255, .5);
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .35), 0 16px 34px -8px rgba(0, 0, 0, .6);
+}
+
+/* ---------- Steps under the desktop ---------- */
+.steps {
+  list-style: none;
+  margin: 26px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+.step { display: inline-flex; align-items: center; gap: 8px; transition: color .3s var(--ease-standard); }
+.step b {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-full);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  transition: color .3s var(--ease-standard), background .3s var(--ease-standard), border-color .3s var(--ease-standard);
+}
+.step[data-state="active"] { color: var(--text-primary); }
+.step[data-state="active"] b { color: var(--accent-ink); background: var(--accent); border-color: transparent; }
+.step[data-state="done"] { color: var(--text-secondary); }
+.step[data-state="done"] b { color: var(--text-primary); border-color: var(--accent); }
+
+/* ---------- Narrower screens ----------
+   macOS hides menus that don't fit from the right, so the drawing does too. */
+@media (max-width: 900px) {
+  .menus > :nth-child(n + 6) { display: none; }
+}
+/* A phone gets its own crop of the same desktop: app name, no menus, and the
+   window nearly edge to edge, so the message is as readable as the page. */
+@media (max-width: 640px) {
+  .desktop { height: 356px; border-radius: 18px; }
+  .menubar { height: 28px; padding: 0 14px; }
+  .menus > :nth-child(n + 2) { display: none; }
+  .status { gap: 12px; }
+  .window { top: 42px; width: calc(100% - 24px); height: 236px; border-radius: 12px; }
+  .titlebar { height: 34px; padding: 0 12px; }
+  .row { height: 38px; padding: 0 14px; }
+  .body { padding: 14px; font-size: 15px; line-height: 1.5; }
+  .pill { --pill-scale: 1; bottom: 20px; }
+  .steps { margin-top: 20px; gap: 8px 14px; }
+}
+
+/* ---------- Theme, motion and contrast preferences ---------- */
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme="light"])) .desktop { --screen-edge: rgba(216, 224, 255, .23); }
+}
+:global(:root[data-theme="dark"]) .desktop { --screen-edge: rgba(216, 224, 255, .23); }
+
+@media (prefers-reduced-motion: reduce) {
+  .appIcon, .pill, .step, .step b { transition: none; }
+  .pasted { animation: none; }
+}
+@media (forced-colors: active) {
+  .wallpaper { display: none; }
+  .desktop { background: Canvas; border: 1px solid CanvasText; }
+  .window { border: 1px solid CanvasText; }
+  .menubar { border-bottom: 1px solid CanvasText; }
+}

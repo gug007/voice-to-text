@@ -1,4 +1,5 @@
 import {
+  APP_LABELS,
   APP_REQUIREMENTS,
   BUILT_IN_ACTIONS,
   CLOUD_PROVIDERS,
@@ -258,7 +259,7 @@ export const faqEntries: FaqEntry[] = [
   {
     question: "Which languages does it support?",
     answer:
-      `It depends on the model, and there is no language setting to change. Parakeet TDT v3, the default, recognizes 25 European languages automatically. The local Whisper models cover 99 languages, also detected automatically. Or use a cloud model with your own key: OpenAI's models cover 99 or more languages, Groq's ${lower(GROQ_COUNT)} Whisper models 99, and ElevenLabs Scribe v2 Realtime more than 90, detected automatically.`,
+      `It depends on the model. Parakeet TDT v3, the default, covers 25 European languages. The local Whisper models cover 99. Or use a cloud model with your own key: OpenAI's models cover 99 or more languages, Groq's ${lower(GROQ_COUNT)} Whisper models 99, and ElevenLabs Scribe v2 Realtime more than 90. Every model detects the language for you. If short dictations come back in the wrong one, choose yours in ${APP_LABELS.languageSetting}. Whisper and most cloud models use that setting; Parakeet and ElevenLabs always detect the language themselves.`,
   },
   {
     question: "Can it record meetings and write summaries or action items?",
@@ -300,6 +301,9 @@ export const personJsonLd = {
 } as const;
 
 export const themeInitScript = `(function () {
+  if (/iPhone/.test(navigator.userAgent)) {
+    document.documentElement.setAttribute('data-device', 'iphone');
+  }
   try {
     var t = localStorage.getItem('vtt-theme');
     if (t === 'light' || t === 'dark') {

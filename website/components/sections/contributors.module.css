@@ -1,0 +1,71 @@
+/* Aside: the people who build it, one chip each, and a last chip for the reader. */
+
+.people {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+/* two and two, where a row of four would leave one on its own */
+@media (min-width: 521px) and (max-width: 999px) { .people { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.people > li { display: flex; }
+.person {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  /* one card edge site-wide: an opaque --surface fill with a 1px --border */
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 14px;
+  color: var(--text-secondary);
+  transition: transform var(--duration-base) var(--ease-enter),
+              border-color var(--duration-base) var(--ease-standard),
+              box-shadow var(--duration-base) var(--ease-standard),
+              color var(--duration-base) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .person:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-1);
+    color: var(--text-primary);
+  }
+}
+.person:active { transform: none; background: var(--well); color: var(--text-primary); }
+.avatar,
+.plus { width: 26px; height: 26px; flex: none; border-radius: 8px; }
+.plus {
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  letter-spacing: -.02em;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.who { display: grid; gap: 1px; min-width: 0; }
+.what { font-size: 13px; line-height: 1.35; color: var(--text-muted); }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 40px; }
+.invite { font-size: 15px; color: var(--text-muted); text-wrap: balance; }
+.invite b { color: var(--text-primary); font-weight: 560; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; font-size: 15px; }
+
+@media (max-width: 430px) {
+  .person { padding: 9px 10px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .person { transition: none; }
+  .person:hover { transform: none; }
+}
+@media (forced-colors: active) {
+  .person { border: 1px solid CanvasText; }
+}

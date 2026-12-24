@@ -1,0 +1,192 @@
+/* The closer: a full-width ink band with one thing to do. The colours are the
+   band's (`.ink` in globals.css); nothing here names a theme. */
+
+/* the wave is wider than any screen, so the band crops it */
+.closer {
+  overflow: clip;
+  padding-block: clamp(64px, 6.2vw, 88px) 44px;
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+
+/* ---------- The icon and its wave ---------- */
+.mark {
+  --icon: 96px;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  /* full bleed out of the wrap, so the fade below is measured from the page's edges */
+  width: 100vw;
+  margin-bottom: 34px;
+}
+.icon {
+  position: relative;
+  width: var(--icon);
+  height: var(--icon);
+  border-radius: 24%;
+  box-shadow: 0 0 0 1px var(--hairline-2), var(--shadow-2);
+}
+.wave {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / .05), rgb(0 0 0 / .48) 50%, rgb(0 0 0 / .05));
+          mask-image: linear-gradient(90deg, rgb(0 0 0 / .05), rgb(0 0 0 / .48) 50%, rgb(0 0 0 / .05));
+}
+/* drawn at the icon's height, so the bars and the gap around the icon scale with it */
+.wave svg {
+  position: absolute;
+  left: 50%;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  translate: -50% 0;
+  fill: none;
+  stroke: var(--text-primary);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+/* ---------- One action ---------- */
+.top h2 {
+  margin-top: 22px;
+  max-width: 12.6em;
+  font-size: clamp(52px, 4.72vw, 68px);
+  line-height: 1.03;
+  letter-spacing: -.038em;
+  text-wrap: balance;
+}
+.top .lede {
+  margin-top: 24px;
+  max-width: 35em;
+  font-size: clamp(17px, 1.32vw, 19px);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+.cta {
+  display: flex;
+  justify-content: center;
+  margin-top: 38px;
+}
+.cta :global(.btn) {
+  gap: 12px;
+  height: 64px;
+  padding-inline: 38px;
+  border-radius: 16px;
+  font-size: 19px;
+}
+.cta :global(.icon) { width: 20px; height: 20px; }
+.release,
+.needs {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+.release { margin-top: 20px; }
+/* a line may break between two facts, never inside one */
+.release > *,
+.needs > * { white-space: nowrap; }
+
+/* ---------- Four steps ---------- */
+.install { margin-top: clamp(56px, 5.3vw, 76px); }
+.installHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 24px;
+  margin-bottom: 18px;
+}
+.installHead h3 { font-size: 19px; letter-spacing: -.018em; }
+.installHead p { font-size: 14px; color: var(--text-muted); }
+
+/* the widths follow the sentences, so the third step does not run to five lines */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, .82fr) minmax(0, 1fr) minmax(0, 1.32fr) minmax(0, 1fr);
+  border-top: 1px solid var(--border-strong);
+}
+.steps li { padding: 22px 28px 4px 0; text-wrap: pretty; }
+@media (min-width: 641px) { .steps li + li { padding-left: 28px; border-left: 1px solid var(--border); } }
+.steps b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+}
+.steps span {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.steps em {
+  font-style: normal;
+  font-weight: 560;
+  color: var(--text-primary);
+}
+
+/* ---------- Small print ---------- */
+.fine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 56px;
+  align-items: start;
+  margin-top: 48px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.fine > p { max-width: 44em; text-wrap: pretty; }
+.elsewhere { display: grid; gap: 6px; justify-items: start; }
+.releases { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ---------- Narrower ---------- */
+@media (max-width: 960px) {
+  .fine { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 641px) and (max-width: 960px) {
+  .steps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .steps li { padding-bottom: 20px; }
+  .steps li:nth-child(n + 3) { padding-bottom: 4px; border-top: 1px solid var(--border); }
+  .steps li:nth-child(odd) { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 640px) {
+  .closer { padding-block: 56px 36px; }
+  .mark { --icon: 76px; margin-bottom: 28px; }
+  /* two lines on every phone, from 320px up */
+  .top h2 { margin-top: 18px; font-size: min(11.2vw, 52px); line-height: 1.05; }
+  .top .lede { margin-top: 18px; }
+  .cta { width: 100%; margin-top: 30px; }
+  .needs { margin-top: 6px; }
+  /* the link takes a line of its own, so the dot before it would dangle */
+  .sep { display: none; }
+  .release :global(.link) { display: block; width: fit-content; margin-inline: auto; }
+  .cta :global(.btn) { height: 58px; padding-inline: 20px; font-size: 17.5px; }
+  .installHead { margin-bottom: 14px; }
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .steps li {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    align-items: baseline;
+    padding: 14px 0;
+  }
+  .steps li + li { border-top: 1px solid var(--border); }
+  .steps b { margin: 0; }
+  .fine { margin-top: 20px; }
+}
+
+@media (forced-colors: active) {
+  .wave svg { stroke: CanvasText; }
+}

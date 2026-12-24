@@ -62,7 +62,7 @@ export const DEMO_SECONDS = Math.round(duration);
 
 /** "1.7× speed" for the kicker; "played at 1.7× speed" for running prose. */
 export const DEMO_SPEED_LABEL = speed === 1 ? "real time" : `${speed}× speed`;
-export const DEMO_SPEED_PHRASE = speed === 1 ? "in real time" : `played at ${DEMO_SPEED_LABEL}`;
+const DEMO_SPEED_PHRASE = speed === 1 ? "in real time" : `played at ${DEMO_SPEED_LABEL}`;
 
 /** The key badge shows for this long after each press. */
 const KEY_BADGE_SECONDS = 0.9;

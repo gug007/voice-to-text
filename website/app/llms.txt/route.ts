@@ -206,7 +206,9 @@ Cloud (your own API key; audio goes directly from the Mac to the provider, which
 ${cloud.map(modelLine).join("\n")}
 
 - LIVE models are for dictation only, and their text shows while you speak only in the Large recording HUD; with Small (the default) or Medium it appears when you stop. In the Large HUD, ${joinNames(liveTextModelNames("word by word"))} shows text word by word as you speak. With ${joinNames(liveTextModelNames("phrase by phrase"))}, OpenAI transcribes each phrase after a short pause (about half a second), so text appears phrase by phrase. With ${joinNames(liveOnStopModelNames())}, the text appears only when you stop.
-- Languages: ${fallback.name} covers ${fallback.languagesInApp}, detected automatically. Local Whisper models cover 99 languages, also detected automatically (once per recording, or per 10-minute part of a longer one, from its first speech; there is no language picker), most accurately in English and other major languages. For a language outside ${fallback.name}'s 25, use a Whisper model or a cloud model: OpenAI models cover 99+ languages, Groq's Whisper models 99 and ElevenLabs Scribe 90+, detected automatically.
+- Languages: ${fallback.name} covers ${fallback.languagesInApp}, detected automatically. Local Whisper models cover 99 languages, also detected automatically (once per recording, or per 10-minute part of a longer one, from its first speech), most accurately in English and other major languages. For a language outside ${fallback.name}'s 25, use a Whisper model or a cloud model: OpenAI models cover 99+ languages, Groq's Whisper models 99 and ElevenLabs Scribe 90+, detected automatically.
+- Language setting (since v0.3.19): ${APP_LABELS.languageSetting} is Auto-detect by default and can be set to one language, for dictations, conversations and files. Local Whisper and most cloud models use it; ${fallback.name}, the ElevenLabs model, GPT Realtime Whisper and GPT-4o Transcribe Realtime ignore it and always detect.
+- Custom words (since v0.3.19): ${APP_LABELS.vocabularySetting} holds names and terms that local Whisper and most cloud models get as a hint; ${fallback.name}, the default, cannot use them. Corrections, in the same pane, replace a misheard phrase in the transcript of any model.
 
 ## Privacy and network
 
@@ -234,7 +236,7 @@ ${cloud.map(modelLine).join("\n")}
 
 - macOS versions before ${APP_REQUIREMENTS.minMacOS}.
 - An iPad, Android, Windows, Linux or web version. The iPhone app (above) does not dictate into other apps.
-- Voice commands or spoken punctuation ("new line", "comma" are written as words), built-in filler-word removal, custom vocabulary, or a language picker.
+- Voice commands or spoken punctuation ("new line", "comma" are written as words), or built-in filler-word removal.
 - Live transcript during Conversations, pausing a conversation, automatic meeting detection, calendar integration, or meeting-app plugins.
 - On-device speaker identification, or recognising speakers by name.
 - In the Mac app: export or sharing of transcripts (copy to clipboard only), transcript editing in History, iCloud sync, or playback scrubbing.

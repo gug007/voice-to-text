@@ -1,6 +1,13 @@
 import Link from "next/link";
 
-import { CATALOG_SNAPSHOT, CLOUD_PROVIDERS_AND, CLOUD_PROVIDERS_OR, cloudModels, localModels } from "@/lib/app-facts";
+import {
+  APP_LABELS,
+  CATALOG_SNAPSHOT,
+  CLOUD_PROVIDERS_AND,
+  CLOUD_PROVIDERS_OR,
+  cloudModels,
+  localModels,
+} from "@/lib/app-facts";
 import { formatDisplayDate, page } from "@/lib/pages";
 
 import type { SeoLandingConfig } from "./seo-landing";
@@ -90,7 +97,7 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
         cells: [
           "Custom word lists you could import and export, plus auto-texts.",
           "Voice Control: up to 1,000 terms per supported language, typed or imported.",
-          "None.",
+          "Since v0.3.19, a word list that Whisper and most cloud models get as a hint. Parakeet, the default, can’t use it.",
         ],
       },
       {
@@ -236,7 +243,7 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
     {
       id: "not-a-replacement",
       eyebrow: "What VoiceToText can’t replace",
-      title: "It is not a Dragon replacement for commands, custom words or medicine.",
+      title: "It is not a Dragon replacement for commands or medicine.",
       cards: [
         {
           title: "No voice commands",
@@ -249,9 +256,9 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
             "The model punctuates from how you speak. Saying “comma”, “period” or “new line” types the word, unless you run an optional AI action afterwards.",
         },
         {
-          title: "No custom vocabulary",
+          title: "Custom words are only a hint",
           body:
-            "You can’t add names, jargon or a word list, and there’s no voice profile that learns from you. Check unusual terms in the review panel before you paste.",
+            `You can list names and jargon in ${APP_LABELS.vocabularySetting}, but a model can still miss them, and Parakeet, the default, can’t use the list. Corrections, in the same pane, replace a phrase that keeps coming out wrong, with any model. There’s no voice profile that learns from you, so check unusual terms in the review panel before you paste.`,
         },
         {
           title: "No editing by voice",
@@ -322,7 +329,7 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
     {
       question: "Can VoiceToText replace Dragon?",
       answer:
-        "Only for dictating text. It gives you a review step before paste, local or cloud speech models, and meeting and file transcription. It has no voice commands, spoken punctuation, custom vocabulary or command and control, so it can't drive your Mac or edit text by voice. Use macOS Voice Control for that.",
+        "Only for dictating text. It gives you a review step before paste, local or cloud speech models, and meeting and file transcription. It has no voice commands, spoken punctuation or command and control, so it can't drive your Mac or edit text by voice. Use macOS Voice Control for that. Its custom vocabulary is a hint for Whisper and most cloud models, and the default model, Parakeet, can't use it.",
     },
     {
       question: "What is the best medical dictation software for Mac?",

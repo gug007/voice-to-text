@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 
 import { trackAnalyticsEvent } from "@/components/analytics-events";
+import styles from "@/components/demo.module.css";
 import { Glyph } from "@/components/ui/glyph";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
 import { Icon } from "@/components/ui/icon";
@@ -34,8 +35,11 @@ type Coarse = {
 
 const REST: Coarse = { cue: REST_CUE_INDEX, chapter: -1, key: null, second: 0, spoken: DEMO_WORDS.length };
 const TOTAL = formatClock(DEMO_SECONDS);
-/** Sizes the frame (CSS `aspect-ratio`) and the column that fits it on screen. */
-const DEMO_STYLE = { "--demo-ar": (DEMO_TAKE.width / DEMO_TAKE.height).toFixed(4) } as CSSProperties;
+/** The caption that needs the most room: the CSS reserves its height. */
+const LONGEST_CUE = DEMO_CUES.reduce((longest, cue) => {
+  const text = cue.text ?? DEMO_TAKE.spoken;
+  return text.length > longest.length ? text : longest;
+}, "");
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
@@ -208,11 +212,11 @@ export function DemoPlayer() {
   const cue = DEMO_CUES[coarse.cue];
 
   return (
-    <div className="demo" style={DEMO_STYLE}>
-      <figure className="win demo__frame" ref={figureRef}>
+    <div className={styles.player} id="watch">
+      <figure className={styles.frame} ref={figureRef}>
         <video
           ref={videoRef}
-          className="demo__video"
+          className={styles.video}
           width={DEMO_TAKE.width}
           height={DEMO_TAKE.height}
           muted
@@ -223,10 +227,10 @@ export function DemoPlayer() {
         >
           <source src={DEMO_TAKE.src} type="video/mp4" />
         </video>
-        <div className="demo__key" aria-hidden="true" data-hidden={coarse.key ? undefined : ""}>
+        <div className={`daylight ${styles.badge}`} aria-hidden="true" data-hidden={coarse.key ? undefined : ""}>
           <kbd>⌥</kbd>
           <kbd>Space</kbd>
-          <span className="demo__key-label">{coarse.key ?? "Start"}</span>
+          <span className={styles.badgeLabel}>{coarse.key ?? "Start"}</span>
         </div>
         <figcaption className="sr-only">
           Silent screen recording of VoiceToText in {DEMO_TAKE.app}: press Option plus Space, say &ldquo;{DEMO_TAKE.spoken}&rdquo;,
@@ -234,59 +238,61 @@ export function DemoPlayer() {
         </figcaption>
       </figure>
 
-      <div className="demo__bar">
+      <div className={styles.bar}>
         <button
           type="button"
-          className="demo__pp"
+          className={styles.play}
           onClick={togglePlay}
           aria-label={playing ? "Pause demo" : "Play demo"}
         >
           <Glyph name={playing ? "pause" : "play"} />
         </button>
-        <div className="demo__chapters" role="group" aria-label="Chapters">
+        <div className={styles.chapters} role="group" aria-label="Chapters">
           {DEMO_CHAPTERS.map((ch, i) => (
             <button
               key={ch.label}
               type="button"
-              className="demo__ch"
+              className={styles.chapter}
               style={{ "--g": (ch.end - ch.start).toFixed(2) } as CSSProperties}
               aria-label={`Jump to ${ch.name ?? ch.label}`}
               aria-current={coarse.chapter === i ? "step" : undefined}
               onClick={(event) => seekChapter(i, event)}
             >
-              <span className="demo__ch-bar">
+              <span className={styles.track}>
                 <span
-                  className="demo__ch-fill"
+                  className={styles.fill}
                   ref={(el) => {
                     fillRefs.current[i] = el;
                   }}
                 />
               </span>
-              <span className="demo__ch-label">{ch.label}</span>
+              <span className={styles.chapterLabel}>{ch.label}</span>
             </button>
           ))}
         </div>
-        <span className="demo__time">
+        <span className={styles.time}>
           {formatClock(coarse.second)} / {TOTAL}
         </span>
       </div>
 
-      <div className="demo__cap" data-mode={cue.mode} aria-hidden="true">
-        <span className="demo__cap-icon">
-          <CueIcon mode={cue.mode} />
-        </span>
-        <p className="demo__cap-text">
-          {cue.mode === "voice" ? (
-            DEMO_WORDS.map((word, i) => (
-              <span key={i} className={i < coarse.spoken ? "demo__w" : "demo__w is-off"}>
-                {word}
-                {i < DEMO_WORDS.length - 1 ? " " : ""}
-              </span>
-            ))
-          ) : (
-            <CueText text={cue.text ?? ""} />
-          )}
-        </p>
+      <div className={styles.caption} data-mode={cue.mode} data-longest={LONGEST_CUE} aria-hidden="true">
+        <div className={styles.line}>
+          <span className={styles.cueIcon}>
+            <CueIcon mode={cue.mode} />
+          </span>
+          <p className={styles.cueText}>
+            {cue.mode === "voice" ? (
+              DEMO_WORDS.map((word, i) => (
+                <span key={i} className={styles.word} data-ahead={i < coarse.spoken ? undefined : ""}>
+                  {word}
+                  {i < DEMO_WORDS.length - 1 ? " " : ""}
+                </span>
+              ))
+            ) : (
+              <CueText text={cue.text ?? ""} />
+            )}
+          </p>
+        </div>
       </div>
     </div>
   );

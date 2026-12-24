@@ -1,5 +1,5 @@
 /* /iphone. Layout only: type, cards, tables and the phone frames come from
-   seo-landing.module.css and the home section's iphone.module.css. */
+   seo-landing.module.css, the phone frames from `.phones` in globals.css. */
 
 .heroGrid {
   display: grid;

@@ -13,6 +13,7 @@ import { HotkeyCombo } from "@/components/ui/hotkey-combo";
 import { Icon, type IconName } from "@/components/ui/icon";
 import {
   AI_TEXT_MODEL,
+  APP_LABELS,
   APP_REQUIREMENTS,
   BUILT_IN_ACTIONS,
   CLOUD_PROVIDERS_AND,
@@ -354,7 +355,7 @@ const MODELS: Choice[] = [
   {
     icon: "bolt",
     title: `${DEFAULT_MODEL.name}, the default`,
-    body: `The recommended local model and the one downloaded first (${formatDownloadSize(DEFAULT_MODEL) ?? "a few hundred MB"}). It covers English and 24 other European languages and recognizes which one you’re speaking. There is no language to set.`,
+    body: `The recommended local model and the one downloaded first (${formatDownloadSize(DEFAULT_MODEL) ?? "a few hundred MB"}). It covers English and 24 other European languages and works out by itself which one you’re speaking.`,
   },
   {
     icon: "sparkle",
@@ -486,7 +487,7 @@ const TROUBLESHOOTING: { title: string; body: ReactNode }[] = [
   },
   {
     title: "The words come out in the wrong language",
-    body: `There is no language setting. Parakeet covers 25 European languages automatically. For other languages, choose a Whisper model (99 languages) or a cloud model from ${CLOUD_PROVIDERS_OR}; each detects the language on its own. Whisper is most accurate in English and other widely spoken languages.`,
+    body: `Choose the language you speak in ${APP_LABELS.languageSetting}, instead of Auto-detect. Whisper and most cloud models use that setting. Parakeet, the default, doesn’t: it always detects the language itself, so switch to a Whisper model if it keeps guessing wrong. For a language outside Parakeet’s 25, use Whisper (99 languages) or a cloud model from ${CLOUD_PROVIDERS_OR}. Whisper is most accurate in English and other widely spoken languages.`,
   },
   {
     title: "Saying “comma” or “new line” types the word",
@@ -544,7 +545,7 @@ export default function VoiceToTextGuidePage() {
               </p>
               <div className="hero__ctas">
                 <DownloadButton placement="guide_hero" />
-                <Link className="btn btn--secondary btn--lg" href="/#demo">
+                <Link className="btn btn--secondary btn--lg" href="/#watch">
                   <span>Watch the dictation demo</span>
                   <Icon name="arrow-right" />
                 </Link>
@@ -736,8 +737,8 @@ export default function VoiceToTextGuidePage() {
               </h2>
               <p className="section__deck">
                 VoiceToText has {spell(LOCAL.length)} local models. Each downloads once, then transcribes on your
-                Mac without sending audio anywhere, even with the network off. There is no language setting, so
-                pick a model that covers the language you speak.
+                Mac without sending audio anywhere, even with the network off. Pick
+                a model that covers the language you speak.
               </p>
               <div className={`guide__choices ${styles.grid2}`}>
                 {MODELS.map(({ icon, title, body }) => (

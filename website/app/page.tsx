@@ -176,7 +176,7 @@ export default async function Home() {
       <JsonLd data={faqPageJsonLd} />
       <JsonLd data={personJsonLd} />
       <Nav />
-      <main id="main" tabIndex={-1}>
+      <main id="main" className="home" tabIndex={-1}>
         <Hero release={release} />
         <Demo />
         <Story />
@@ -188,7 +188,7 @@ export default async function Home() {
         <Contributors />
         <section className="section" id="guides" aria-labelledby="guides-title">
           <div className="wrap">
-            <div className="sec-head">
+            <div className="sec-head sec-head--split">
               <p className="kicker">Aside &middot; read next</p>
               <h2 id="guides-title">Guides and comparisons.</h2>
               <p className="lede">

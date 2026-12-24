@@ -690,11 +690,12 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
             "You can select and copy text but not edit it inside the app. Playback is play and stop only, with no seeking or speed control.",
         },
         {
-          title: "No language picker",
+          title: "The default model can’t be set to one language",
           body: (
             <>
-              Local Whisper in VoiceToText covers 99 languages but detects the language itself; there’s no
-              picker to pin one. Parakeet covers 25 European languages, also detected automatically.{" "}
+              {APP_LABELS.languageSetting} works for local Whisper, which covers 99 languages, and for most
+              cloud models. Parakeet, the default, ignores it and detects which of its 25 European
+              languages you speak.{" "}
               <Link href="/offline-speech-to-text-mac">What runs offline</Link>.
             </>
           ),
@@ -734,7 +735,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "Non-English audio on the Mac → it depends",
           body:
-            "Both stay local. VoiceToText’s local Whisper models cover 99 languages, detected automatically, and Parakeet 25 European ones. MacWhisper lists 100 languages, with a picker or auto-detect.",
+            "Both stay local. VoiceToText’s local Whisper models cover 99 languages, detected automatically or set by you. Parakeet covers 25 European ones, detected automatically. MacWhisper lists 100 languages, with a picker or auto-detect.",
         },
       ],
       note: (

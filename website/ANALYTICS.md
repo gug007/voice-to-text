@@ -62,11 +62,15 @@ Do not create renamed copies in GA4. Event names are case-sensitive.
 
 `post_download` is the **Star** link in the note that appears for about 10 seconds after any `download_click` (added 2026-11-30). The note is shared by every download button, so the originating button is in that session's `download_click` placement, not here.
 
-`app_store_outbound` placements: `home_iphone` (the iPhone section), `home_download`, `home_hero_trust` (the hero's "Also on iPhone" item, which links to the App Store only on an iPhone; added 2026-12-01), and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
+`app_store_outbound` placements: `home_hero` (the hero's **Get the iPhone app** button, shown only on an iPhone; added 2026-12-24), `home_iphone` (the iPhone section), `home_download`, and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
+
+`home_hero_trust` ran from 2026-12-01 to 2026-12-24. It was the hero's "Also on iPhone" item, which opened the App Store on an iPhone. The hero button replaced it, and the item now jumps to the iPhone section for everyone. Compare `home_hero` with it across that date.
 
 ### `send_to_mac`
 
 A `.dmg` can't be installed on a phone, a PC or an iPad. The shared download button (`components/ui/download-button.tsx`) therefore renders the ordinary DMG link on the server. After load, if the browser is not a Mac desktop, it swaps that link for a **Send to your Mac** button. The check covers iPhone, iPad, Android, Windows and Linux. iPadOS reports itself as a Mac, so it's identified by `navigator.maxTouchPoints > 1`.
+
+The home hero is different on an iPhone (since 2026-12-24): **Get the iPhone app** comes first, and `send_to_mac` with `home_hero` is the second button, **Send the Mac app to your Mac**. Expect `send_to_mac` / `home_hero` to fall from that date without any change in interest. An inline script marks `<html data-device="iphone">` before first paint and CSS picks the buttons, so nothing swaps after load.
 
 The button opens the system share sheet with the home page URL. Where sharing isn't available, it copies the URL to the clipboard and announces "Link copied — open it on your Mac".
 

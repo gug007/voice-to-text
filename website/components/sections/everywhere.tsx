@@ -1,45 +1,19 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { ExternalLink } from "@/components/ui/external-link";
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
 import { BUILT_IN_ACTIONS } from "@/lib/app-facts";
-import { INTEGRATION_URL } from "@/lib/constants";
+import { INTEGRATION_URL, SAMPLE_DICTATION } from "@/lib/constants";
 import { REGENERATE_MODEL_COUNT } from "@/lib/seo-meeting";
 import { countWord } from "@/lib/seo";
 
-type App = {
-  name: string;
-  /** Two-character monogram shown in the tile. */
-  mark: string;
-};
+import s from "./everywhere.module.css";
 
-// 23 apps plus the closing "anywhere ⌘V pastes" tile: 24 fills whole rows of
-// 6 and 4, the grid's two column counts (phones flow the tiles as pills).
-const APPS: App[] = [
-  { name: "Slack", mark: "Sl" },
-  { name: "Mail", mark: "Ma" },
-  { name: "Notes", mark: "No" },
-  { name: "Notion", mark: "Nt" },
-  { name: "Obsidian", mark: "Ob" },
-  { name: "Bear", mark: "Be" },
-  { name: "Pages", mark: "Pa" },
-  { name: "Google Docs", mark: "GD" },
-  { name: "Microsoft Word", mark: "W" },
-  { name: "Messages", mark: "Ms" },
-  { name: "Gmail", mark: "Gm" },
-  { name: "Outlook", mark: "Ou" },
-  { name: "WhatsApp", mark: "Wa" },
-  { name: "Discord", mark: "Dc" },
-  { name: "Linear", mark: "Li" },
-  { name: "Safari", mark: "Sf" },
-  { name: "Chrome", mark: "Cr" },
-  { name: "ChatGPT", mark: "GP" },
-  { name: "Claude.ai", mark: "Cl" },
-  { name: "Cursor", mark: "Cu" },
-  { name: "VS Code", mark: "VS" },
-  { name: "Xcode", mark: "Xc" },
-  { name: "Terminal", mark: ">_" },
+const APPS = [
+  "Slack", "Mail", "Notes", "Notion", "Obsidian", "Bear", "Pages", "Google Docs", "Microsoft Word",
+  "Messages", "Gmail", "Outlook", "WhatsApp", "Discord", "Linear", "Safari", "Chrome", "ChatGPT",
+  "Claude.ai", "Cursor", "VS Code", "Xcode", "Terminal",
 ];
 
 type BuiltIn = {
@@ -62,7 +36,7 @@ const BUILT_INS: BuiltIn[] = [
   {
     glyph: "sparkles",
     title: "AI actions",
-    body: `${BUILT_IN_ACTIONS.slice(0, 3).join(", ")} and ${countWord(BUILT_IN_ACTIONS.length - 3).toLowerCase()} more, plus your own — ⌘1–⌘9 in the review panel. Off until you switch them on in Settings → Actions and add an OpenAI key.`,
+    body: `${BUILT_IN_ACTIONS.slice(0, 3).join(", ")} and ${countWord(BUILT_IN_ACTIONS.length - 3).toLowerCase()} more, plus your own — ⌘1–⌘9 in the review panel. Off until you switch them on in Settings\u00a0→\u00a0Actions and add an OpenAI key.`,
   },
   {
     glyph: "terminal",
@@ -104,11 +78,115 @@ const BUILT_INS: BuiltIn[] = [
   },
 ];
 
+/** One dictated line, with the cursor where the paste left it. */
+function Said({ children }: { children: string }) {
+  return <span className={s.said}>{children}<i className={`caret caret--still ${s.caret}`} /></span>;
+}
+
+function TitleBar({ children }: { children: string }) {
+  return <div className={s.bar}><i /><i /><i /><span className={s.title}>{children}</span></div>;
+}
+
+function TerminalWindow() {
+  return (
+    <div className={`ink ${s.win}`} aria-hidden="true">
+      <TitleBar>release-notes</TitleBar>
+      <pre className={s.terminal}>
+        {"$ git status --short\n M notes.md\n M links.md\n$ git add .\n$ git commit -m \""}
+        <Said>Rewrite the release notes in plain words, and fix the two broken links</Said>
+        {"\""}
+      </pre>
+    </div>
+  );
+}
+
+function ChatWindow() {
+  return (
+    <div className={s.win} aria-hidden="true">
+      <TitleBar>Design team</TitleBar>
+      <div className={s.chat}>
+        <div className={s.message}>
+          <i>K</i>
+          <b>Kavi</b>
+          <span>What’s left before we send this out?</span>
+        </div>
+        <div className={s.composer}>
+          <Said>{SAMPLE_DICTATION}</Said>
+          <span className={s.send}>
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8 13V3M4 7l4-4 4 4" />
+            </svg>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SpreadsheetWindow() {
+  return (
+    <div className={s.win} aria-hidden="true">
+      <TitleBar>Launch plan</TitleBar>
+      <div className={s.sheet}>
+        <span className={s.label} />
+        <span className={s.label}>A</span>
+        <span className={s.label}>B</span>
+        <span className={s.label}>C</span>
+
+        <span className={s.label}>1</span>
+        <span className={s.field}>Owner</span>
+        <span className={s.field}>Next step</span>
+        <span className={s.field}>Due</span>
+
+        <span className={s.label}>2</span>
+        <span>Maya</span>
+        <span>Check the budget numbers</span>
+        <span>Tuesday</span>
+
+        <span className={s.label}>3</span>
+        <span>Dev</span>
+        <span className={s.cell}><Said>Send the new screenshots to Sam</Said></span>
+        <span>Friday</span>
+
+        <span className={s.label}>4</span>
+        <span>Sam</span>
+        <span />
+        <span />
+      </div>
+    </div>
+  );
+}
+
+function BrowserWindow() {
+  return (
+    <div className={s.win} aria-hidden="true">
+      <div className={`${s.bar} ${s.browserBar}`}>
+        <i /><i /><i />
+        <div className={s.address}>
+          <Glyph name="search" />
+          <Said>quiet cafes near the station open late</Said>
+        </div>
+      </div>
+      <div className={s.page}>
+        <div className={s.lines}><i /><i /><i /><i /><i /></div>
+        <i className={s.picture} />
+      </div>
+    </div>
+  );
+}
+
+const PLACES = [
+  { app: "Terminal", spot: "a commit message", Window: TerminalWindow },
+  { app: "Chat", spot: "a reply in the composer", Window: ChatWindow },
+  { app: "Spreadsheet", spot: "a single cell", Window: SpreadsheetWindow },
+  { app: "Browser", spot: "the address bar", Window: BrowserWindow },
+];
+
 export function Everywhere() {
   return (
     <section className="section" id="everywhere" aria-labelledby="everywhere-title">
       <div className="wrap">
-        <div className="sec-head">
+        <div className="sec-head sec-head--split">
           <p className="kicker kicker--ch">
             <span className="kicker__n" aria-hidden="true">05</span>
             <span>Chapter five · no integrations required</span>
@@ -120,19 +198,24 @@ export function Everywhere() {
           </p>
         </div>
 
-        <ul className="apps apps--tiles" role="list">
-          {APPS.map(({ name, mark }) => (
-            <li className="app" key={name}>
-              <span className="app__i" aria-hidden="true">{mark}</span>
-              {name}
+        <ul className={s.places} role="list">
+          {PLACES.map(({ app, spot, Window }) => (
+            <li key={app}>
+              <Window />
+              <p className={s.caption}><b>{app}</b> {spot}</p>
             </li>
           ))}
-          <li className="app app--any">
-            <span className="app__i" aria-hidden="true">⌘V</span>
-            Any text field
-          </li>
         </ul>
-        <p className="apps__foot">
+
+        <ul className={s.names} role="list">
+          {APPS.map((name, i) => (
+            <Fragment key={name}>
+              <li>{name}{i < APPS.length - 1 ? "," : null}</li>{" "}
+            </Fragment>
+          ))}
+          <li className={s.any}>and any text field that takes ⌘V.</li>
+        </ul>
+        <p className={s.rule}>
           <b>Anywhere ⌘V pastes text.</b> Address bars, commit messages, chat composers, spreadsheet cells — press{" "}
           <HotkeyCombo /> and the words land at your cursor. A field that blocks pasting won’t take them.
         </p>

@@ -5,6 +5,7 @@ import { CloudModelList } from "@/components/cloud-model-list";
 import {
   CLOUD_PROVIDERS_OR,
   cloudModels,
+  defaultModel,
   formatDownloadSize,
   formatPrice,
   formatQuality,
@@ -17,6 +18,8 @@ import {
   WHISPER_OFFLINE_NOTE,
 } from "@/lib/app-facts";
 import { countWord } from "@/lib/seo";
+
+import s from "./models.module.css";
 
 type MeterVars = CSSProperties & Record<"--q", string>;
 type RankVars = CSSProperties & Record<"--rank", number>;
@@ -31,9 +34,10 @@ function byScore(a: ModelFact, b: ModelFact): number {
   return b.quality - a.quality || Number(a.qualityApprox) - Number(b.qualityApprox);
 }
 
-/** How the app handles languages for a local model (it has no language picker). */
-function localLanguages(model: ModelFact): string {
-  return `${model.languagesInApp}, detected automatically`;
+/** "25 European languages" as the number and what it counts. */
+function splitLanguages(model: ModelFact): [count: string, noun: string] {
+  const [count, ...noun] = model.languagesInApp.split(" ");
+  return [count, noun.join(" ")];
 }
 
 /** One plain line on what a cloud model does differently, straight from the catalog flags. */
@@ -45,15 +49,51 @@ function cloudNote(model: ModelFact): string {
   return CLOUD_NOTE_DEFAULT;
 }
 
+/** The score as a screen reader should say it: "≈" is often skipped, "about" is not. */
+function spokenQuality(model: ModelFact): string {
+  return `${model.qualityApprox ? "about " : ""}${model.quality.toFixed(1)}`;
+}
+
+/** The model a fresh install uses, with the three numbers people compare. */
+function LeadModel({ model }: { model: ModelFact }) {
+  const [languageCount, languageNoun] = splitLanguages(model);
+  return (
+    <article className={s.lead}>
+      <p className={s.tags}>
+        <span>Default</span>
+        {model.chip ? <>{" "}<span>{model.chip}</span></> : null}
+      </p>
+      <div>
+        <h4>{model.name}</h4>
+        <p className={s.best}>{model.bestFor}</p>
+      </div>
+      <dl className={s.facts}>
+        <div>
+          <dt>{languageNoun}, detected automatically</dt>
+          <dd>{languageCount}</dd>
+        </div>
+        <div>
+          <dt>download, once</dt>
+          <dd>{formatDownloadSize(model) ?? "—"}</dd>
+        </div>
+        <div>
+          <dt>quality score out of 10</dt>
+          <dd>
+            <span aria-hidden="true">{formatQuality(model)}</span>
+            <span className="sr-only">{spokenQuality(model)}</span>
+          </dd>
+        </div>
+      </dl>
+    </article>
+  );
+}
+
 function Quality({ model }: { model: ModelFact }) {
   const style: MeterVars = { "--q": `${model.quality * 10}%` };
   return (
     <span className="qmeter">
       <span className="qmeter__val" aria-hidden="true">{formatQuality(model)}</span>
-      <span className="sr-only">
-        Quality score {model.qualityApprox ? "about " : ""}
-        {model.quality.toFixed(1)} out of 10
-      </span>
+      <span className="sr-only">Quality score {spokenQuality(model)} out of 10</span>
       <span className="qmeter__bar" aria-hidden="true">
         <i style={style} />
       </span>
@@ -63,6 +103,9 @@ function Quality({ model }: { model: ModelFact }) {
 
 export function Models() {
   const local = localModels();
+  const lead = defaultModel();
+  const others = local.filter((model) => model.id !== lead.id);
+  const otherLanguages = joinNames([...new Set(others.map((model) => model.languagesInApp))]);
   const cloud = cloudModels();
   const priceNotes = [...new Set(cloud.flatMap((m) => (m.priceNote ? [m.priceNote] : [])))];
   // Phones list cloud models by score (CSS `order`), so the fold keeps the best six.
@@ -71,7 +114,7 @@ export function Models() {
   return (
     <section className="section section--band" id="models" aria-labelledby="models-title">
       <div className="wrap">
-        <div className="sec-head">
+        <div className="sec-head sec-head--split">
           <p className="kicker kicker--ch">
             <span className="kicker__n" aria-hidden="true">04</span>
             <span>Chapter four · {MODEL_CATALOG.length} models</span>
@@ -79,39 +122,36 @@ export function Models() {
           <h2 id="models-title">Pick the speech-to-text model that fits the job.</h2>
           <p className="lede">
             {countWord(local.length)} models run on your Mac, so your audio never leaves it, and once downloaded
-            they keep working with the network off. {countWord(cloud.length)} more are optional cloud models
-            on your own API key. Switch in Settings → Models whenever the trade-off changes — a quick note is not
+            they keep working with the network off. {countWord(cloud.length)}{" "}
+            more are optional cloud models on your own API key. Switch in Settings&nbsp;→&nbsp;Models whenever the trade-off changes&nbsp;— a quick note is not
             the same job as an hour-long call.
           </p>
         </div>
 
         <h3 className="models__h">On this Mac · free, audio stays local</h3>
-        <p className="axis" aria-hidden="true">
-          <span />
-          <span>Model</span>
-          <span>Languages</span>
-          <span>Quality score</span>
-          <span className="axis__num">Download</span>
-          <span>Best for</span>
-        </p>
-        <ul className="models" role="list">
-          {local.map((model, i) => (
-            <li className="model" key={model.id}>
-              <span className="model__n" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
-              <span className="model__name">
+        <LeadModel model={lead} />
+
+        <div className={s.head}>
+          <h4>Switch to Whisper when…</h4>
+          <p>{otherLanguages}, detected automatically</p>
+          <p aria-hidden="true">Quality</p>
+          <p aria-hidden="true">Download</p>
+        </div>
+        <ul role="list">
+          {others.map((model) => (
+            <li className={s.row} key={model.id}>
+              <span className={s.why}>{model.switchWhen ?? model.bestFor}</span>
+              <span className={s.name}>
                 {model.name}
-                {model.isDefault ? <span className="badge">Default</span> : null}
                 {model.chip ? (
                   <span className="tag"><i aria-hidden="true" />{model.chip}</span>
                 ) : null}
               </span>
-              <span className="model__lang">{localLanguages(model)}</span>
               <Quality model={model} />
-              <span className="model__dl">
+              <span className={s.download}>
                 {formatDownloadSize(model) ?? "—"}
-                <span className="sr-only model__dl-label"> download</span>
+                <span className="sr-only"> download</span>
               </span>
-              <span className="model__note">{model.bestFor}</span>
             </li>
           ))}
         </ul>
@@ -123,7 +163,7 @@ export function Models() {
           <div className="cloud__head">
             <h3>Optional cloud models</h3>
             <p className="muted">
-              Bring your own API key · billed by the provider · off unless you choose one
+              Bring your own API key&nbsp;· billed by the provider&nbsp;· off unless you choose one
             </p>
           </div>
           <p className="cloud__lede">
@@ -172,7 +212,7 @@ export function Models() {
         <p className="models__src">
           Quality scores (1–10) are derived from third-party published word error rates — Artificial Analysis AA-WER
           and the Open ASR Leaderboard, September 2026 snapshot — not from VoiceToText’s own tests. “≈” marks a score
-          built on indirect evidence. The app shows the same numbers in Settings → Models, with filters and sorting.
+          built on indirect evidence. The app shows the same numbers in Settings&nbsp;→&nbsp;Models, with filters and sorting.
           Prices are the providers’ list prices per hour of audio (September 2026; Groq October 2026).{" "}
           {priceNotes.join(" ")}
         </p>

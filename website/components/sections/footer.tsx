@@ -21,6 +21,8 @@ type FooterColumn = {
   /** Column heading; also seeds the id that labels the column's <nav>. */
   id: string;
   title: string;
+  /** Runs its links in two columns on a wide page. */
+  long?: boolean;
   links: FooterLink[];
 };
 
@@ -41,6 +43,7 @@ const COLUMNS: FooterColumn[] = [
   {
     id: "ft-learn",
     title: "Learn",
+    long: true,
     links: [
       { kind: "route", href: GUIDE_PATH, label: "Mac voice-to-text setup" },
       { kind: "route", href: "/record-meetings-without-a-bot-mac", label: "Record meetings without a bot" },
@@ -110,11 +113,11 @@ export function Footer({ linkPrefix = "" }: FooterProps) {
             </p>
             <p className="foot__about">
               No app telemetry. No account. Your audio stays on the Mac in local mode.{" "}
-              <ExternalLink href={REPO_URL}>Audit the source on GitHub</ExternalLink>
+              <ExternalLink href={REPO_URL}>Audit the source on GitHub</ExternalLink>.
             </p>
           </div>
           {COLUMNS.map((column) => (
-            <nav key={column.id} aria-labelledby={column.id}>
+            <nav key={column.id} className={column.long ? "foot__col--long" : undefined} aria-labelledby={column.id}>
               <p className="foot__h" id={column.id}>{column.title}</p>
               <ul>
                 {column.links.map((link) => (

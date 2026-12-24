@@ -4,6 +4,7 @@ import type { KeyboardEvent } from "react";
 import { useId, useRef, useState } from "react";
 
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
+import { WindowDots } from "@/components/ui/window-dots";
 import { APP_LABELS } from "@/lib/app-labels";
 import s from "@/components/sections/conversations.module.css";
 
@@ -58,7 +59,8 @@ function itemsCaption(done: boolean[]): string {
   return `${ACTION_ITEMS.length} action items · ${count} done`;
 }
 
-export function ConversationMockup() {
+/** `paper` keeps the window in the page's own clothes when it stands on an ink band. */
+export function ConversationMockup({ paper = false }: { paper?: boolean }) {
   const baseId = useId();
   const [selected, setSelected] = useState<TabId>("transcript");
   const [done, setDone] = useState<boolean[]>(() => ACTION_ITEMS.map((_, i) => i === 0));
@@ -83,11 +85,9 @@ export function ConversationMockup() {
 
   return (
     <figure className={s.figure}>
-      <div className={s.win}>
+      <div className={paper ? `${s.win} ${s.winOnInk} paper` : s.win}>
         <div className={s.bar} aria-hidden="true">
-          <span className={`${s.dot} ${s.dotR}`} />
-          <span className={`${s.dot} ${s.dotY}`} />
-          <span className={`${s.dot} ${s.dotG}`} />
+          <WindowDots />
           <span className={s.barTitle}>VoiceToText</span>
           <span className={s.barPad} />
         </div>

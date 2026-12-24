@@ -8,4 +8,17 @@ export const APP_LABELS = {
   transcribeAgain: "Transcribe Again With…",
   /** The same menu item on a recording with no transcript yet, e.g. one recovered after a crash. */
   transcribeUntranscribed: "Transcribe With…",
+  /**
+   * The spoken language, Auto-detect by default (Settings/SpokenLanguageRow.swift, since v0.3.19).
+   * Read for dictations, conversations and files. `ModelDescriptor.takesSpokenLanguage`: Whisper and
+   * most cloud models use it; Parakeet, ElevenLabs, GPT Realtime Whisper and GPT-4o Transcribe Realtime don't.
+   */
+  languageSetting: "Settings → General → Language",
+  /**
+   * Names and terms sent to the model as a hint (Settings/CorrectionsSettingsView.swift, since v0.3.19).
+   * `ModelDescriptor.vocabularyHintKind`: Whisper and most cloud models get them; Parakeet, ElevenLabs,
+   * GPT-4o Transcribe Diarize and the two live models above don't. Corrections, in the same pane, replace
+   * a misheard phrase in the transcript of any model.
+   */
+  vocabularySetting: "Settings → Corrections → Vocabulary",
 } as const;

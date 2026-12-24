@@ -1,0 +1,106 @@
+/* The home hero's own parts. The headline, the wave and the release line are
+   styled by the shared `.hero*` rules in globals.css, and the desktop by
+   hero-stage.module.css. */
+
+/* The stage follows the buttons directly, so the product is in the first
+   viewport; the facts close the hero. */
+.below {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(36px, 4vw, 52px);
+  margin-top: 30px;
+  padding-inline: var(--page-gutter);
+}
+
+/* ---------- Buttons ----------
+   `display: none`, so the set that isn't for this device is out of the tab order
+   and the accessibility tree as well. */
+.ctaMac { display: contents; }
+.ctaIPhone { display: none; }
+:global(:root[data-device="iphone"]) .ctaMac { display: none; }
+:global(:root[data-device="iphone"]) .ctaIPhone { display: grid; justify-items: center; }
+.ctaIPhone {
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+}
+.ctaIPhone > :global(.btn) { width: 100%; }
+.ctaNote {
+  max-width: 24em;
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+.ctaDemo {
+  padding-block: 11px;           /* a 44px target around one line of text */
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--hairline-3);
+  text-underline-offset: 4px;
+}
+
+/* ---------- Facts ----------
+   One row on a desktop. Below 1000px it becomes a grid whose wide macOS fact
+   takes two columns; `dense` lets the iPhone fact fill the hole that leaves, so
+   three columns and two columns both end in a full row. */
+.facts {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  width: min(100%, 1100px);
+  padding-top: 22px;
+  border-top: 1px solid var(--border-strong);
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.facts b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 17px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  letter-spacing: -.015em;
+  color: var(--text-primary);
+}
+.facts span { display: block; }
+.facts a { display: block; border-radius: 4px; color: inherit; text-decoration: none; }
+.facts a b { display: flex; align-items: center; gap: 6px; }
+.facts u {
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--hairline-3);
+  text-underline-offset: 4px;
+}
+.facts a :global(.icon) { width: 14px; height: 14px; transition: transform var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) {
+  .facts a:hover u { text-decoration-color: currentColor; }
+  .facts a:hover :global(.icon) { transform: translateX(2px); }
+}
+@media (max-width: 1000px) {
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: dense;
+    gap: 22px 32px;
+  }
+  .factWide { grid-column: span 2; }
+}
+@media (max-width: 640px) {
+  .below { gap: 30px; margin-top: 28px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; padding-top: 20px; }
+  .facts b { margin-bottom: 2px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .facts a :global(.icon) { transition: none; }
+  .facts a:hover :global(.icon) { transform: none; }
+}

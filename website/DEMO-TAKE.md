@@ -49,6 +49,14 @@ scripts/encode-demo-take.sh -c W:H:X:Y -t START:END -p POSTER_SECONDS input.mov
 It writes `public/product-demo.mp4`, `public/product-demo-poster.webp` and
 `public/product-demo-poster.jpg`, and prints the width, height and duration.
 
+## Check the frame
+
+`components/demo.module.css` trims a little empty wallpaper off the clip:
+`--demo-ar` is the frame's shape and `object-position` picks what stays. Both
+are set for the current take, so look at every chapter of a new one: the window's
+top and the review card's bottom should keep the same margin, and the key badge
+must not touch the recording pill.
+
 ## Retime `lib/demo-take.ts`
 
 1. Paste `width`, `height`, `duration` and `speed` from the script's output.

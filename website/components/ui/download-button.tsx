@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DMG_URL, SITE_URL } from "@/lib/constants";
-import { canInstallHere, useDeviceCheck } from "@/lib/platform";
+import { useCanInstallHere } from "@/lib/platform";
 import { showStarPrompt } from "@/components/star-prompt";
 import { Icon } from "@/components/ui/icon";
 
@@ -12,7 +12,7 @@ type DownloadButtonProps = {
   /** Analytics placement, e.g. "home_hero". Sent with both download_click and send_to_mac. */
   placement: string;
   size?: "md" | "lg";
-  /** Label for the download link. The phone/PC variant always reads "Send to your Mac". */
+  /** DownloadButton's label names the download only: what it becomes on a phone or a PC keeps its own words. */
   label?: ReactNode;
   className?: string;
   variant?: "primary" | "ghost";
@@ -22,6 +22,12 @@ type DownloadButtonProps = {
 
 const SHARE_URL = `${SITE_URL}/`;
 const COPIED = "Link copied — open it on your Mac";
+
+function buttonClasses({ variant, size, className }: Pick<DownloadButtonProps, "variant" | "size" | "className">) {
+  return ["btn", variant === "ghost" ? "btn--ghost" : "btn--primary", size === "lg" ? "btn--lg" : null, className]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** The site-wide primary download CTA. Server HTML is always the plain DMG link,
  *  so it works without JavaScript and hydrates without a mismatch; the
@@ -34,25 +40,10 @@ export function DownloadButton({
   variant = "primary",
   icon = true,
 }: DownloadButtonProps) {
-  const installable = useDeviceCheck(canInstallHere, true);
-  const [status, setStatus] = useState("");
-  const resetTimer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
-
-  const classes = [
-    "btn",
-    variant === "ghost" ? "btn--ghost" : "btn--primary",
-    size === "lg" ? "btn--lg" : null,
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  if (installable) {
+  if (useCanInstallHere()) {
     return (
       <a
-        className={classes}
+        className={buttonClasses({ variant, size, className })}
         href={DMG_URL}
         data-analytics-event="download_click"
         data-analytics-placement={placement}
@@ -63,6 +54,24 @@ export function DownloadButton({
       </a>
     );
   }
+
+  return <SendToMacButton placement={placement} size={size} className={className} variant={variant} icon={icon} />;
+}
+
+/** For a visitor whose device can't open a .dmg: shares the home page link, or
+ *  copies it where there is no share sheet. */
+export function SendToMacButton({
+  placement,
+  size = "lg",
+  label = "Send to your Mac",
+  className,
+  variant = "primary",
+  icon = true,
+}: DownloadButtonProps) {
+  const [status, setStatus] = useState("");
+  const resetTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
 
   const announce = (message: string) => {
     setStatus(message);
@@ -96,13 +105,13 @@ export function DownloadButton({
     <>
       <button
         type="button"
-        className={classes}
+        className={buttonClasses({ variant, size, className })}
         onClick={send}
         data-analytics-event="send_to_mac"
         data-analytics-placement={placement}
       >
         {icon ? <SendIcon /> : null}
-        <span className="dl-btn__label">{status || "Send to your Mac"}</span>
+        <span className="dl-btn__label">{status || label}</span>
       </button>
       <span className="sr-only" role="status" aria-live="polite">
         {status}

@@ -1,0 +1,112 @@
+/* Chapter four's local half: the default model as the lead card, then the
+   others as reasons to leave it. The cloud half is styled in globals.css. */
+
+.lead {
+  /* the page inverted, so the one model most people need is the heaviest thing here */
+  --on: var(--bg);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 44px;
+  align-items: start;
+  margin-bottom: 44px;
+  padding: 32px 36px;
+  border: 1px solid transparent; /* forced colours draw it */
+  border-radius: 20px;
+  background: var(--text-primary);
+  color: var(--on);
+}
+.tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.tags span {
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--on) 34%, transparent);
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: var(--fw-semibold);
+}
+.tags span:first-child { border-color: transparent; background: var(--on); color: var(--text-primary); }
+.lead h4 { font-size: clamp(30px, 3.4vw, 38px); line-height: 1.05; letter-spacing: -.03em; color: inherit; }
+.best {
+  margin: 12px 0 0;
+  max-width: 25em;
+  font-size: 17px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--on) 80%, transparent);
+  text-wrap: balance;
+}
+.facts { display: flex; align-self: stretch; margin: 2px 0 0; }
+/* the number is read after its label but sits above it */
+.facts > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 28px;
+  border-left: 1px solid color-mix(in srgb, var(--on) 22%, transparent);
+}
+.facts > div:last-child { padding-right: 0; }
+.facts dd { margin: 0; font-size: 34px; line-height: 1; font-weight: var(--fw-semibold); letter-spacing: -.03em; white-space: nowrap; }
+.facts dt { flex: 1; max-width: 11em; font-size: 14px; line-height: 1.4; color: color-mix(in srgb, var(--on) 78%, transparent); }
+
+.head, .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.05fr) 118px 84px;
+  column-gap: 26px;
+}
+.head { align-items: baseline; padding-bottom: 14px; border-bottom: 1px solid var(--border-strong); }
+.head h4 { font-size: 21px; letter-spacing: -.02em; }
+.head p { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-muted); }
+.head p:last-child { text-align: right; }
+.row { align-items: center; min-height: 55px; padding: 13px 0; border-bottom: 1px solid var(--border); }
+.why { font-size: 16px; line-height: 1.4; color: var(--text-primary); text-wrap: pretty; }
+.name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 15px; line-height: 1.4; font-weight: var(--fw-semibold); }
+.download {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 14.5px;
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+/* its own rule: in a list with a local class, Turbopack drops the :global one */
+.row :global(.qmeter__val) { font-family: inherit; font-size: 14.5px; }
+
+@media (max-width: 1100px) {
+  .lead { column-gap: 28px; }
+  .facts > div { padding-inline: 22px; }
+  .head, .row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.1fr) 104px 76px; column-gap: 20px; }
+  .row :global(.qmeter__bar) { width: 44px; }
+}
+@media (max-width: 960px) {
+  .lead { grid-template-columns: minmax(0, 1fr); row-gap: 28px; padding: 30px 32px; }
+  .tags { margin-bottom: -8px; }
+  .best { max-width: 32em; }
+  .facts > div:first-child { padding-left: 0; border-left: 0; }
+}
+/* Phones: the reason on its own line, then the model and its two numbers under
+   the header's own columns. */
+@media (max-width: 700px) {
+  .lead { margin-bottom: 36px; row-gap: 20px; padding: 24px 22px; border-radius: var(--radius-xl); }
+  .tags { margin-bottom: -2px; }
+  .best { text-wrap: pretty; }
+  .facts { flex-direction: column; }
+  .facts > div {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 11px 0;
+    border-left: 0;
+    border-top: 1px solid color-mix(in srgb, var(--on) 22%, transparent);
+  }
+  .facts > div:last-child { padding-bottom: 0; }
+  .facts dt { max-width: none; }
+  .facts dd { font-size: 24px; }
+  .head, .row { grid-template-columns: minmax(0, 1fr) auto 68px; column-gap: 14px; }
+  .head { align-items: end; row-gap: 8px; }
+  .head h4, .why { grid-column: 1 / -1; }
+  .row { align-items: baseline; row-gap: 5px; padding: 14px 0; }
+  .name { font-weight: var(--fw-medium); color: var(--text-secondary); }
+  .row :global(.qmeter__bar) { display: none; }
+  .row :global(.qmeter__val) { min-width: 0; }
+}

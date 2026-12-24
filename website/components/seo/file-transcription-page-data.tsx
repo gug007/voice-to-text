@@ -167,7 +167,7 @@ export const transcriptionAppConfig: SeoLandingConfig = {
       eyebrow: "Long recordings",
       title: "Choosing a model for interviews, lectures and other long files.",
       intro:
-        "Every file is transcribed by the model chosen for Conversations, and you can rerun it with another one later. VoiceToText has no language picker: each model detects the spoken language itself.",
+        `Every file is transcribed by the model chosen for Conversations, and you can rerun it with another one later. Each model detects the spoken language itself; for every one except Parakeet, you can set it in ${APP_LABELS.languageSetting} instead.`,
       cards: [
         {
           title: `${DEFAULT_MODEL.name}, the default`,

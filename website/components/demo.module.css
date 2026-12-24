@@ -1,0 +1,228 @@
+/* The demo: a silent take in a dark theatre (sections/demo.tsx, and the player
+   in demo-player.tsx). `.ink` on the section supplies the dark tokens; the clip
+   is always light, so whatever sits ON it sets its own. */
+
+.head {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  margin-bottom: clamp(28px, 3.2vw, 44px);
+  text-align: center;
+}
+.head .lede { max-width: none; text-wrap: balance; }
+
+/* ---------- The column ----------
+   Narrowed by the window's height, so the picture, the chapter bar and the
+   caption fit one laptop screen together: the caption is the point, and it must
+   not sit below the fold. 146px is what the two of them, the gaps and a little
+   air take. `--demo-ar` is the frame's shape: slightly wider than the clip, so
+   only empty wallpaper is trimmed, above the window and below the review card. */
+.player {
+  --demo-ar: 1.594;
+  container: player / inline-size;
+  scroll-margin-top: calc(16px - var(--anchor-gap)); /* a "Watch" link lands here, 16px under the nav, so all of it shows */
+  width: min(100%, 1100px, max(560px, calc((100svh - var(--nav-h) - 146px) * var(--demo-ar))));
+  margin-inline: auto;
+}
+
+/* ---------- The picture ---------- */
+.frame {
+  position: relative;
+  container: frame / inline-size;
+  overflow: hidden;
+  margin: 0;
+  aspect-ratio: var(--demo-ar);
+  border-radius: 16px;
+  background: #DFE2EA; /* the clip's wallpaper, until the poster arrives */
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-2);
+}
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 66%; /* an equal margin above the window and below the card */
+}
+
+/* The keycap badge, bottom right, where the take shows only wallpaper.
+   `.daylight` keeps it light on both themes, like the clip under it. */
+.badge {
+  position: absolute;
+  right: 2.6%;
+  bottom: 4%;
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  padding: .45em .7em .45em .45em;
+  font-size: clamp(13px, 1.45cqi, 16px);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: .8em;
+  box-shadow: var(--shadow-1);
+  transition: opacity .18s ease, transform .25s var(--ease-enter);
+}
+.badge[data-hidden] { opacity: 0; transform: translateY(.5em) scale(.96); }
+.badge kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.95em;
+  height: 1.95em;
+  padding: 0 .55em;
+  font-family: var(--sans);
+  font-size: .92em;
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: .42em;
+  box-shadow: inset 0 -.12em 0 var(--border);
+}
+.badgeLabel {
+  margin-left: .25em;
+  font-size: .86em;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+}
+
+/* ---------- Play button and chapters ---------- */
+.bar {
+  position: relative; /* over the picture's shadow, not under it */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  margin-top: 20px;
+}
+.play {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+  transition: background var(--duration-fast) ease;
+}
+.play :global(.icon) { width: 22px; height: 22px; }
+.play:active { background: var(--text-secondary); }
+.chapters { display: flex; gap: 4px; min-width: 0; }
+.chapter {
+  flex: var(--g) 1 0;
+  min-width: 56px;
+  display: grid;
+  gap: 7px;
+  padding: 8px 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.track {
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+  overflow: hidden;
+  transition: background var(--duration-fast) ease;
+}
+/* Moved, not resized, so the per-frame `--p` write skips layout; the track clips
+   it. 101%, so that rounding never leaves a sliver of an empty bar showing. */
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: translateX(calc((var(--p, 0) - 1) * 101%));
+}
+.chapterLabel {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.chapter[aria-current] .chapterLabel { color: var(--text-primary); font-weight: var(--fw-semibold); }
+@media (hover: hover) and (pointer: fine) {
+  .play:hover { background: var(--accent-hover); }
+  .chapter:hover .track { background: var(--hairline-3); }
+}
+.time {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- The caption ----------
+   The longest line is laid out invisibly behind the current one, so the row is
+   always tall enough for it and no change of caption moves the page. */
+.caption {
+  position: relative;
+  display: grid;
+  margin-top: 20px;
+  font-size: clamp(17px, 2.25cqi, 19px);
+  line-height: 30px;
+  color: var(--text-secondary);
+}
+.caption::before {
+  content: attr(data-longest);
+  grid-area: 1 / 1;
+  padding-left: 42px; /* the icon and its gap */
+  visibility: hidden;
+}
+.line {
+  grid-area: 1 / 1;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: flex-start;
+}
+.cueIcon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.cueIcon :global(.icon) { width: 15px; height: 15px; }
+.cueText { min-width: 0; text-wrap: balance; }
+.caption[data-mode="voice"] .cueIcon { color: var(--hud-live); }
+.caption[data-mode="voice"] .cueText { color: var(--text-primary); }
+.word { transition: opacity .2s ease; }
+.word[data-ahead] { opacity: .34; }
+
+/* Too narrow for the sentence on one line: lines of different lengths would
+   start in a different place each time if they were centred. */
+@container player (max-width: 759px) {
+  .caption { line-height: 27px; }
+  .line { justify-content: flex-start; }
+  .cueIcon { margin-top: -1px; }
+}
+
+/* A small picture keeps the badge legible, so it has to clear the recording pill. */
+@container frame (max-width: 560px) {
+  .badge { bottom: 11%; }
+}
+
+/* On a phone the picture runs nearly edge to edge. */
+@media (max-width: 640px) {
+  .frame { margin-inline: calc(8px - var(--page-gutter)); border-radius: 12px; }
+  .bar { grid-template-columns: auto minmax(0, 1fr); gap: 14px; margin-top: 16px; }
+  .time { display: none; }
+  .caption { margin-top: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge, .play, .track, .word { transition: none; }
+}
+@media (forced-colors: active) {
+  .frame, .badge, .play, .track { border: 1px solid CanvasText; }
+  .fill { background: CanvasText; forced-color-adjust: none; }
+  .chapter[aria-current] .chapterLabel { text-decoration: underline; }
+}

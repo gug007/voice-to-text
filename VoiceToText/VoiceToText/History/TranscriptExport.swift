@@ -183,12 +183,103 @@ nonisolated enum TranscriptExport {
         fileExtension: String,
         timeZone: TimeZone = .current
     ) -> String {
+        "\(source.displayName) \(fileStamp(createdAt, timeZone: timeZone)).\(fileExtension)"
+    }
+
+    private static func fileStamp(_ date: Date, timeZone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        return "\(source.displayName) \(formatter.string(from: createdAt)).\(fileExtension)"
+        return formatter.string(from: date)
+    }
+
+    // MARK: - Several recordings
+
+    /// What a selection can be exported as, in the Export… menu's order.
+    enum BatchKind: CaseIterable, Sendable {
+        case oneMarkdown
+        case markdownFiles
+        case audio
+        case screenVideo
+
+        /// Whether `entry` has what this exports. The rest of the selection is
+        /// left out, and `BatchResult.message` says so.
+        func includes(_ entry: RecordingHistoryEntry) -> Bool {
+            switch self {
+            case .oneMarkdown, .markdownFiles: return !entry.transcriptIsPlaceholder
+            case .audio: return true
+            case .screenVideo: return entry.videoFileName != nil
+            }
+        }
+    }
+
+    /// The recordings a batch writes: those that qualify, in the list's order
+    /// for a file each, oldest first inside one document, which reads from top
+    /// to bottom the way Copy's text does.
+    static func batch(_ entries: [RecordingHistoryEntry], as kind: BatchKind) -> [RecordingHistoryEntry] {
+        let kept = entries.filter(kind.includes)
+        guard kind == .oneMarkdown else { return kept }
+        return kept.enumerated()
+            .sorted { ($0.element.createdAt, $0.offset) < ($1.element.createdAt, $1.offset) }
+            .map(\.element)
+    }
+
+    /// Several `markdown(_:header:turns:)` documents as one, a rule between them.
+    static func combined(_ documents: [String]) -> String {
+        documents.joined(separator: "\n---\n\n")
+    }
+
+    /// "Recordings 2026-12-24 at 10.02.15.md", dated when it was exported.
+    static func combinedFileName(exportedAt: Date, timeZone: TimeZone = .current) -> String {
+        "Recordings \(fileStamp(exportedAt, timeZone: timeZone)).\(Format.markdown.fileExtension)"
+    }
+
+    /// `name`, or `name` with " 2", " 3"… before its extension when `taken`
+    /// has it already, and adds the result to `taken`: the names in use, in
+    /// lowercase, as Mac volumes ignore case.
+    static func availableName(_ name: String, taken: inout Set<String>) -> String {
+        let base = (name as NSString).deletingPathExtension
+        let fileExtension = (name as NSString).pathExtension
+        var candidate = name
+        var number = 2
+        while taken.contains(candidate.lowercased()) {
+            candidate = fileExtension.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(fileExtension)"
+            number += 1
+        }
+        taken.insert(candidate.lowercased())
+        return candidate
+    }
+
+    /// How a batch went, and the sentence that says it.
+    struct BatchResult: Equatable, Sendable {
+        let kind: BatchKind
+        /// Everything selected.
+        let selected: Int
+        /// Left out by `BatchKind.includes`.
+        let skipped: Int
+        var exported = 0
+        var failed = 0
+        var wasStopped = false
+
+        /// Whether everything selected was written.
+        var isComplete: Bool { exported == selected }
+
+        /// "Exported 9 of 10. 1 has no transcript yet."
+        var message: String {
+            guard !isComplete else {
+                return exported == 1 ? "Exported 1 recording." : "Exported \(exported) recordings."
+            }
+            var sentences = ["Exported \(exported) of \(selected)."]
+            if wasStopped { sentences.insert("Stopped.", at: 0) }
+            if skipped > 0 {
+                let verb = skipped == 1 ? "has" : "have"
+                sentences.append("\(skipped) \(verb) no \(kind == .screenVideo ? "screen video" : "transcript yet").")
+            }
+            if failed > 0 { sentences.append("\(failed) couldn't be saved.") }
+            return sentences.joined(separator: " ")
+        }
     }
 }
 

@@ -144,7 +144,7 @@ final class TranscriptInsightGenerator {
 
     /// Whether a key is configured at all. Read from the store rather than
     /// `OpenAIAPIKey` directly so the button enables itself the moment the user
-    /// pastes a key in Cloud, without a refresh.
+    /// pastes a key in Models, without a refresh.
     var hasAPIKey: Bool { OpenAIAPIKeyStore.shared.hasKey }
 
     /// Generates one insight and stores it, replacing whatever was there before.
@@ -683,9 +683,9 @@ final class TranscriptInsightGenerator {
 
     private static func missingKeyMessage(for kind: InsightKind) -> String {
         switch kind {
-        case .summary: return "Summaries need an OpenAI API key. Add one in Cloud."
-        case .actionItems: return "Action items need an OpenAI API key. Add one in Cloud."
-        case .custom: return "Formatting a transcript needs an OpenAI API key. Add one in Cloud."
+        case .summary: return "Summaries need an OpenAI API key. Add one in Models."
+        case .actionItems: return "Action items need an OpenAI API key. Add one in Models."
+        case .custom: return "Formatting a transcript needs an OpenAI API key. Add one in Models."
         }
     }
 

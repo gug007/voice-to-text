@@ -114,6 +114,12 @@ final class WindowOpener {
         }
         open?()
     }
+
+    /// Opens the main window on `provider`'s API key in Models.
+    func showAPIKey(of provider: CloudProvider?) {
+        SettingsRouter.shared.showAPIKey(of: provider)
+        open?()
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

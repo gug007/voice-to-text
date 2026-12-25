@@ -59,8 +59,10 @@ final class MeetingController {
     private(set) var levelHistory: [Double] = Array(repeating: 0, count: levelHistoryCount)
 
     static let levelHistoryCount = AudioLevel.historyCount
-    private(set) var transcribedChunks = 0
-    private(set) var totalChunks = 0
+    /// How far the transcription or import under way is.
+    let progress = TranscriptionProgress()
+    /// How long the recording being transcribed ran, silence included.
+    private(set) var transcribingSeconds: TimeInterval = 0
     /// True while "Remove silence" cuts the recording, before transcription
     /// starts reporting chunks.
     private(set) var isRemovingSilence = false
@@ -248,6 +250,17 @@ final class MeetingController {
         }
     }
 
+    /// Start, pressed on the pane. With one window to record and none to hand,
+    /// macOS's picker asks for it first; closing the picker starts nothing.
+    func startFromPane() async {
+        let sources = ScreenVideoSources.shared
+        sources.refresh()
+        if ConversationVideoSetting.isOn, ScreenCapturePermission.isGranted, sources.source.needsWindow {
+            guard await sources.pickWindow() else { return }
+        }
+        await start()
+    }
+
     /// `promptForPermissions` false fails with the same error card instead of
     /// asking: the iPhone's Start can't answer a dialog on the Mac, and an
     /// unanswered microphone prompt would leave the request hanging.
@@ -301,20 +314,31 @@ final class MeetingController {
         AppLog.audio.info("Meeting recording running")
     }
 
-    /// Starts filming the screen for the recording at `url`. Returns nil when
-    /// it couldn't, which `capture` then says: the conversation records without
+    /// Starts filming the chosen screen or window for the recording at `url`.
+    /// Returns nil when it couldn't, which `capture` then says: the conversation records without
     /// its video rather than not at all.
     private func startScreenVideo(for url: URL) async -> ScreenVideoRecorder? {
         do {
             return try await ScreenVideoRecorder.start(
                 url: Self.videoURL(besideAudio: url),
-                displayID: HUDPanelPlacement.focusedDisplayID(),
-                audioSampleRate: Int(AudioConfig.targetSampleRate)
-            ) { [weak self] error in
-                // Nothing once that recording has been filed or thrown away.
-                guard let self, self.workingURL == url else { return }
-                self.capture = .screenFailed(reason: ScreenVideoError.reason(for: error))
-            }
+                subject: ScreenVideoSources.shared.subject(startedOn: HUDPanelPlacement.focusedDisplayID()),
+                audioSampleRate: Int(AudioConfig.targetSampleRate),
+                // Neither says anything once that recording has been filed or
+                // thrown away.
+                onEndedEarly: { [weak self] error in
+                    guard let self, self.workingURL == url else { return }
+                    self.capture = .screenFailed(reason: ScreenVideoError.reason(for: error))
+                },
+                onWindowHidden: { [weak self] isHidden in
+                    guard let self, self.workingURL == url else { return }
+                    let hidden = ConversationCapture.screenFailed(reason: ScreenVideoError.reason(for: ScreenVideoError.windowHidden))
+                    if isHidden {
+                        self.capture = hidden
+                    } else if self.capture == hidden {
+                        self.capture = .screenAndAudio
+                    }
+                }
+            )
         } catch {
             AppLog.audio.error("Recording without screen video: \(String(describing: error), privacy: .public)")
             capture = .screenFailed(reason: ScreenVideoError.reason(for: error))
@@ -348,8 +372,8 @@ final class MeetingController {
         resetLevels()
         // Clear any chunk counts from a prior transcription before showing the
         // card, so the brief stopCapture teardown can't flash a stale "3/3".
-        transcribedChunks = 0
-        totalChunks = 0
+        progress.reset()
+        transcribingSeconds = elapsed
         // Before the state, so the card that appears already says Saving.
         isSavingWithoutTranscript = savingOnly
         state = .transcribing
@@ -502,8 +526,7 @@ final class MeetingController {
     /// recording is never lost over a transcription hiccup and can be
     /// transcribed again from History. `sourceLabel` names the uploaded file
     /// when this came from an import, so the confirmation says which file
-    /// landed rather than just how long it was. Drives `transcribedChunks` /
-    /// `totalChunks` as it goes. With "Remove silence" on, the file is cut
+    /// landed rather than just how long it was. Drives `progress` as it goes. With "Remove silence" on, the file is cut
     /// first, and both the transcript and the History row get the cut audio;
     /// with "Keep original" too, the untouched file is filed with the row.
     ///
@@ -521,8 +544,9 @@ final class MeetingController {
         sourceLabel: String? = nil,
         transcribe: Bool = true
     ) async -> Archived {
-        transcribedChunks = 0
-        totalChunks = 0
+        progress.reset()
+        transcribingSeconds = duration
+        defer { progress.reset() }
 
         var url = url
         var duration = duration
@@ -556,10 +580,7 @@ final class MeetingController {
                     url: url,
                     engine: engine,
                     corrections: TermCorrectionStore.shared.corrections,
-                    onProgress: { [weak self] done, total in
-                        self?.transcribedChunks = done
-                        self?.totalChunks = total
-                    },
+                    onProgress: { [progress] done, total in progress.note(completed: done, total: total) },
                     onFixes: { TermCorrectionStore.shared.noteFixes($0) }
                 )
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -723,8 +744,7 @@ final class MeetingController {
         // The Saving card Stop & Save shows, holding the recording's length.
         // `.transcribing` before the await, so nothing can start meanwhile.
         elapsed = notice.duration
-        transcribedChunks = 0
-        totalChunks = 0
+        progress.reset()
         isSavingWithoutTranscript = true
         state = .transcribing
         defer { isSavingWithoutTranscript = false }

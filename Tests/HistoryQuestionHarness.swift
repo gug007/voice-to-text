@@ -55,6 +55,7 @@ struct HistoryQuestionHarness {
     static func main() throws {
         try questionsLoseTheirStopWords()
         try stemsMatchRelatedWords()
+        try onlyAQuestionIsCalledOne()
         try transcriptsAreCutIntoParagraphs()
         try recordingsQuoteTheirInsightsAndNamedSpeakers()
         try untranscribedRecordingsAreNeverQuoted()
@@ -75,6 +76,15 @@ struct HistoryQuestionHarness {
         )
         try expect(HistoryQuestion.terms(in: "Café café CAFE in 2026"), ["cafe", "2026"], "accents and case fold; duplicates go")
         try expect(HistoryQuestion.terms(in: "what is it?"), [], "a question of only stop words has no terms")
+    }
+
+    private static func onlyAQuestionIsCalledOne() throws {
+        for words in ["what did we decide on refunds", "refunds?", "なぜ？"] {
+            try expect(HistoryQuestion.offerTitle(for: words), "Ask This Question", words)
+        }
+        for words in ["refunds", "Kara budget", " refunds "] {
+            try expect(HistoryQuestion.offerTitle(for: words), "Ask About This", words)
+        }
     }
 
     private static func stemsMatchRelatedWords() throws {

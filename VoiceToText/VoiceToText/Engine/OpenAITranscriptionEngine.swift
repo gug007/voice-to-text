@@ -139,7 +139,7 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
         progress?(0.5, "Checking API key…")
         guard service.readAPIKey() != nil else {
             throw TranscriptionEngineError.modelLoadFailed(
-                "\(service.displayName) API key not configured. Add one in Settings → Cloud."
+                "\(service.displayName) API key not configured. Add one in Settings → Models."
             )
         }
         progress?(1.0, "Ready")
@@ -439,7 +439,7 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
         return String(text.suffix(contextPromptTailLength))
     }
 
-    /// Lightweight reachability check used by the Cloud settings pane. Hits
+    /// Lightweight reachability check used by a key's Test in the Models pane. Hits
     /// the service's `/v1/models` with the saved API key and reports whether
     /// the key works.
     static func testConnection(service: OpenAICompatibleService = .openAI) async -> OpenAIConnectionTest {

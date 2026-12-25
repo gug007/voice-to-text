@@ -35,6 +35,8 @@ final class SettingsReveal {
     struct Target: Equatable {
         let token: UUID
         let anchor: String
+        /// The row was asked for to enter an API key, not found by a search.
+        let opensKeyField: Bool
     }
 
     private(set) var request: Request?
@@ -56,7 +58,7 @@ final class SettingsReveal {
     private init() {}
 
     /// Step 2 and 3 for `entry`; the caller has already switched panes.
-    func reveal(_ entry: SettingsIndex.Entry) {
+    func reveal(_ entry: SettingsIndex.Entry, opensKeyField: Bool = false) {
         let request = Request(token: UUID(), disclosure: entry.disclosure)
         self.request = request
         Task { @MainActor in
@@ -65,8 +67,15 @@ final class SettingsReveal {
             guard self.request == request else { return }
             self.request = nil
             guard let anchor = entry.anchors.first(where: { self.mounted[$0, default: 0] > 0 }) else { return }
-            target = Target(token: request.token, anchor: anchor)
+            target = Target(token: request.token, anchor: anchor, opensKeyField: opensKeyField)
         }
+    }
+
+    /// Lands on `provider`'s row in Models, which opens its key field if it
+    /// has no key.
+    func revealKey(of provider: CloudProvider) {
+        guard let entry = SettingsIndex.keyEntry(provider: provider.rawValue) else { return }
+        reveal(entry, opensKeyField: true)
     }
 
     fileprivate func mount(_ anchor: String) {

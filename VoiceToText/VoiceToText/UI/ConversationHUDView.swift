@@ -23,6 +23,8 @@ struct ConversationHUDView: View {
     /// its other one (Not now, or Keep Recording).
     let onPromptPrimary: () -> Void
     let onPromptSecondary: () -> Void
+    /// The call prompt's Never for this app.
+    let onPromptNever: () -> Void
     /// The pointer over the prompt card, which holds its countdown.
     let onPromptHover: (Bool) -> Void
 
@@ -34,6 +36,7 @@ struct ConversationHUDView: View {
             onSave: onSave,
             onPromptPrimary: onPromptPrimary,
             onPromptSecondary: onPromptSecondary,
+            onPromptNever: onPromptNever,
             onPromptHover: onPromptHover
         )
         .padding(HUDMetrics.gutter)
@@ -49,6 +52,7 @@ private struct ConversationCard: View {
     let onSave: () -> Void
     let onPromptPrimary: () -> Void
     let onPromptSecondary: () -> Void
+    let onPromptNever: () -> Void
     let onPromptHover: (Bool) -> Void
 
     @Environment(\.motion) private var motion
@@ -65,7 +69,8 @@ private struct ConversationCard: View {
                     prompt: prompt,
                     countdown: state.promptCountdown,
                     onPrimary: onPromptPrimary,
-                    onSecondary: onPromptSecondary
+                    onSecondary: onPromptSecondary,
+                    onNever: onPromptNever
                 )
                 .padding(HUDMetrics.inset)
                 .frame(width: HUDMetrics.callPromptCardSize.width)
@@ -106,6 +111,7 @@ private struct ConversationCard: View {
             isOverloaded: !state.isTranscribing && (state.levels.last ?? 0) > LevelBars.overloadThreshold,
             clock: state.elapsed.formattedClock,
             chunkProgress: state.chunkProgress,
+            timeLeft: state.timeLeft,
             stopHint: HUDKeyHints.stopConversation,
             capture: state.capture,
             isPhoneListening: state.isPhoneListening,
@@ -138,6 +144,8 @@ struct ConversationHUDContent: View {
     let clock: String
     /// "3/12", or nil for a one-chunk recording.
     var chunkProgress: String?
+    /// "About 4 minutes left", once that can be told.
+    var timeLeft: String?
     /// The conversation shortcut, when one is set.
     var stopHint: String?
     /// Whether the screen is being recorded too, said in a badge by the clock.
@@ -155,7 +163,7 @@ struct ConversationHUDContent: View {
                 isOverloaded: isOverloaded,
                 readout: compactReadout(compactRow),
                 status: busyStatus,
-                busyAccessibilityLabel: busyTitle,
+                busyAccessibilityLabel: busyStatus,
                 readoutBadges: badges,
                 recordingControl: .stopAndSave(action: onSave),
                 finishControl: .stopAndTranscribe(hint: stopHint, action: onStop)
@@ -183,8 +191,11 @@ struct ConversationHUDContent: View {
         isSaving ? "Saving" : "Transcribing"
     }
 
+    /// The spinner's tooltip and VoiceOver name: "Transcribing. About 4 minutes
+    /// left", or "Transcribing 3/12" before that is known.
     private var busyStatus: String {
-        chunkProgress.map { "\(busyTitle) \($0)" } ?? busyTitle
+        if let timeLeft { return "\(busyTitle). \(timeLeft)" }
+        return chunkProgress.map { "\(busyTitle) \($0)" } ?? busyTitle
     }
 
     /// Large: the dictation card's recording sections — the 56pt meter over the
@@ -237,24 +248,29 @@ struct ConversationHUDContent: View {
         }
     }
 
-    /// As the dictation card's transcribing row says it, with the chunk
-    /// counter as its detail.
+    /// As the dictation card's transcribing row says it, with the time left
+    /// as its detail, or the chunk counter where that is unknown or too long.
     private var busyRow: some View {
         HStack(spacing: Space.s4) {
             ShimmerText(busyTitle)
                 .typo(.headline)
-            if let chunkProgress {
-                Text(chunkProgress)
-                    .typo(.mono)
-                    .foregroundStyle(Palette.inkFaint)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
+            ViewThatFits(in: .horizontal) {
+                if let timeLeft { busyDetail(timeLeft) }
+                busyDetail(chunkProgress ?? "")
             }
             Spacer(minLength: Space.s4)
-            HUDBusySlot(status: busyStatus, accessibilityLabel: busyTitle) {
+            HUDBusySlot(status: busyStatus, accessibilityLabel: busyStatus) {
                 stopButton(action: {})
             }
         }
+    }
+
+    private func busyDetail(_ text: String) -> some View {
+        Text(text)
+            .typo(.mono)
+            .foregroundStyle(Palette.inkFaint)
+            .lineLimit(1)
+            .contentTransition(.numericText())
     }
 
     @ViewBuilder

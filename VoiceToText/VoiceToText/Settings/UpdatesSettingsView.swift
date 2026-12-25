@@ -57,6 +57,11 @@ struct UpdatesPane: View {
         .onChange(of: availableNotes, initial: true) { _, notes in
             releaseNotes = notes.map { ReleaseNotesView.Content(notes: $0) }
         }
+        .onChange(of: updater.installIsScheduled) { _, _ in
+            // The button's answer is the status line; say it aloud too.
+            guard case .available = updater.status else { return }
+            AccessibilityNotification.Announcement(statusLine(now: .now).text).post()
+        }
         .onChange(of: updater.status) { old, new in
             // A check's result lands in the status line; say it aloud too.
             guard old == .checking, new != .checking else { return }
@@ -164,9 +169,7 @@ struct UpdatesPane: View {
             return StatusLine(
                 symbol: "arrow.down.circle.fill",
                 tint: Palette.ink,
-                text: conversationBusy
-                    ? "Version \(version) is available. Finish the current conversation first: installing quits the app."
-                    : "Version \(version) is available. Installing quits and reopens the app."
+                text: availableText(version: version)
             )
         case .downloading(let fraction):
             return StatusLine(text: "Downloading… \(Int(fraction * 100))%", progress: fraction)
@@ -204,8 +207,35 @@ struct UpdatesPane: View {
         }
     }
 
-    /// Installing quits the app, so it waits for a recording or transcription
-    /// to finish (`installUpdate` refuses too, for the launch prompt).
+    /// What is on offer and what it is waiting for, if anything.
+    private func availableText(version: String) -> String {
+        let importing = MeetingController.shared.state == .importing
+        if updater.installIsScheduled {
+            let moment = !conversationBusy
+                ? "as soon as nothing else is running"
+                : importing
+                    ? "once your file is transcribed and saved"
+                    : "once your conversation is saved and transcribed"
+            return "Version \(version) installs \(moment). VoiceToText quits and reopens."
+        }
+        guard conversationBusy else {
+            return "Version \(version) is available. Installing quits and reopens the app."
+        }
+        let reason: String
+        switch MeetingController.shared.state {
+        case .recording: reason = "Your conversation is still recording."
+        case .transcribing: reason = MeetingController.shared.isSavingWithoutTranscript
+            ? "Your conversation is still being saved."
+            : "Your conversation is still being transcribed."
+        case .importing: reason = "Your file is still being transcribed."
+        // Busy with nothing to show for it yet.
+        case .idle, .error: reason = "A conversation is starting or stopping."
+        }
+        return "Version \(version) is available. \(reason)"
+    }
+
+    /// Installing quits the app, so while a conversation records or is being
+    /// transcribed the button asks for it afterwards instead.
     private var conversationBusy: Bool {
         MeetingController.shared.isBusy
     }
@@ -223,12 +253,22 @@ struct UpdatesPane: View {
         case .downloading, .installing:
             EmptyView()
 
+        case .available where updater.installIsScheduled:
+            Button("Cancel") { updater.cancelScheduledInstall() }
+                .buttonTier(.secondary)
+                .help("Don't install the update by itself")
+                .accessibilityLabel("Cancel the scheduled install")
+
+        case .available where conversationBusy:
+            Button("Install When It Ends") { updater.installWhenConversationEnds() }
+                .buttonTier(.primary)
+                .help("Installs the update and reopens VoiceToText after the conversation is saved and transcribed")
+
         case .available:
             Button("Install Update") {
                 Task { await updater.installUpdate() }
             }
             .buttonTier(.primary)
-            .disabled(conversationBusy)
 
         case .installed:
             Button("Quit VoiceToText") {

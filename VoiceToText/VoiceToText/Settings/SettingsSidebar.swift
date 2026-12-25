@@ -8,12 +8,13 @@ import SwiftUI
 //
 //   [ Search ]
 //   Dictate     General, Conversations, History
-//   Configure   Shortcut, Models, Actions, Corrections, Cloud, iPhone, Updates
+//   Configure   Shortcut, Models, Actions, Corrections, iPhone, Updates
 //
 // Selection is one capsule at 28pt row height, ink at 22% under a semibold
 // title, that slides between rows via `matchedGeometryEffect` on
 // `Motion.select`. The pinned footer is a live status chip ("Ready · GPT
-// Transcribe") that opens Models.
+// Transcribe") that opens Models; while a conversation records it is a small
+// recorder instead (`SidebarRecorder`).
 //
 // While the field has text the groups give way to results from
 // `SettingsIndex`: a title and its breadcrumb each. ↑ ↓ walk them and Return
@@ -389,12 +390,7 @@ private struct SidebarRow: View {
                 Text(section.title)
                     .typo(isSelected ? .headline : .body)
                 Spacer(minLength: 0)
-                if let badge = section.badge {
-                    Circle()
-                        .fill(Palette.accent)
-                        .frame(width: 6, height: 6)
-                        .accessibilityLabel(badge)
-                }
+                badge
             }
             // Icon and label share one derived colour — nothing in this view
             // tracks the selection tint by hand. Weight, not colour, marks
@@ -420,8 +416,25 @@ private struct SidebarRow: View {
         .onHover { hovering in
             withAnimation(motion.hover) { isHovering = hovering }
         }
+        .accessibilityLabel(section.badge.map { "\(section.title), \($0.spoken)" } ?? section.title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .help(section.title)
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        switch section.badge {
+        case .dot:
+            Circle()
+                .fill(Palette.accent)
+                .frame(width: 6, height: 6)
+        case .waiting(let count):
+            Text(UntranscribedBadge.label(count))
+                .typo(.mono)
+                .foregroundStyle(isSelected ? Palette.accent : Palette.inkMuted)
+        case nil:
+            EmptyView()
+        }
     }
 }
 
@@ -468,7 +481,8 @@ private struct SidebarStarCard: View {
 ///   💻 Conversations · Parakeet TDT v3   (only when it differs)
 ///
 /// Clicking opens the dictation-model menu (`ActiveModelMenu`); "All Models…"
-/// opens Models, where the conversation model is set.
+/// opens Models, where the conversation model is set. A conversation being
+/// recorded takes the chip's place with its clock, meter and Stop.
 private struct SidebarStatusChip: View {
     private var registry: ModelRegistry { .shared }
     @Environment(\.motion) private var motion
@@ -480,17 +494,34 @@ private struct SidebarStatusChip: View {
         return conversation
     }
 
+    private var isRecordingConversation: Bool { MeetingController.shared.state == .recording }
+
     var body: some View {
+        Group {
+            if isRecordingConversation {
+                SidebarRecorder()
+                    .transition(.opacity)
+            } else {
+                chip
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, Space.s3)
+        .padding(.bottom, Space.s4)
+        .padding(.top, Space.s2)
+        .animation(motion.layout, value: isRecordingConversation)
+    }
+
+    private var chip: some View {
         let status = AppStatus.current()
 
-        ActiveModelMenu(menuTitle: "Dictation model") {
+        return ActiveModelMenu(menuTitle: "Dictation model") {
             VStack(alignment: .leading, spacing: Space.s1) {
                 // The chevron rides on the status line so the model lines
                 // below get the chip's full width.
                 HStack(spacing: Space.s3) {
                     StatusDot(status.tone)
-                    // "Recording conversation…" is a little wider than the
-                    // chip; it shrinks to fit rather than lose its end.
+                    // A long status shrinks to fit rather than lose its end.
                     Text(status.title)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.ink)
@@ -510,9 +541,6 @@ private struct SidebarStatusChip: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(SidebarChipButtonStyle())
-        .padding(.horizontal, Space.s3)
-        .padding(.bottom, Space.s4)
-        .padding(.top, Space.s2)
         .help("\(spokenLine(status)). Click to change the dictation model.")
         .accessibilityLabel("Status: \(spokenLine(status))")
         .animation(motion.layout, value: status)

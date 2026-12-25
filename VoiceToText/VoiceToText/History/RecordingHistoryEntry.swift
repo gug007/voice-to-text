@@ -122,6 +122,18 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// every older index, or removed by the user to free its space.
     let videoFileName: String?
 
+    /// The app the take's text was pasted into: the frontmost one as ⌘V went
+    /// out. Nil when nothing was pasted (copied, kept only in History, a
+    /// conversation), and absent from every older index. It stays on this Mac:
+    /// no export, Ask excerpt or iPhone message carries it.
+    let pastedInto: PasteDestination?
+
+    /// An app as it was when a take was pasted into it.
+    struct PasteDestination: Codable, Hashable, Sendable {
+        let bundleID: String
+        let name: String
+    }
+
     /// What a screen video's file ends in. Its name is otherwise the entry's id.
     nonisolated static let videoExtension = "mp4"
 
@@ -285,7 +297,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         unprotectedAt: Date? = nil,
         originalAudio: OriginalAudio? = nil,
         markers: [Double]? = nil,
-        videoFileName: String? = nil
+        videoFileName: String? = nil,
+        pastedInto: PasteDestination? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -307,6 +320,7 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         self.originalAudio = originalAudio
         self.markers = markers
         self.videoFileName = videoFileName
+        self.pastedInto = pastedInto
     }
 
     // MARK: - Copies
@@ -335,7 +349,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         status: Status?,
         unprotectedAt: Date?,
         originalAudio: OriginalAudio?,
-        videoFileName: String?
+        videoFileName: String?,
+        pastedInto: PasteDestination?
     ) -> RecordingHistoryEntry {
         RecordingHistoryEntry(
             id: id,
@@ -357,7 +372,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             markers: markers,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -387,7 +403,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -407,7 +424,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -426,7 +444,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -446,7 +465,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -469,7 +489,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -499,7 +520,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: nil,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -523,7 +545,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -542,7 +565,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -562,7 +586,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: nil,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -582,7 +607,29 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
+        )
+    }
+
+    /// Returns a copy naming the app the take was pasted into; everything else
+    /// is kept.
+    func updatingPastedInto(_ pastedInto: PasteDestination?) -> RecordingHistoryEntry {
+        replacing(
+            transcript: transcript,
+            modelId: modelId,
+            modelName: modelName,
+            alternates: alternates,
+            speakerNames: speakerNames,
+            isFavorite: isFavorite,
+            summary: summary,
+            actionItems: actionItems,
+            customInsights: customInsights,
+            status: status,
+            unprotectedAt: unprotectedAt,
+            originalAudio: originalAudio,
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 
@@ -604,7 +651,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             status: status,
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
-            videoFileName: videoFileName
+            videoFileName: videoFileName,
+            pastedInto: pastedInto
         )
     }
 }

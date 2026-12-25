@@ -3,7 +3,7 @@ import Observation
 
 /// Re-transcribes a saved recording's stored audio with a chosen model and
 /// writes the new transcript back into History. One regeneration at a time; the
-/// active id and chunk progress drive the inline UI on the recording row.
+/// active id and `progress` drive the inline UI on the recording row.
 ///
 /// A recording saved without a transcript (a failed dictation) is the
 /// replace-mode case: its placeholder is replaced outright and its status
@@ -18,8 +18,7 @@ final class TranscriptRegenerator {
 
     /// The entry currently being re-transcribed, or nil when idle.
     private(set) var activeID: UUID?
-    private(set) var transcribedChunks = 0
-    private(set) var totalChunks = 0
+    let progress = TranscriptionProgress()
     /// The last failure, tagged with the entry it belongs to, for an inline note.
     private(set) var failure: (id: UUID, message: String)?
     /// The model on this Mac being fetched before the active regeneration can
@@ -78,10 +77,12 @@ final class TranscriptRegenerator {
         }
 
         failure = nil
-        transcribedChunks = 0
-        totalChunks = 0
+        progress.reset()
         activeID = entry.id
-        defer { activeID = nil }
+        defer {
+            activeID = nil
+            progress.reset()
+        }
 
         // Asked of the disk, as the model menu asks it: a model whose folder
         // a download is still filling isn't here yet either.
@@ -101,10 +102,7 @@ final class TranscriptRegenerator {
                 url: url,
                 engine: engine,
                 corrections: TermCorrectionStore.shared.corrections,
-                onProgress: { [weak self] done, total in
-                    self?.transcribedChunks = done
-                    self?.totalChunks = total
-                },
+                onProgress: { [progress] done, total in progress.note(completed: done, total: total) },
                 onFixes: { TermCorrectionStore.shared.noteFixes($0) }
             )
             // The provider answered, so its balance isn't empty — even when
@@ -179,7 +177,7 @@ final class TranscriptRegenerator {
     /// registry knows.
     private static func notReadyMessage(for model: ModelDescriptor, afterDownload: Bool) -> String {
         if let provider = model.backend.cloudProvider, !provider.hasAPIKey {
-            return "Add your \(provider.displayName) API key in Cloud to use \(model.displayName)."
+            return "Add your \(provider.displayName) API key in Models to use \(model.displayName)."
         }
         if afterDownload {
             let readiness = ModelRegistry.shared.readiness(for: model.id)
@@ -190,6 +188,6 @@ final class TranscriptRegenerator {
             }
             return FailureCardCopy.loadFailed(modelName: model.displayName, reason: reason)
         }
-        return "\(model.displayName) isn't ready. Check the model in Models, or add an API key in Cloud."
+        return "\(model.displayName) isn't ready. Check it in Models."
     }
 }

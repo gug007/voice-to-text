@@ -142,8 +142,8 @@ enum HistorySearch {
     /// Everything already in the entry that a query may match: transcript text
     /// (including the alternates a regenerated recording still shows), the
     /// generated summary and action items, every custom result's title and
-    /// body, the speaker names the user assigned, the model, and the recording
-    /// type.
+    /// body, the speaker names the user assigned, the model, the app the take
+    /// was pasted into, and the recording type.
     ///
     /// The insights are searched because they are often the only place a
     /// conversation's subject is named in plain words — a transcript says
@@ -183,6 +183,7 @@ enum HistorySearch {
         }
         if let modelName = entry.modelName { fields.append(modelName) }
         if let modelId = entry.modelId { fields.append(modelId) }
+        if let app = entry.pastedInto { fields.append(app.name) }
         fields.append((entry.source ?? .dictation).displayName)
         return fields
     }
@@ -214,6 +215,29 @@ enum HistorySearch {
 
     // MARK: Highlighting
 
+    /// Every match of any of `query`'s terms in `text`, in reading order,
+    /// overlapping ones as one. What `highlighted` marks and what stepping
+    /// through a transcript counts, so the two can't disagree.
+    nonisolated static func matchRanges(in text: String, query: String) -> [Range<String.Index>] {
+        let terms = terms(in: query)
+        let found = terms.flatMap { SearchSnippet.ranges(of: $0, in: text) }
+        guard terms.count > 1 else { return found }
+        var merged: [Range<String.Index>] = []
+        for range in found.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = merged.last, range.lowerBound < last.upperBound {
+                merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+            } else {
+                merged.append(range)
+            }
+        }
+        return merged
+    }
+
+    /// Whether `highlighted` would mark anything in `text`.
+    nonisolated static func hasMatch(in text: String, query: String) -> Bool {
+        terms(in: query).contains { text.range(of: $0, options: options) != nil }
+    }
+
     /// The matched substrings of `text`, marked with the `accent` token as a
     /// background wash and `ink` on top so the hit stays the most readable
     /// thing in the row.
@@ -223,14 +247,10 @@ enum HistorySearch {
     /// just two attributes on the runs that matched.
     static func highlighted(_ text: String, query: String) -> AttributedString {
         var attributed = AttributedString(text)
-        let terms = terms(in: query)
-        guard !terms.isEmpty else { return attributed }
-        for term in terms {
-            for found in SearchSnippet.ranges(of: term, in: text) {
-                guard let range = Range(found, in: attributed) else { continue }
-                attributed[range].backgroundColor = Palette.accent.opacity(0.22)
-                attributed[range].foregroundColor = Palette.ink
-            }
+        for found in matchRanges(in: text, query: query) {
+            guard let range = Range(found, in: attributed) else { continue }
+            attributed[range].backgroundColor = Palette.accent.opacity(0.22)
+            attributed[range].foregroundColor = Palette.ink
         }
         return attributed
     }

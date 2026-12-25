@@ -61,6 +61,8 @@ struct HistoryPane: View {
     /// The row the arrow keys are on (see `HistoryKeyboardSelection`). Kept
     /// while the list is away from focus, drawn only while it has it.
     @State private var keyboardCursor = HistoryKeyboardCursor()
+    /// The search's matches in the open recording, for ⌘G and its bar.
+    @State private var transcriptMatches = TranscriptMatchNavigator()
     @FocusState private var isListFocused: Bool
     @FocusState private var isSearchFocused: Bool
     /// ⌘C's confirmation in the key legend — the row's own Copy button
@@ -71,7 +73,16 @@ struct HistoryPane: View {
     /// closed so a second citation is one click away.
     @State private var ask = HistoryAsk()
     @State private var showsAsk = false
-    /// A recording a citation asked to see, until the list has scrolled to it.
+    /// The Jump to a Day popover's month grid, counted as it opens. The popover
+    /// is up while this is set.
+    @State private var dayCalendar: HistoryDayCalendar?
+    /// Whether the pane is too narrow for Ask's title: the toolbar would move
+    /// Ask into its overflow menu.
+    @State private var isToolbarTight = false
+    /// Export… on the selection bar: its progress and outcome.
+    private var selectionExport: SelectionExport { .shared }
+    /// A recording a citation or a picked day asked to see, until the list has
+    /// scrolled to it.
     @State private var revealID: UUID?
     @Environment(\.motion) private var motion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -89,6 +100,12 @@ struct HistoryPane: View {
     /// here. Read once per body pass and handed to the menu.
     private var modelNames: [String] {
         HistoryFilter.modelNames(in: store.entries, modelName: { Self.modelName(of: $0) })
+    }
+
+    /// The apps the Pasted Into submenu offers. Read once per body pass, like
+    /// `modelNames`.
+    private var pastedIntoApps: [RecordingHistoryEntry.PasteDestination] {
+        HistoryFilter.apps(in: store.entries)
     }
 
     /// A recording's model as the Model submenu names it: the catalog's
@@ -120,6 +137,7 @@ struct HistoryPane: View {
         let sections = sections
         let visibleIDs = Self.ids(in: sections)
         let modelNames = modelNames
+        let apps = pastedIntoApps
         return PaneScaffold {
             if !filter.tokens.isEmpty, !store.entries.isEmpty {
                 HistoryFilterTokens(filter: $filter)
@@ -138,11 +156,7 @@ struct HistoryPane: View {
             }
 
             if store.entries.isEmpty {
-                LibraryEmptyState(
-                    systemImage: "waveform",
-                    title: "No recordings yet",
-                    message: "Your dictations and conversations will appear here."
-                )
+                HistoryEmptyState(savesDictations: store.isEnabled)
             } else if visibleIDs.isEmpty {
                 noResultsState
             } else {
@@ -156,6 +170,7 @@ struct HistoryPane: View {
                                 insightTabs: $insightTabs,
                                 expandedID: $expandedID
                             )
+                            .transcriptMatches(transcriptMatches, expandedID: expandedID)
                             SettingsGroupFooter(libraryFooter)
                                 .padding(.top, FormMetrics.groupLabelGap - Space.section)
                             if showsKeyLegend {
@@ -169,12 +184,13 @@ struct HistoryPane: View {
                 }
             }
 
-            if isSelecting {
+            if showsSelectionBar {
                 Color.clear
                     .frame(height: selectionBarHeight)
                     .accessibilityHidden(true)
             }
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { isToolbarTight = $0 }
         .animation(motion.layout, value: store.entries)
         .animation(motion.layout, value: filter)
         .searchable(text: $searchQuery, prompt: "Search transcripts")
@@ -190,8 +206,9 @@ struct HistoryPane: View {
         // History is the pane on screen.
         .background {
             HiddenShortcutButton("Search Transcripts", key: "f") { isSearchFocused = true }
+            TranscriptMatchShortcuts { stepMatch(by: $0) }
         }
-        .toolbar { toolbarContent(modelNames: modelNames) }
+        .toolbar { toolbarContent(modelNames: modelNames, apps: apps, listIsEmpty: visibleIDs.isEmpty) }
         .onAppear {
             store.refreshDiskUsage()
             if let requested = Self.pendingFilter {
@@ -208,6 +225,10 @@ struct HistoryPane: View {
         .onChange(of: modelNames) { _, names in
             if let model = filter.model, !names.contains(model) { filter.model = nil }
         }
+        // The same for an app, which also follows a rename.
+        .onChange(of: apps) { _, apps in
+            if let app = filter.app { filter.app = apps.first { $0.bundleID == app.bundleID } }
+        }
         .onChange(of: visibleIDs) { old, new in
             rowSelection.prune(toVisible: new)
             keyboardCursor.id = HistoryKeyboardSelection.reconciling(keyboardCursor.id, from: old, to: new)
@@ -215,6 +236,7 @@ struct HistoryPane: View {
         .onChange(of: store.entries.isEmpty) { _, isEmpty in
             if isEmpty { endSelecting() }
         }
+        .onChange(of: rowSelection.selected) { selectionExport.dismiss() }
         .onChange(of: rowSelection.count) { _, count in
             if isSelecting { announce(HistorySelection.countLabel(count)) }
         }
@@ -244,7 +266,8 @@ struct HistoryPane: View {
             }
         }
         .overlay {
-            FloatingBottomBar(isPresented: isSelecting, animationValue: isSelecting) {
+            // An export outlives the selection, so it can still say how it went.
+            FloatingBottomBar(isPresented: showsSelectionBar, animationValue: showsSelectionBar) {
                 selectionBar(visibleIDs: visibleIDs)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         selectionBarHeight = $0
@@ -253,7 +276,7 @@ struct HistoryPane: View {
         }
         .overlay {
             UndoDeletionBar(store: store)
-                .padding(.bottom, isSelecting ? selectionBarHeight + Space.s4 : 0)
+                .padding(.bottom, showsSelectionBar ? selectionBarHeight + Space.s4 : 0)
         }
     }
 
@@ -267,7 +290,11 @@ struct HistoryPane: View {
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
-    private func toolbarContent(modelNames: [String]) -> some ToolbarContent {
+    private func toolbarContent(
+        modelNames: [String],
+        apps: [RecordingHistoryEntry.PasteDestination],
+        listIsEmpty: Bool
+    ) -> some ToolbarContent {
         if isSelecting {
             ToolbarItem(placement: .primaryAction) {
                 Button("Done") { endSelecting() }
@@ -275,17 +302,45 @@ struct HistoryPane: View {
                     .help("Stop selecting recordings")
             }
         } else {
-            browsingToolbarContent(modelNames: modelNames)
+            browsingToolbarContent(modelNames: modelNames, apps: apps, listIsEmpty: listIsEmpty)
         }
     }
 
-    /// The Show menu, labelled with the type it shows, then the pane's ⋯
-    /// menu. `.searchToolbarBehavior(.minimize)` is unavailable on macOS, so
+    /// The Show menu, labelled with the type it shows, Jump to a Day, then the
+    /// pane's ⋯ menu. `.searchToolbarBehavior(.minimize)` is unavailable on macOS, so
     /// the search field is always expanded.
     @ToolbarContentBuilder
-    private func browsingToolbarContent(modelNames: [String]) -> some ToolbarContent {
+    private func browsingToolbarContent(
+        modelNames: [String],
+        apps: [RecordingHistoryEntry.PasteDestination],
+        listIsEmpty: Bool
+    ) -> some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            showMenu(modelNames: modelNames)
+            showMenu(modelNames: modelNames, apps: apps)
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                // Counted now, over what the filter and the search leave, so
+                // every dot leads to a row.
+                dayCalendar = HistoryDayCalendar(entries: visibleEntries)
+            } label: {
+                Label("Jump to a Day", systemImage: "calendar")
+            }
+            .labelStyle(.iconOnly)
+            .disabled(listIsEmpty)
+            .help("Jump to a day")
+            .accessibilityLabel("Jump to a day")
+            // By item, not a flag beside it: the first opening would read the
+            // calendar as still nil and come up empty.
+            .popover(item: $dayCalendar, arrowEdge: .bottom) { calendar in
+                HistoryDayPicker(calendar: calendar) { id in
+                    dayCalendar = nil
+                    reveal(id, opensRow: false)
+                } onClose: {
+                    dayCalendar = nil
+                }
+            }
         }
 
         if #available(macOS 26.0, *) {
@@ -314,10 +369,17 @@ struct HistoryPane: View {
         // Beside the search field: search finds words, Ask answers a question
         // from what the recordings say.
         ToolbarItem(placement: .primaryAction) {
-            Button { showsAsk = true } label: {
-                Label("Ask", systemImage: "sparkles")
+            Group {
+                let button = Button { showsAsk = true } label: {
+                    Label("Ask", systemImage: "sparkles")
+                }
+                // On the button: a toolbar ignores a style set inside its label.
+                if isToolbarTight {
+                    button.labelStyle(.iconOnly)
+                } else {
+                    button.labelStyle(.titleAndIcon)
+                }
             }
-            .labelStyle(.titleAndIcon)
             .disabled(store.entries.isEmpty)
             .help("Ask a question about all your recordings. Sends short excerpts to OpenAI.")
             .accessibilityLabel("Ask History")
@@ -327,7 +389,7 @@ struct HistoryPane: View {
     /// Type and Favorites Only at the top, where the old single choice was,
     /// then one submenu per filter and the sort. Each part is independent;
     /// what isn't at its default also shows as a token over the list.
-    private func showMenu(modelNames: [String]) -> some View {
+    private func showMenu(modelNames: [String], apps: [RecordingHistoryEntry.PasteDestination]) -> some View {
         Menu {
             Picker("Type", selection: $filter.kind) {
                 ForEach(HistoryFilter.Kind.allCases) { Text($0.title).tag($0) }
@@ -353,6 +415,13 @@ struct HistoryPane: View {
             }
             .pickerStyle(.menu)
             .disabled(modelNames.isEmpty)
+            Picker("Pasted Into", selection: $filter.app) {
+                Text("Any App").tag(RecordingHistoryEntry.PasteDestination?.none)
+                Divider()
+                ForEach(apps, id: \.bundleID) { Text($0.name).tag(RecordingHistoryEntry.PasteDestination?.some($0)) }
+            }
+            .pickerStyle(.menu)
+            .disabled(apps.isEmpty)
             Picker("Status", selection: $filter.status) {
                 ForEach(HistoryFilter.Status.allCases) { Text($0.title).tag($0) }
             }
@@ -379,6 +448,8 @@ struct HistoryPane: View {
     }
 
     // MARK: - Selection
+
+    private var showsSelectionBar: Bool { isSelecting || selectionExport.takesBar }
 
     private static func ids(in sections: [HistorySection]) -> [UUID] {
         sections.flatMap(\.entries).map(\.id)
@@ -407,12 +478,16 @@ struct HistoryPane: View {
                 // keys carry on from the row just clicked.
                 keyboardCursor.id = entry.id
                 isListFocused = true
+            },
+            onShowApp: { app in
+                filter.app = pastedIntoApps.first { $0.bundleID == app.bundleID } ?? app
             }
         )
     }
 
     private func beginSelecting() {
         guard !isSelecting else { return }
+        selectionExport.dismiss()
         player.stop()
         rowSelection.clear()
         isSelecting = true
@@ -427,7 +502,14 @@ struct HistoryPane: View {
         store.entries.filter { rowSelection.contains($0.id) }
     }
 
-    /// Same glass capsule, elevation and position as `UndoDeletionToast`.
+    /// The selection in the order the list shows it.
+    private func selectedEntries(orderedBy visibleIDs: [UUID]) -> [RecordingHistoryEntry] {
+        let byID = Dictionary(selectedEntries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return visibleIDs.compactMap { byID[$0] }
+    }
+
+    /// Same glass capsule, elevation and position as `UndoDeletionToast`. An
+    /// export takes the buttons' place while it runs and to say how it went.
     private func selectionBar(visibleIDs: [UUID]) -> some View {
         let selected = selectedEntries
         let count = rowSelection.count
@@ -443,6 +525,8 @@ struct HistoryPane: View {
             .disabled(allVisibleSelected)
             .keyboardShortcut("a", modifiers: .command)
             .help("Select every recording shown")
+
+            SelectionExportMenu(entries: selectedEntries(orderedBy: visibleIDs), export: selectionExport)
 
             Button {
                 copySelection(selected)
@@ -475,16 +559,22 @@ struct HistoryPane: View {
             .accessibilityAddTraits(.updatesFrequently)
         // Titles where they fit; at the narrowest window the same buttons as
         // glyphs (each keeps its title as tooltip and VoiceOver name).
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.s4) {
-                countLabel
-                Spacer(minLength: Space.s4)
-                buttons().labelStyle(.titleOnly)
-            }
-            HStack(spacing: Space.s3) {
-                countLabel
-                Spacer(minLength: Space.s3)
-                buttons().labelStyle(.iconOnly)
+        return Group {
+            if selectionExport.takesBar {
+                SelectionExportStatus(export: selectionExport)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s4) {
+                        countLabel
+                        Spacer(minLength: Space.s4)
+                        buttons().labelStyle(.titleOnly)
+                    }
+                    HStack(spacing: Space.s3) {
+                        countLabel
+                        Spacer(minLength: Space.s3)
+                        buttons().labelStyle(.iconOnly)
+                    }
+                }
             }
         }
         .buttonTier(.secondary)
@@ -578,6 +668,9 @@ struct HistoryPane: View {
                 guard let id = revealID else { return }
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
+                // Again: a popover or sheet that was closing as `reveal` ran
+                // hands focus back to its own opener.
+                isListFocused = true
                 withAnimation(motion.select) { proxy.scrollTo(id, anchor: .top) }
                 revealID = nil
             }
@@ -587,7 +680,7 @@ struct HistoryPane: View {
     /// keys typed into a text field in a popover opened from a row (Ask AI,
     /// Rename Speakers), as that field sits under the list: there the list
     /// itself is not focused, and the key must reach the field.
-    private var listTakesKeys: Bool { isListFocused && !isSelecting }
+    private var listTakesKeys: Bool { isListFocused && !isSelecting && dayCalendar == nil }
 
     private func moveKeyboardSelection(by delta: Int, over visibleIDs: [UUID]) -> KeyPress.Result {
         guard listTakesKeys else { return .ignored }
@@ -647,18 +740,55 @@ struct HistoryPane: View {
         }
     }
 
+    // MARK: - Matches
+
+    /// ⌘G and ⇧⌘G: the next or previous match in the open recording's
+    /// transcript, whichever tab it is on. With none open, or none of the
+    /// matches in its transcript, opens the first result whose transcript has
+    /// one, which then shows its first match by itself.
+    private func stepMatch(by delta: Int) {
+        guard isSearching, !isSelecting else { return }
+        let entries = visibleEntries
+        func hasMatch(_ entry: RecordingHistoryEntry) -> Bool {
+            !entry.transcriptIsPlaceholder && entry.transcriptVariants.contains {
+                HistorySearch.hasMatch(
+                    in: SpeakerRelabeler.apply(names: entry.speakerNames ?? [:], to: $0.text),
+                    query: searchQuery
+                )
+            }
+        }
+        if let open = entries.first(where: { $0.id == expandedID }), hasMatch(open) {
+            if !transcriptMatches.isStepping(open.id, query: searchQuery) {
+                // Not drawn since this search began: further down the list, or
+                // on another tab. Drawn, it shows its first match by itself.
+                insightTabs[open.id] = .transcript
+                transcriptMatches.reveal(open.id)
+            } else if (insightTabs[open.id] ?? .transcript) == .transcript {
+                transcriptMatches.step(by: delta)
+            } else {
+                insightTabs[open.id] = .transcript
+                transcriptMatches.scrollToCurrent()
+            }
+        } else if let first = entries.first(where: hasMatch) {
+            insightTabs[first.id] = .transcript
+            transcriptMatches.reveal(first.id)
+            withAnimation(motion.layout) { expandedID = first.id }
+        }
+    }
+
     // MARK: - Ask
 
-    /// Opens a recording an answer cited: shown (clearing a search or filter
-    /// that hid it), opened, under the arrow keys, and scrolled to.
-    private func reveal(_ id: UUID) {
+    /// Goes to a recording an answer cited or a day was picked for: shown
+    /// (clearing a search or filter that hid it), opened unless `opensRow` is
+    /// false, under the arrow keys, and scrolled to.
+    private func reveal(_ id: UUID, opensRow: Bool = true) {
         guard store.entries.contains(where: { $0.id == id }) else { return }
         if isSelecting { endSelecting() }
         if !visibleIDs.contains(id) {
             searchQuery = ""
             filter = HistoryFilter()
         }
-        withAnimation(motion.layout) { expandedID = id }
+        if opensRow { withAnimation(motion.layout) { expandedID = id } }
         keyboardCursor.id = id
         isListFocused = true
         revealID = id
@@ -681,16 +811,16 @@ struct HistoryPane: View {
     @ViewBuilder
     private var noResultsState: some View {
         if isSearching {
-            LibraryEmptyState(
-                systemImage: "magnifyingglass",
-                title: "No results for “\(searchQuery)”",
-                message: filter.narrows
-                    ? "Searched only the recordings your filters show."
-                    : "Search looks at transcripts, speaker names, the model and the date."
-            ) {
-                Button("Clear Search") { searchQuery = "" }
-                    .buttonTier(.secondary)
-            }
+            HistoryNoMatchesState(
+                query: searchQuery,
+                isFiltered: filter.narrows,
+                offersAsk: store.entries.contains { !$0.transcriptIsPlaceholder },
+                onAsk: {
+                    ask.ask(searchQuery, in: store.entries)
+                    showsAsk = true
+                },
+                onClear: { searchQuery = "" }
+            )
         } else if narrowsByTypeOnly {
             let favorites = filter.favoritesOnly
             let type = filter.kind == .all ? "recordings" : filter.kind.title.lowercased()
@@ -729,7 +859,10 @@ private struct HistoryFilterTokens: View {
         HStack(spacing: Space.s3) {
             Spacer(minLength: 0)
             ForEach(tokens) { token in
-                HistoryFilterToken(label: token.label) {
+                HistoryFilterToken(
+                    label: token.label,
+                    appBundleID: token.part == .app ? filter.app?.bundleID : nil
+                ) {
                     filter = filter.resetting(token.part)
                 }
             }
@@ -748,11 +881,14 @@ private struct HistoryFilterTokens: View {
 /// One removable filter: its label and an ✕, the whole capsule the button.
 private struct HistoryFilterToken: View {
     let label: String
+    /// Draws this app's icon before the label.
+    let appBundleID: String?
     let remove: () -> Void
 
     var body: some View {
         Button(action: remove) {
             HStack(spacing: Space.s2) {
+                if let appBundleID { AppIconView(bundleID: appBundleID) }
                 Text(label)
                     .typo(.caption)
                     .lineLimit(1)

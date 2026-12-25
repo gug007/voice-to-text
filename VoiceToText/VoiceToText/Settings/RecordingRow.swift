@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// History's selection hooks for one row: Select…'s multi-select, and the
-/// keyboard selection the arrow keys move. Nil in Conversations, which has
-/// neither, so its rows keep every click they always had.
+/// History's hooks for one row: Select…'s multi-select, the keyboard selection
+/// the arrow keys move, and the filter its app sets. Nil in Conversations,
+/// which has none of them, so its rows keep every click they always had.
 struct RecordingRowSelection {
     let isSelecting: Bool
     let isSelected: Bool
@@ -17,6 +17,8 @@ struct RecordingRowSelection {
     var isCurrent: () -> Bool = { false }
     /// A plain click on the row's top line: puts the arrow keys on this row.
     var onClick: () -> Void = {}
+    /// A click on the app in the row's meta line: shows only takes pasted there.
+    var onShowApp: ((RecordingHistoryEntry.PasteDestination) -> Void)? = nil
 }
 
 // MARK: - Row date
@@ -227,16 +229,15 @@ struct RecordingRow: View {
             HStack(alignment: .center, spacing: Space.s5) {
                 if let selection, selection.isSelecting {
                     selectionCheckbox(selection)
-                } else {
-                    IconButton(
-                        isPlaying ? "pause.fill" : "play.fill",
-                        label: isPlaying
-                            ? "Pause playback"
-                            : isLoadedInPlayer
-                                ? "Resume playback"
-                                : "Play recording from \(RecordingDateFormat.rowLabel(entry.createdAt))",
-                        tint: isPlaying || isLoadedInPlayer ? Palette.ink : nil,
-                        action: onPlay
+                } else if videoURL == nil {
+                    playButton(symbol: "play.fill")
+                }
+                if let videoURL {
+                    ScreenVideoThumbnail(
+                        url: videoURL,
+                        label: "Watch screen video from \(RecordingDateFormat.rowLabel(entry.createdAt))",
+                        isInteractive: !isSelecting,
+                        action: thumbnailClicked
                     )
                 }
 
@@ -309,6 +310,9 @@ struct RecordingRow: View {
                     Button(isExpanded ? "Close recording" : "Open recording", action: toggleExpanded)
                 }
                 Button(entry.isFavorited ? "Remove from Favorites" : "Add to Favorites", action: onToggleFavorite)
+                if let app = entry.pastedInto, let onShowApp = selection?.onShowApp {
+                    Button(Self.showAppTitle(app)) { onShowApp(app) }
+                }
                 if !isInFlight {
                     Button("Delete recording", role: .destructive, action: onDelete)
                 }
@@ -335,6 +339,23 @@ struct RecordingRow: View {
         .onDisappear { copyResetTask?.cancel() }
     }
 
+    private var videoURL: URL? { RecordingHistoryStore.shared.videoURL(for: entry) }
+
+    /// The audio's play button: the head of a row, or beside its actions where
+    /// the video's thumbnail has that place.
+    private func playButton(symbol: String) -> some View {
+        IconButton(
+            isPlaying ? "pause.fill" : symbol,
+            label: isPlaying
+                ? "Pause playback"
+                : isLoadedInPlayer
+                    ? "Resume playback"
+                    : "Play recording from \(RecordingDateFormat.rowLabel(entry.createdAt))",
+            tint: isPlaying || isLoadedInPlayer ? Palette.ink : nil,
+            action: onPlay
+        )
+    }
+
     // MARK: - Summary (the closed row)
 
     /// The two lines every row shows. When the row can open, they are the
@@ -351,6 +372,7 @@ struct RecordingRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(isExpanded ? "Closes this recording" : expandHint)
+            .overlayPreferenceValue(PastedIntoBounds.self) { pastedIntoButton(at: $0) }
         } else {
             lines
         }
@@ -368,14 +390,23 @@ struct RecordingRow: View {
     /// do anywhere else on the row (the text is a button, so the row's own
     /// modifier taps never see them).
     private func summaryClicked() {
+        if !selectedByModifier() { toggleExpanded() }
+    }
+
+    private func thumbnailClicked() {
+        if !selectedByModifier() { watchVideo() }
+    }
+
+    private func selectedByModifier() -> Bool {
         let flags = NSEvent.modifierFlags
         if let selection, flags.contains(.command) {
             selection.onToggle()
         } else if let selection, flags.contains(.shift) {
             selection.onExtend()
         } else {
-            toggleExpanded()
+            return false
         }
+        return true
     }
 
     /// "19:08  🎙 6 sec · GPT Transcribe · OpenAI  [☑ 3 action items]".
@@ -395,11 +426,17 @@ struct RecordingRow: View {
                         .font(Typo.micro)
                         .accessibilityLabel((entry.source ?? .dictation).displayName)
                 }
-                Text(metaLine)
-                    .typo(.caption)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if let app = entry.pastedInto {
+                    metaLine(pastedInto: app)
+                } else {
+                    Text(metaLine)
+                        .typo(.caption)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        // The thumbnail shows it; VoiceOver is told.
+                        .accessibilityLabel(entry.videoFileName == nil ? metaLine : "with screen video, \(metaLine)")
+                }
             }
             .foregroundStyle(faintInk)
             .help(metaLine)
@@ -407,22 +444,101 @@ struct RecordingRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "31 min · Screen video · 3 action items · GPT Transcribe · OpenAI", most useful first so
+    /// `metaLine` drawn with the app as its icon and name: "48 sec · ▣ Slack ·
+    /// GPT Transcribe · OpenAI". On a narrow row the model gives way first:
+    /// cut short, then left out.
+    private func metaLine(pastedInto app: RecordingHistoryEntry.PasteDestination) -> some View {
+        ViewThatFits(in: .horizontal) {
+            if let model = modelMetaPart {
+                metaLine(pastedInto: app, model: model)
+            }
+            metaLine(pastedInto: app, model: nil)
+        }
+        .typo(.caption)
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+
+    private func metaLine(pastedInto app: RecordingHistoryEntry.PasteDestination, model: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+            Text(leadingMetaParts.joined(separator: " · "))
+                .monospacedDigit()
+                .layoutPriority(2)
+            metaSeparator
+            HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+                AppIconView(bundleID: app.bundleID)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                Text(app.name)
+            }
+            .anchorPreference(key: PastedIntoBounds.self, value: .bounds) { $0 }
+            .layoutPriority(1)
+            if let model {
+                metaSeparator
+                Text(model)
+                    .frame(minWidth: 60, idealWidth: 60, maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var metaSeparator: some View {
+        Text("·")
+            .layoutPriority(2)
+            .accessibilityHidden(true)
+    }
+
+    /// The click target over the app in the meta line. It lies over the
+    /// button that opens the row, as a button inside that button's label
+    /// would never get the click.
+    @ViewBuilder
+    private func pastedIntoButton(at bounds: Anchor<CGRect>?) -> some View {
+        if let bounds, let app = entry.pastedInto, let selection, let onShowApp = selection.onShowApp {
+            GeometryReader { proxy in
+                let frame = proxy[bounds].insetBy(dx: -Space.s1, dy: -Space.s1)
+                Button {
+                    // ⌘ and ⇧ still select the row, as anywhere else on it.
+                    if NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) {
+                        onShowApp(app)
+                    } else {
+                        summaryClicked()
+                    }
+                } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help(Self.showAppTitle(app))
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+            }
+            // The row's text names the app, and its VoiceOver actions filter.
+            .accessibilityHidden(true)
+        }
+    }
+
+    private static func showAppTitle(_ app: RecordingHistoryEntry.PasteDestination) -> String {
+        "Show only takes pasted into \(app.name)"
+    }
+
+    /// "31 min · 3 action items · GPT Transcribe · OpenAI", with the app a take
+    /// was pasted into before the model: most useful first, so
     /// a narrow row loses the provider, not the count; the kind is the glyph
     /// (VoiceOver names it) and the whole line is the tooltip. A row without
     /// a transcript leaves its model out — the notice names it where it can
     /// be acted on.
     private var metaLine: String {
+        (leadingMetaParts + [entry.pastedInto?.name, modelMetaPart].compactMap { $0 }).joined(separator: " · ")
+    }
+
+    /// The meta line up to the app and the model.
+    private var leadingMetaParts: [String] {
         var parts = [Self.durationLabel(entry.durationSeconds)]
-        if entry.videoFileName != nil { parts.append("Screen video") }
         if let count = entry.actionItems?.items.count, count > 0 {
             parts.append(count == 1 ? "1 action item" : "\(count) action items")
         }
-        if !entry.transcriptIsPlaceholder, let model = modelLabel {
-            parts.append(model)
-        }
-        return parts.joined(separator: " · ")
+        return parts
     }
+
+    private var modelMetaPart: String? { entry.transcriptIsPlaceholder ? nil : modelLabel }
 
     /// "6 sec", "31 min", "1 h 05 min" — words, so a length never reads as
     /// a clock time beside the row's own time.
@@ -436,7 +552,9 @@ struct RecordingRow: View {
 
     /// "GPT Transcribe · OpenAI" or "Parakeet TDT v3 · On this Mac" — the
     /// Models pane's spelling, so a cloud model always says where audio went.
-    private var modelLabel: String? {
+    private var modelLabel: String? { Self.modelLabel(for: entry) }
+
+    static func modelLabel(for entry: RecordingHistoryEntry) -> String? {
         if let id = entry.modelId, let model = ModelCatalog.model(for: id) {
             return model.nameWithSource
         }
@@ -534,7 +652,7 @@ struct RecordingRow: View {
 
     // MARK: - Actions
 
-    /// ⋯ · screen video, on a row that has one · star · Copy · disclosure. All
+    /// ⋯ · the audio, on a row whose head is its video · star · Copy · disclosure. All
     /// but ⋯ are always shown, the star as an outline or filled; ⋯ appears on hover, keyboard focus or an
     /// open row (its slot is kept, so columns line up down the list).
     /// Everything is also in the context menu and the VoiceOver actions. A row
@@ -567,8 +685,8 @@ struct RecordingRow: View {
                     .popover(isPresented: $showCustomPromptFromMenu, arrowEdge: .bottom) {
                         customPromptPopover { showCustomPromptFromMenu = false }
                     }
-                if entry.videoFileName != nil {
-                    IconButton("play.rectangle", label: "Watch screen video", action: watchVideo)
+                if videoURL != nil {
+                    playButton(symbol: "headphones")
                 }
                 IconToggle(
                     isOn: Binding(get: { entry.isFavorited }, set: { _ in onToggleFavorite() }),
@@ -769,6 +887,7 @@ struct RecordingRow: View {
     }
 
     private func deleteVideo() {
+        if let videoURL { ScreenVideoThumbnails.shared.forget(videoURL) }
         RecordingHistoryStore.shared.removeVideo(entryID: entry.id)
     }
 
@@ -787,25 +906,28 @@ struct RecordingRow: View {
         }
     }
 
-    /// Spinner, plus "3/8" for a long recording, while this row re-transcribes.
+    /// A spinner while this row re-transcribes; how far along is said under
+    /// the row (`regenerateDetail`).
     private var regenerateProgress: some View {
-        HStack(spacing: Space.s2) {
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.7)
-                .frame(width: Space.s6, height: Space.s6)
-            if regenerator.totalChunks > 1 {
-                Text("\(regenerator.transcribedChunks)/\(regenerator.totalChunks)")
-                    .typo(.mono)
-                    .contentTransition(.numericText())
-                    .foregroundStyle(faintInk)
-            }
-        }
-        .frame(minHeight: FormMetrics.iconButton)
-        .padding(.horizontal, Space.s2)
-        .help("Transcribing again…")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Transcribing again")
+        ProgressView()
+            .controlSize(.small)
+            .scaleEffect(0.7)
+            .frame(width: Space.s6, height: Space.s6)
+            .frame(minHeight: FormMetrics.iconButton)
+            .padding(.horizontal, Space.s2)
+            .help(regenerator.progress.detail.map { "Transcribing again. \($0)" } ?? "Transcribing again…")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Transcribing again")
+            .accessibilityValue(regenerator.progress.detail ?? "")
+    }
+
+    /// "Transcribing again · About 4 minutes left" for a long recording.
+    private func regenerateDetail(_ detail: String) -> some View {
+        Text("\(entry.transcriptIsPlaceholder ? "Transcribing" : "Transcribing again") · \(detail)")
+            .typo(.caption)
+            .monospacedDigit()
+            .foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Detail (under the closed row)
@@ -815,9 +937,10 @@ struct RecordingRow: View {
     @ViewBuilder
     private var detailSection: some View {
         let downloading = isRegenerating ? regenerator.downloadingModelID : nil
+        let regenDetail = isRegenerating ? regenerator.progress.detail : nil
         let regenFailure = regenerator.failure.flatMap { $0.id == entry.id ? $0.message : nil }
         let showsRecovery = entry.transcriptIsPlaceholder && !isInFlight && !isRegenerating
-        if showsOpenContent || showsRecovery || downloading != nil || regenFailure != nil || !failedKinds.isEmpty {
+        if showsOpenContent || showsRecovery || downloading != nil || regenDetail != nil || regenFailure != nil || !failedKinds.isEmpty {
             VStack(alignment: .leading, spacing: Space.s4) {
                 if showsOpenContent {
                     openContent
@@ -828,6 +951,9 @@ struct RecordingRow: View {
                 }
                 if let downloading {
                     modelDownloadNotice(downloading)
+                }
+                if let regenDetail {
+                    regenerateDetail(regenDetail)
                 }
                 insightFailures
                 if let regenFailure {
@@ -981,9 +1107,9 @@ struct RecordingRow: View {
                         .help("Hide this message")
                     // A missing API key is the one failure this row cannot fix.
                     if !insights.hasAPIKey {
-                        Button("Open Cloud") { SettingsRouter.shared.pendingSection = .cloud }
+                        Button("Open Models") { SettingsRouter.shared.showAPIKey(of: .openAI) }
                             .buttonStyle(TextLinkButtonStyle(font: Typo.captionMedium))
-                            .help("Open Cloud settings to add an OpenAI API key")
+                            .help("Open Models to add an OpenAI API key")
                     }
                 }
             }
@@ -1027,12 +1153,14 @@ struct RecordingRow: View {
     @ViewBuilder
     private var transcriptSection: some View {
         let lineLimit = isConversation ? Self.openTranscriptLineLimit : nil
+        let steppedID = steppedTranscriptID
         if entry.hasAlternateTranscripts {
             VStack(alignment: .leading, spacing: Space.s4) {
                 ForEach(entry.transcriptVariants) { variant in
                     TranscriptBlockView(
                         text: displayText(variant.text),
                         highlight: highlight,
+                        steppedRecordingID: variant.id == steppedID ? entry.id : nil,
                         collapsedLineLimit: lineLimit,
                         header: TranscriptBlockView.Header(
                             label: modelLabel(for: variant),
@@ -1046,10 +1174,19 @@ struct RecordingRow: View {
             TranscriptBlockView(
                 text: entry.displayTranscript,
                 highlight: highlight,
+                steppedRecordingID: steppedID == nil ? nil : entry.id,
                 collapsedLineLimit: lineLimit,
                 header: nil
             )
         }
+    }
+
+    /// The version ⌘G steps through while searching: the current one, or when
+    /// only an older version has the words, the first that does.
+    private var steppedTranscriptID: UUID? {
+        guard HistorySearch.isActive(highlight) else { return nil }
+        guard entry.hasAlternateTranscripts else { return entry.id }
+        return entry.transcriptVariants.first { HistorySearch.hasMatch(in: displayText($0.text), query: highlight) }?.id
     }
 
     private var transcribingNotice: some View {
@@ -1400,6 +1537,16 @@ struct RecordingRow: View {
     }
 }
 
+// MARK: - Pasted into
+
+/// Where the meta line drew the app a take was pasted into.
+private struct PastedIntoBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
 // MARK: - Transcript block
 
 /// One transcript: selectable text, clamped to `collapsedLineLimit` lines with
@@ -1409,6 +1556,9 @@ struct TranscriptBlockView: View {
     let text: String
     /// History's live search query; matches are washed in the accent.
     var highlight: String = ""
+    /// The recording whose matches are stepped through in this transcript; nil
+    /// when they aren't (`steppedMatches`).
+    var steppedRecordingID: UUID? = nil
     var collapsedLineLimit: Int? = 3
     let header: Header?
 
@@ -1497,6 +1647,13 @@ struct TranscriptBlockView: View {
             .background {
                 if let collapsedLineLimit { truncationProbe(collapsedLineLimit) }
             }
+            .steppedMatches(
+                recordingID: steppedRecordingID,
+                text: text,
+                query: highlight,
+                isClamped: collapsedLineLimit != nil && !expanded,
+                onHiddenMatch: { expanded = true }
+            )
 
         if isTruncated || expanded {
             ShowMoreButton(expanded: expanded) {
@@ -1513,6 +1670,9 @@ struct TranscriptBlockView: View {
             measuringText(lineLimit: limit + 1) { overflowHeight = $0 }
             measuringText(lineLimit: limit) { clampedHeight = $0 }
         }
+        // `steppedMatches` finds matches in the layout of the text above, and
+        // must not be handed these copies' instead.
+        .transformPreference(Text.LayoutKey.self) { $0 = [] }
         .hidden()
         .accessibilityHidden(true)
     }

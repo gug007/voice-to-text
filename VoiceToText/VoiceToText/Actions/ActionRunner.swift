@@ -8,7 +8,7 @@ nonisolated enum ActionRunnerError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .noAPIKey:
-            return "Actions need an OpenAI API key. Add one in Settings → Cloud."
+            return "Actions need an OpenAI API key. Add one in Settings → Models."
         case .requestFailed(let message):
             return message
         case .emptyResult:

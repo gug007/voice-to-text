@@ -8,7 +8,6 @@ struct ActionsPane: View {
     @Bindable private var store = ActionsStore.shared
     @Bindable private var keyStore = OpenAIAPIKeyStore.shared
     @Bindable private var credit = CloudCreditStatus.shared
-    var onShowCloudSettings: () -> Void = {}
 
     @State private var editorDraft: ActionEditorDraft?
     @State private var isShowingKeyEntry = false
@@ -145,12 +144,16 @@ struct ActionsPane: View {
                 } else {
                     StatusLabel(level: .ready, text: "Connected")
                 }
-                Button("Manage Key") { onShowCloudSettings() }
+                Button("Manage Key") { showKeyInModels() }
                     .buttonTier(.secondary)
                     .controlSize(.small)
-                    .help("Test, replace or remove the OpenAI key in Cloud")
+                    .help("Test, replace or remove the OpenAI key in Models")
             }
         }
+    }
+
+    private func showKeyInModels() {
+        SettingsRouter.shared.showAPIKey(of: .openAI)
     }
 
     private var keyEntryPopover: some View {
@@ -163,9 +166,9 @@ struct ActionsPane: View {
                 isShowingKeyEntry = false
             })
 
-            Button("All Cloud Settings…") {
+            Button("Open Models") {
                 isShowingKeyEntry = false
-                onShowCloudSettings()
+                showKeyInModels()
             }
             .buttonStyle(TextLinkButtonStyle(font: Typo.caption))
         }

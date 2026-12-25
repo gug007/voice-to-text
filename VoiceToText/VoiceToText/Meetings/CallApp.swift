@@ -16,9 +16,13 @@ nonisolated struct CallApp: Equatable, Hashable, Sendable {
         case browser
     }
 
-    /// Stable key for the policy's bookkeeping.
+    /// Stable key for the policy's bookkeeping, and what `CallPromptSilence`
+    /// stores: never change one.
     let id: String
     let name: String
+    /// What people call it, where `name` is too long for the card's button:
+    /// "Teams", "Chrome".
+    var shortName: String?
     let kind: Kind
     /// Every bundle ID that means this app. The first one is its own, whose
     /// icon the card shows; any after it are other editions of the app, or
@@ -33,6 +37,10 @@ nonisolated struct CallApp: Equatable, Hashable, Sendable {
         }
     }
 
+    /// The call prompt's third button: "Never for Slack". A browser is named
+    /// too — it is the browser that is recognized, not the site the call is on.
+    var neverTitle: String { "Never for \(shortName ?? name)" }
+
     // MARK: Catalog
 
     /// Checked against what the HAL reports for each process capturing from
@@ -44,7 +52,7 @@ nonisolated struct CallApp: Equatable, Hashable, Sendable {
         // clients of their own; `identify` traces those to zoom.us.app.
         CallApp(id: "zoom", name: "Zoom", kind: .callApp, bundleIDs: ["us.zoom.xos"]),
         // New Teams, then classic.
-        CallApp(id: "teams", name: "Microsoft Teams", kind: .callApp, bundleIDs: ["com.microsoft.teams2", "com.microsoft.teams"]),
+        CallApp(id: "teams", name: "Microsoft Teams", shortName: "Teams", kind: .callApp, bundleIDs: ["com.microsoft.teams2", "com.microsoft.teams"]),
         // Seen, both. FaceTime's calls are carried by `avconferenced`, a
         // daemon with no app around it, so its own ID has to name FaceTime.
         CallApp(id: "facetime", name: "FaceTime", kind: .callApp, bundleIDs: ["com.apple.FaceTime", "com.apple.avconferenced"]),
@@ -55,12 +63,12 @@ nonisolated struct CallApp: Equatable, Hashable, Sendable {
         // Electron does its audio — huddles included.
         CallApp(id: "slack", name: "Slack", kind: .callApp, bundleIDs: ["com.tinyspeck.slackmacgap"]),
         // Seen, with its `com.google.Chrome.helper` processes.
-        CallApp(id: "chrome", name: "Google Chrome", kind: .browser, bundleIDs: ["com.google.Chrome"]),
+        CallApp(id: "chrome", name: "Google Chrome", shortName: "Chrome", kind: .browser, bundleIDs: ["com.google.Chrome"]),
         // Seen, both. Safari's media runs in WebKit's GPU process, which
         // lives in the system framework rather than in Safari.app.
         CallApp(id: "safari", name: "Safari", kind: .browser, bundleIDs: ["com.apple.Safari", "com.apple.WebKit.GPU"]),
         CallApp(id: "arc", name: "Arc", kind: .browser, bundleIDs: ["company.thebrowser.Browser"]),
-        CallApp(id: "edge", name: "Microsoft Edge", kind: .browser, bundleIDs: ["com.microsoft.edgemac"]),
+        CallApp(id: "edge", name: "Microsoft Edge", shortName: "Edge", kind: .browser, bundleIDs: ["com.microsoft.edgemac"]),
         // Seen.
         CallApp(id: "firefox", name: "Firefox", kind: .browser, bundleIDs: ["org.mozilla.firefox"]),
         CallApp(id: "brave", name: "Brave", kind: .browser, bundleIDs: ["com.brave.Browser"]),

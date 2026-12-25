@@ -200,6 +200,18 @@ struct MicrophoneSelectionHarness {
             "the system default clears both keys"
         )
         try expect(posts == 3, "and is announced too")
+
+        // A pick from a list goes by UID, against what the list was made from.
+        let snapshot = InputDeviceSnapshot(devices: [airPods, builtIn], defaultInputName: builtIn.name)
+        MicrophonePreference.select(uid: airPods.uid, from: snapshot, in: defaults)
+        try expect(MicrophonePreference.stored(in: defaults).uid == airPods.uid, "a listed device is pinned")
+        MicrophonePreference.select(uid: airPods.uid, from: snapshot, in: defaults)
+        try expect(posts == 4, "picking the current choice again changes nothing")
+        MicrophonePreference.select(uid: nb104.uid, from: snapshot, in: defaults)
+        MicrophonePreference.select(uid: builtIn.uid, from: nil, in: defaults)
+        try expect(MicrophonePreference.stored(in: defaults).uid == airPods.uid && posts == 4, "a device that isn't there can't be pinned")
+        MicrophonePreference.select(uid: nil, from: nil, in: defaults)
+        try expect(MicrophonePreference.stored(in: defaults).uid == nil && posts == 5, "the system default needs no snapshot")
     }
 
     // MARK: - Picker model

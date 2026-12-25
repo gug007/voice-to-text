@@ -21,6 +21,34 @@ How to keep this file:
 
 ## Unreleased
 
+### New
+- History shows which app each dictation was pasted into. Click it to see only takes from that app, or choose Pasted Into in the Show menu. The app's name stays on this Mac.
+- Searching History now shows how many matches an open transcript has. Step through them with the arrows, ⌘G or ⇧⌘G.
+- Jump to a day: the calendar button in History marks the days with recordings and takes you to the one you pick.
+- Export several recordings at once from Select…: one Markdown file, a file for each, their audio, or their screen videos.
+- Choose what Screen + Audio records: the display you start on, a particular display, or a single window. Live previews show what is on each.
+- Recordings with screen video now show a picture from the video in the list. Click it to watch.
+- While a conversation records, the sidebar shows its clock and level with Stop & Transcribe, whichever pane you're on.
+- "Never for Slack" on the call prompt stops suggestions for that app. Recording Options lists your call apps so you can change your mind.
+- You can ask for an update during a conversation: it installs and reopens the app once the conversation is saved and transcribed.
+- You can switch microphone from the menu bar, right under Dictation Model.
+
+### Improved
+- Cancel now sits at the left end of the Small and Medium dictation HUD and Finish at the right, so a slip can't throw a take away.
+- Actions that don't fit on the review card are now in a menu, such as "3 more", with their shortcuts, instead of scrolling out of sight.
+- API keys now live in Models: each provider's key, test and models are in one place, and the Cloud pane is gone. When Test finds a rejected key, Replace Key… is right beside it.
+- Transcribing a long recording now says about how much time is left, in Conversations, in History and on the floating card.
+- History shows how many recordings are still waiting for a transcript.
+- When a search finds nothing, you can hand the same words to Ask, and it says what will be sent before you click.
+- An empty History now shows your dictation shortcut, plus buttons to record a conversation or transcribe a file.
+- Setting a shortcut shows the keys as you hold them. If macOS already uses the combination, it says so and suggests a free one when it can.
+- The Microphone setting warns when recording from a Bluetooth headset will muffle the sound playing in it, and offers the Mac's own microphone in one click.
+- Choose what counts as a long take for "Review before pasting": 10, 15, 30 or 60 seconds.
+- The Language setting says "Detected automatically" when your model picks the language itself. The picker returns with a model that uses it.
+
+### Fixed
+- Pressing Esc to close a menu while you dictate no longer cancels the recording.
+
 ## 0.3.24 — 2026-12-22
 
 ### Fixed

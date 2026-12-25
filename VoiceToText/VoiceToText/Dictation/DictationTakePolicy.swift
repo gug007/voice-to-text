@@ -278,7 +278,7 @@ nonisolated enum DictationTakePolicy {
         /// "Choose Model": Settings → Models, for a take with no model on this
         /// Mac to fall back to.
         case chooseModel
-        /// "Check API Key": Settings → Cloud, for a key the provider refused.
+        /// "Check API Key": the provider's key in Models, for one the provider refused.
         case checkAPIKey
     }
 

@@ -155,7 +155,7 @@ struct StatusLabel: View {
 }
 
 /// A warning on a caption line: the triangle, what went wrong, then the ways
-/// out of it (Dismiss, Try Again, Open Cloud) beside it. For a failure under
+/// out of it (Dismiss, Try Again, Open Models) beside it. For a failure under
 /// the thing that failed — a History row's job, an Ask History question.
 struct WarningNote<Actions: View>: View {
     let message: String

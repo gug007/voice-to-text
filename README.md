@@ -99,11 +99,11 @@ Conversations is VoiceToText's meeting recorder.
 
 - **Mic + system audio.** Records your microphone and whatever your Mac plays, so it captures the other people on Zoom, Google Meet, Teams, FaceTime, Webex, Discord, or any other app. No bot joins the call.
 - **Start it three ways:** Start Recording in the Conversations pane, the menu bar item, or an optional **Conversation shortcut** (no default key; press to start, press again to stop and transcribe).
-- **Audio only, or screen + audio.** Off by default: choose **Screen + Audio** above the Start button, or turn on **Record Screen Video** in the menu bar, to also save a video of your screen. The pane, the floating HUD and the menu bar always say which one is recording. The video is an MP4 kept on your Mac beside the audio (about 1 GB an hour), and is never uploaded; watch, export or delete it from the recording's row. VoiceToText's own windows are left out of it, and with more than one display it films the one you start on. If the video can't go on, say because the disk is filling up, the audio still does.
+- **Audio only, or screen + audio.** Off by default: choose **Screen + Audio** above the Start button, or turn on **Record Screen Video** in the menu bar, to also save a video of your screen or of one window. The pane, the floating HUD and the menu bar always say which one is recording. The video is an MP4 kept on your Mac beside the audio (about 1 GB an hour), and is never uploaded; watch, export or delete it from the recording's row. VoiceToText's own windows are left out of it, and with more than one display it films the one you start on unless you choose another. If the video can't go on, say because the disk is filling up, the audio still does.
 - **Transcribed when you stop,** not live. Long recordings are split at quiet points and transcribed in parts. There's no pause.
 - **Or stop without transcribing.** **Stop & Save** — in the pane, on the floating HUD, and in the menu bar — keeps the audio and skips the transcript. The recording waits in History marked "Not transcribed yet"; transcribe it there whenever you like, with any model. The shortcut always stops and transcribes.
 - **Its own model.** Conversations and uploads have a separate Transcription model setting (default: same as dictation). Live models aren't offered here.
-- **Upload a file.** Choose **Upload File…** or drag one audio or video file onto the pane — anything macOS can read, such as MP3, M4A, WAV, AIFF, FLAC, MP4, or MOV. With the default local model it's transcribed on your Mac. History keeps the extracted audio, not the original video.
+- **Upload a file.** Choose **Transcribe File…** or drag one audio or video file onto the pane — anything macOS can read, such as MP3, M4A, WAV, AIFF, FLAC, MP4, or MOV. With the default local model it's transcribed on your Mac. History keeps the extracted audio, not the original video.
 - **Speaker labels.** Only with the cloud model GPT-4o Transcribe Diarize (OpenAI key, $0.36/hr). Turns are labeled Speaker 1, Speaker 2…; use **Name speakers** to rename them, and the names carry into copies, AI insights, and search. Local models produce one unlabeled transcript.
 - **Crash-safe.** Audio is written to disk as it records. If the app quits unexpectedly, the recording appears in History on the next launch; use Regenerate to transcribe it.
 - Needs **Screen Recording** permission, because that's how macOS provides system audio. The screen itself is recorded only when you choose Screen + Audio.
@@ -111,12 +111,12 @@ Conversations is VoiceToText's meeting recorder.
 ### History
 
 - Every dictation and every conversation or upload is saved on your Mac with its audio and transcript, in `~/Library/Application Support/VoiceToText/History`.
-- Dictations are saved by default. Turn off **Save recordings** in History to stop saving them; takes you cancel in review are removed once the few-second Undo passes. Conversations and uploads are always saved.
-- **Search transcripts** finds text across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, and date.
+- Dictations are saved by default. Turn off **Save New Dictations** in History to stop saving them; takes you cancel in review are removed once the few-second Undo passes. Conversations and uploads are always saved.
+- **Search transcripts** finds text across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, date, and the app a dictation was pasted into.
 - Favorite, play, copy, or delete with a 5-second Undo (`⌘Z`). **Clear All** is undoable too.
 - **Regenerate** any recording with any of the 17 models and keep each version side by side.
 - History keeps your newest 200 dictations, removing older ones with their audio. Favorites, conversations, uploads, and recordings with AI insights or speaker names are never removed automatically.
-- There's no export, sharing, sync, or transcript editing — copy to the clipboard to take text elsewhere.
+- **Export** a recording as Markdown, plain text, audio, or its screen video, or several at once with **Select…**. There's no sharing, sync, or transcript editing.
 
 ### AI insights
 

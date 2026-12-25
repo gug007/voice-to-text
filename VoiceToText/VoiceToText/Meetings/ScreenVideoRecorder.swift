@@ -3,7 +3,7 @@ import Foundation
 import OSLog
 import ScreenCaptureKit
 
-/// Films a display for a conversation that records screen video.
+/// Films a display, or one window, for a conversation that records screen video.
 ///
 /// A capture of its own beside `MeetingRecorder`'s, rather than a second output
 /// on that one: what ends a picture — an unplugged display, the user stopping
@@ -19,34 +19,42 @@ nonisolated final class ScreenVideoRecorder: NSObject, SCStreamDelegate, @unchec
     private let lock = NSLock()
     private var stream: SCStream?
     private var hasStopped = false
+    /// The window being filmed, when it isn't a display.
+    private let window: PickedWindow?
 
-    private init(writer: ScreenVideoWriter) {
-        self.writer = writer
+    /// What to film.
+    enum Subject: Sendable {
+        /// The first display there is when it's nil or gone.
+        case display(CGDirectDisplayID?)
+        case window(PickedWindow)
     }
 
-    /// Starts filming to `url`. `displayID` is the display to film; the first
-    /// one there is when it's nil or gone. `onEndedEarly` is called if the
-    /// video stops on its own; the screen is no longer being filmed by then.
+    private init(writer: ScreenVideoWriter, window: PickedWindow?) {
+        self.writer = writer
+        self.window = window
+    }
+
+    /// Starts filming `subject` to `url`. `onEndedEarly` is called if the
+    /// video stops on its own; nothing is being filmed any longer by then.
+    /// `onWindowHidden` is called with true when the chosen window has given
+    /// no picture since the start, and with false once it does.
     static func start(
         url: URL,
-        displayID: CGDirectDisplayID?,
+        subject: Subject,
         audioSampleRate: Int,
-        onEndedEarly: @escaping @MainActor @Sendable (Error) -> Void
+        onEndedEarly: @escaping @MainActor @Sendable (Error) -> Void,
+        onWindowHidden: @escaping @MainActor @Sendable (Bool) -> Void
     ) async throws -> ScreenVideoRecorder {
-        let content: SCShareableContent
-        do {
-            content = try await SCShareableContent.current
-        } catch {
-            AppLog.audio.error("Screen video found nothing to film: \(error.localizedDescription, privacy: .public)")
-            throw ScreenVideoError.captureUnavailable
+        let filter: SCContentFilter
+        var window: PickedWindow?
+        switch subject {
+        case .display(let id):
+            filter = try await displayFilter(id)
+        case .window(let picked):
+            guard picked.isOpen else { throw ScreenVideoError.windowClosed }
+            filter = picked.filter
+            window = picked
         }
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
-            throw ScreenVideoError.captureUnavailable
-        }
-        // VoiceToText's own windows stay out of the picture: the floating card
-        // would sit over every minute of it.
-        let ownApp = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        let filter = SCContentFilter(display: display, excludingApplications: ownApp, exceptingWindows: [])
         let format = ScreenVideoFormat(
             pointSize: filter.contentRect.size,
             scale: CGFloat(filter.pointPixelScale)
@@ -59,11 +67,21 @@ nonisolated final class ScreenVideoRecorder: NSObject, SCStreamDelegate, @unchec
         config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         config.showsCursor = true
+        if window != nil {
+            // The video keeps the size it starts at; a window resized under it
+            // is scaled to fit, never cropped or stretched.
+            config.scalesToFit = true
+            config.preservesAspectRatio = true
+            config.ignoreShadowsSingleWindow = true
+            config.ignoreGlobalClipSingleWindow = true
+            config.shouldBeOpaque = true
+        }
         // The writer holds on to the last frame, and a busy encoder to more.
         config.queueDepth = 6
 
         let recorder = ScreenVideoRecorder(
-            writer: try ScreenVideoWriter(url: url, format: format, audioSampleRate: audioSampleRate)
+            writer: try ScreenVideoWriter(url: url, format: format, audioSampleRate: audioSampleRate),
+            window: window
         )
         recorder.writer.onEndedEarly = { [weak recorder] error in
             guard let recorder else { return }
@@ -91,8 +109,45 @@ nonisolated final class ScreenVideoRecorder: NSObject, SCStreamDelegate, @unchec
             await recorder.writer.discard()
             throw ScreenVideoError.captureStopped
         }
+        recorder.watchWindow(onHidden: onWindowHidden)
         AppLog.audio.info("Screen video started at \(format.width)×\(format.height)")
         return recorder
+    }
+
+    /// VoiceToText's own windows stay out of the picture: the floating card
+    /// would sit over every minute of it.
+    private static func displayFilter(_ displayID: CGDirectDisplayID?) async throws -> SCContentFilter {
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.current
+        } catch {
+            AppLog.audio.error("Screen video found nothing to film: \(error.localizedDescription, privacy: .public)")
+            throw ScreenVideoError.captureUnavailable
+        }
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+            throw ScreenVideoError.captureUnavailable
+        }
+        return SCContentFilter(display: display, excludingOwnWindowsIn: content)
+    }
+
+    /// A closed window needn't end its capture, which would leave the last
+    /// frame standing for the rest of the conversation. So it is looked for.
+    /// One minimized or hidden all along gives no picture until it is back,
+    /// which has to be said while there is still something to do about it.
+    private func watchWindow(onHidden: @escaping @MainActor @Sendable (Bool) -> Void) {
+        guard let window else { return }
+        Task.detached { [weak self] in
+            var isHidden = false
+            for look in 1... {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !self.lock.withLock({ self.hasStopped }) else { return }
+                guard window.isOpen else { return self.writer.captureStopped(.windowClosed) }
+                // The first picture can take a moment.
+                guard look > 1, self.writer.hasPicture == isHidden else { continue }
+                isHidden.toggle()
+                await onHidden(isHidden)
+            }
+        }
     }
 
     /// A piece of the conversation's audio, for the soundtrack. From any thread.
@@ -138,6 +193,6 @@ nonisolated final class ScreenVideoRecorder: NSObject, SCStreamDelegate, @unchec
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         AppLog.audio.error("Screen video capture stopped with error: \(error.localizedDescription, privacy: .public)")
-        writer.captureStopped()
+        writer.captureStopped(window?.isOpen == false ? .windowClosed : .captureStopped)
     }
 }

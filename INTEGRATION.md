@@ -258,8 +258,8 @@ open -g voicetotext://cancel
 - VoiceToText needs **Microphone** and **Accessibility** permissions (it prompts on first use).
 - "Review before paste" is set to Always by default: after recording, a small panel
   appears to confirm/edit before the text is pasted. Press the hotkey (or send `toggle`
-  again) to confirm. In VoiceToText → Settings you can review only takes longer than
-  15 seconds, or never.
+  again) to confirm. In VoiceToText → Settings you can review only long takes (over
+  10, 15, 30 or 60 seconds), or never.
 - If you ship your own build of VoiceToText with a different bundle id (e.g. the
   `*.dev` build from `scripts/dev.sh`), it registers the same `voicetotext://` scheme;
   whichever copy LaunchServices has indexed most recently will handle the URL.

@@ -49,6 +49,7 @@ struct ScreenVideoHarness {
     static func main() async throws {
         try videoIsOffUntilAskedFor()
         try sizesKeepTheDisplaysShape()
+        try sliversOfWindowsCanBeEncoded()
         try captureSaysWhatItIs()
         try savedConfirmationsMentionTheVideo()
 
@@ -60,6 +61,7 @@ struct ScreenVideoHarness {
         try await nothingCapturedLeavesNoFile()
         try await fillingDiskEndsTheVideoOnce()
         try await fullDiskNeverStarts()
+        try await pictureCanComeLater()
         try await stoppedCaptureKeepsWhatArrived()
         try await stalledEncoderEndsTheVideoOnce()
         try await discardingDeletesTheFile()
@@ -93,6 +95,16 @@ struct ScreenVideoHarness {
         try expect(size(1080, 1920, 1) == [1080, 1920], "a turned one stays turned")
         try expect(size(1366, 767, 1) == [1366, 768], "both sides even")
         try expect(size(0, 0, 1) == [1920, 1080], "and something sane from nothing")
+    }
+
+    /// Any window can be chosen, a tooltip-sized one included.
+    private static func sliversOfWindowsCanBeEncoded() throws {
+        for (width, height) in [(1.0, 1.0), (33, 2000), (3000, 4), (301, 77)] {
+            let format = ScreenVideoFormat(pointSize: CGSize(width: width, height: height), scale: 2)
+            try expect(format.width.isMultiple(of: 2) && format.height.isMultiple(of: 2), "\(width)×\(height) is even: \(format)")
+            try expect(min(format.width, format.height) >= ScreenVideoFormat.sideFloor, "\(width)×\(height) has room: \(format)")
+            try expect(max(format.width, format.height) <= 2560, "\(width)×\(height) isn't huge: \(format)")
+        }
     }
 
     private static func captureSaysWhatItIs() throws {
@@ -242,6 +254,22 @@ struct ScreenVideoHarness {
         } catch let error as ScreenVideoError {
             try expect(error == .lowDiskSpace, "saying why")
         }
+    }
+
+    /// A window that starts out hidden gives no picture until it is back.
+    private static func pictureCanComeLater() async throws {
+        let writer = try makeWriter()
+        for second in 0..<3 {
+            let time = epoch + CMTime(value: Int64(second), timescale: 1)
+            writer.append(samples: [Float](repeating: 0, count: 16_000), at: time)
+        }
+        try expect(!writer.hasPicture, "sound alone is no picture")
+        await record(into: writer, seconds: 2, from: 3)
+        try expect(writer.hasPicture, "then there is one")
+        let url = try unwrap(await writer.finish(), "and a video")
+        let seconds = try await AVURLAsset(url: url).load(.duration).seconds
+        try expect(abs(seconds - 2) < 0.2, "from where the picture began: \(seconds)")
+        try? FileManager.default.removeItem(at: url)
     }
 
     private static func stoppedCaptureKeepsWhatArrived() async throws {

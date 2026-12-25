@@ -63,6 +63,7 @@ struct HUDLayoutHarness {
         try resumeNeverMovesTheTranscript()
         try theFailureCardKeepsItsHeight()
         try largeReviewTextWidensTheCard()
+        try aCompactRowIsTheSumOfItsParts()
         print("HUDLayoutHarness: all checks passed")
     }
 
@@ -164,6 +165,38 @@ struct HUDLayoutHarness {
                 }
             }
         }
+    }
+
+    /// Dictation's row has a control at each end, so both ends sit at the
+    /// inset that is concentric with the capsule. The conversation row starts
+    /// with the dot and keeps its wider lead-in.
+    @MainActor
+    private static func aCompactRowIsTheSumOfItsParts() throws {
+        for (size, metrics, inset, dotInset) in [
+            (HUDSize.small, HUDMetrics.pill, CGFloat(6), CGFloat(12)),
+            (.medium, HUDMetrics.bar, 10, 16),
+        ] {
+            for mode in [LiveHUDMode.preparing, .recording, .transcribing] {
+                let state = LiveHUDState()
+                state.mode = mode
+                state.hudSize = size
+                state.reviewShowsActions = false
+                let dictation = HUDLayout(state: state)
+                let insets = dictation.contentInsets
+                try expect(insets.leading == inset && insets.trailing == inset, "\(size), \(mode): ends at \(insets.leading) and \(insets.trailing), expected \(inset)")
+                try expect(insets.top == inset && insets.bottom == inset, "\(size), \(mode): the inset is the same all round")
+                try expect(dictation.estimatedCardSize == metrics.cardSize, "\(size), \(mode): the card is \(dictation.estimatedCardSize)")
+                try expect(insets.top + HUDMetrics.controlRowHeight + insets.bottom == metrics.cardSize.height, "\(size), \(mode): insets and one control make the height")
+            }
+            try expect(metrics.controlRadius == HUDMetrics.controlRowHeight / 2, "\(size): the controls are round-ended")
+            try expect(HUDLayout(recordingAt: size, leadsWithControl: true).contentInsets.leading == inset, "\(size): the Settings preview matches the live card")
+            let conversation = HUDLayout(recordingAt: size)
+            try expect(conversation.contentInsets.leading == dotInset, "\(size): the conversation row's dot moved to \(conversation.contentInsets.leading)")
+            try expect(conversation.contentInsets.trailing == inset, "\(size): the conversation row's trailing end")
+            try expect(conversation.estimatedCardSize == metrics.cardSize, "\(size): the conversation card's size")
+        }
+        let large = HUDLayout(recordingAt: .large, leadsWithControl: true)
+        try expect(large.contentInsets.leading == HUDMetrics.inset, "Large keeps its uniform inset")
     }
 
     @MainActor

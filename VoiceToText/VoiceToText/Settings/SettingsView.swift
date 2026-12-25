@@ -14,11 +14,11 @@ struct SettingsView: View {
     /// free to be in whatever order the routing wants.
     static let sidebarGroups: [SidebarGroup] = [
         SidebarGroup(title: "Dictate", sections: [.general, .meetings, .history]),
-        SidebarGroup(title: "Configure", sections: [.hotkey, .models, .actions, .corrections, .cloud, .iphone, .updates])
+        SidebarGroup(title: "Configure", sections: [.hotkey, .models, .actions, .corrections, .iphone, .updates])
     ]
 
     enum Section: String, CaseIterable, Identifiable {
-        case general, meetings, history, hotkey, models, actions, corrections, cloud, iphone, updates
+        case general, meetings, history, hotkey, models, actions, corrections, iphone, updates
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -28,7 +28,6 @@ struct SettingsView: View {
             case .corrections: return "Corrections"
             case .meetings: return "Conversations"
             case .history: return "History"
-            case .cloud: return "Cloud"
             case .iphone: return "iPhone"
             case .general: return "General"
             case .updates: return "Updates"
@@ -42,23 +41,41 @@ struct SettingsView: View {
             case .corrections: return "character.book.closed"
             case .meetings: return "person.2.wave.2"
             case .history: return "clock.arrow.circlepath"
-            case .cloud: return "cloud"
             case .iphone: return "iphone"
             case .general: return "slider.horizontal.3"
             case .updates: return "arrow.down.circle"
             }
         }
-        /// What a dot beside the row's title stands for, or nil for no dot.
+        enum Badge: Equatable {
+            /// A dot, and what it stands for.
+            case dot(String)
+            /// Recordings waiting for a transcript.
+            case waiting(Int)
+
+            var spoken: String {
+                switch self {
+                case .dot(let meaning): return meaning
+                case .waiting(let count): return UntranscribedBadge.spoken(count)
+                }
+            }
+        }
+
+        /// What trails the row's title, or nil for nothing.
         /// Updates has one because an update found by a background check
         /// doesn't prompt, so this and the menu bar item are where it waits.
         /// iPhone has one while a phone is hearing the conversation live.
-        var badge: String? {
+        /// History counts the recordings its "Not Transcribed Yet" filter
+        /// lists: Stop & Save keeps audio for later, and this is the reminder.
+        var badge: Badge? {
             switch self {
             case .updates:
-                return AppUpdater.shared.indicatedVersion.map { "Version \($0) available" }
+                return AppUpdater.shared.indicatedVersion.map { .dot("Version \($0) available") }
             case .iphone:
-                return RemoteControlController.shared.liveListeners > 0 ? "iPhone listening" : nil
-            case .general, .meetings, .history, .hotkey, .models, .actions, .corrections, .cloud:
+                return RemoteControlController.shared.liveListeners > 0 ? .dot("iPhone listening") : nil
+            case .history:
+                let count = RecordingHistoryStore.shared.untranscribedCount
+                return count > 0 ? .waiting(count) : nil
+            case .general, .meetings, .hotkey, .models, .actions, .corrections:
                 return nil
             }
         }
@@ -96,21 +113,20 @@ struct SettingsView: View {
     }
 
     private func consumePendingSection() {
-        guard let pending = router.pendingSection else { return }
-        selection = pending
-        router.pendingSection = nil
+        guard let pending = router.takePending() else { return }
+        selection = pending.section
+        if let provider = pending.keyProvider { SettingsReveal.shared.revealKey(of: provider) }
     }
 
     @ViewBuilder
     private var detailView: some View {
         switch selection {
-        case .models: ModelsPane(registry: registry, onShowCloudSettings: { selection = .cloud })
+        case .models: ModelsPane(registry: registry)
         case .hotkey: HotkeyPane()
-        case .actions: ActionsPane(onShowCloudSettings: { selection = .cloud })
+        case .actions: ActionsPane()
         case .corrections: CorrectionsPane()
         case .meetings: MeetingsPane()
         case .history: HistoryPane()
-        case .cloud: CloudPane()
         case .iphone: IPhonePane()
         case .general: GeneralPane()
         case .updates: UpdatesPane()
@@ -148,6 +164,14 @@ struct HotkeyPane: View {
     /// The row an error belongs to, so it shows under the shortcut it is about.
     @State private var errorTarget: CaptureTarget?
     @State private var captureSession = HotkeyCaptureSession()
+    /// The keys down in the live capture, for its field.
+    @State private var capturePreview = HotkeyCapturePreview.empty
+    /// The combination just pressed is macOS's. Shown under `errorTarget`'s
+    /// row, and never together with `errorMessage`.
+    @State private var refusal: SystemShortcutRefusal?
+    /// What macOS keeps for itself, read as the capture starts.
+    @State private var systemShortcuts = SystemShortcuts()
+    @State private var capturePause = ShortcutCapturePause()
     @State private var pendingUndo: PendingUndo?
     private var registry: ModelRegistry { .shared }
 
@@ -244,6 +268,12 @@ struct HotkeyPane: View {
                     .overlay(alignment: .trailing) { accessoryButton(for: target) }
                 primaryButton(for: target)
             }
+            if errorTarget == target, let refusal {
+                SystemShortcutRefusalNote(refusal: refusal) { binding in
+                    assign(binding, to: target)
+                    stopCapture(cancelled: false)
+                }
+            }
             if errorTarget == target, let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .typo(.caption)
@@ -267,7 +297,7 @@ struct HotkeyPane: View {
     @ViewBuilder
     private func shortcutKeys(for target: CaptureTarget) -> some View {
         if capturing == target {
-            capturePrompt
+            ShortcutCaptureField(preview: capturePreview)
         } else if let binding = binding(for: target) {
             Keycap(keys: binding.displayKeys, style: .editable)
         } else {
@@ -526,19 +556,6 @@ struct HotkeyPane: View {
         conflictingSlot(for: binding, target: target) == nil
     }
 
-    /// The outline shown in place of the key caps while a capture is live.
-    private var capturePrompt: some View {
-        Text("Press a shortcut…")
-            .typo(.captionMedium)
-            .foregroundStyle(Palette.inkMuted)
-            .padding(.horizontal, Space.s5)
-            .padding(.vertical, Space.s3)
-            .background(
-                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .strokeBorder(Palette.accent, lineWidth: 1.5)
-            )
-    }
-
     private var modeBinding: Binding<RecordingShortcutMode> {
         Binding(
             get: { store.mode },
@@ -558,7 +575,14 @@ struct HotkeyPane: View {
         stopCapture(cancelled: true)
         captureSession = makeCaptureSession(for: target)
         capturing = target
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+        // Before the pause, which switches off what this reads.
+        systemShortcuts = .current()
+        capturePause.start(in: NSApp.keyWindow) { stopCapture(cancelled: true) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
+            capturePreview = .after(event)
+            // Only the preview wants it: the press it ends may have been
+            // someone else's, like the Return that started this.
+            guard event.type != .keyUp else { return event }
             handle(event: event)
             return nil
         }
@@ -582,29 +606,54 @@ struct HotkeyPane: View {
             if let owner = conflictingSlot(for: candidate, target: target) {
                 // Still listening: the user can press another key straight away.
                 errorMessage = owner.inUseMessage
+                refusal = nil
                 errorTarget = target
                 captureSession.reset()
                 return
             }
-            errorMessage = nil
-            switch target {
-            case .dictation: store.update(to: candidate)
-            case .second:
-                if store.secondModelId == nil {
-                    store.updateSecondModel(to: defaultSecondModelId)
-                }
-                store.updateSecondBinding(to: candidate)
-            case .meeting: store.updateMeetingBinding(to: candidate)
+            if let refusal = systemRefusal(of: candidate) {
+                self.refusal = refusal
+                errorMessage = nil
+                errorTarget = target
+                captureSession.reset()
+                AccessibilityNotification.Announcement(refusal.message(name: Keycap.spokenName(for:))).post()
+                return
             }
+            assign(candidate, to: target)
             stopCapture(cancelled: false)
         case .rejected(let message):
             errorMessage = message
+            refusal = nil
             errorTarget = target
+        }
+    }
+
+    /// Why macOS rules `candidate` out, or nil. The free one it offers is
+    /// never the shortcut this row already has: that is what the user is
+    /// changing.
+    private func systemRefusal(of candidate: HotkeyBinding) -> SystemShortcutRefusal? {
+        let inUse = currentKeys.values
+        return SystemShortcutRefusal(candidate: candidate, system: systemShortcuts) { !inUse.contains($0) }
+    }
+
+    private func assign(_ binding: HotkeyBinding, to target: CaptureTarget) {
+        errorMessage = nil
+        switch target {
+        case .dictation: store.update(to: binding)
+        case .second:
+            if store.secondModelId == nil {
+                store.updateSecondModel(to: defaultSecondModelId)
+            }
+            store.updateSecondBinding(to: binding)
+        case .meeting: store.updateMeetingBinding(to: binding)
         }
     }
 
     private func stopCapture(cancelled: Bool) {
         capturing = nil
+        capturePause.stop()
+        capturePreview = .empty
+        refusal = nil
         captureSession.reset()
         if let m = monitor {
             NSEvent.removeMonitor(m)

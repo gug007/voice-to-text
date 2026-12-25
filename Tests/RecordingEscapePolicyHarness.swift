@@ -119,6 +119,13 @@ struct RecordingEscapePolicyHarness {
 
         try expect(takes(true, true, otherApp, target), "Esc typed into the key card is the card's")
         try expect(takes(true, true, nil, nil), "…even with no paste target or frontmost app")
+        try expect(!RecordingEscapePolicy.hudShouldTakeEscape(
+            escapeCancelsDictation: true,
+            panelIsKey: true,
+            frontmostPID: target,
+            pasteTargetPID: target,
+            menuIsOpen: true
+        ), "with a menu open, Esc closes the menu and leaves the card alone")
         try expect(takes(true, false, target, target), "Esc in the app being dictated into is the card's")
         try expect(!takes(true, false, otherApp, target), "Esc meant for another app passes through")
         try expect(!takes(true, false, otherApp, nil), "no paste target and the card not key: passes through")

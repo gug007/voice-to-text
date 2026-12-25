@@ -72,6 +72,10 @@ struct TranscriptExportHarness {
         try fileNames()
         try checklistShape()
         try formats()
+        try batchesKeepWhatQualifiesInOrder()
+        try combinedDocumentsKeepTheirHeadings()
+        try namesNeverOverwrite()
+        try resultsSayWhatWasLeftOut()
         print("TranscriptExportHarness: all checks passed")
     }
 
@@ -328,6 +332,74 @@ struct TranscriptExportHarness {
             "- [x] Ship — Ana (Friday)\n- [ ] Review",
             "copy and export share one checklist shape; empty owner and due are left out"
         )
+    }
+
+    // MARK: - Several recordings
+
+    private static func row(
+        _ transcript: String,
+        minutesLater: Double,
+        status: RecordingHistoryEntry.Status? = nil,
+        video: String? = nil
+    ) -> RecordingHistoryEntry {
+        let id = UUID()
+        return RecordingHistoryEntry(
+            id: id, createdAt: createdAt.addingTimeInterval(minutesLater * 60), transcript: transcript,
+            audioFileName: "\(id.uuidString).wav", durationSeconds: 5, sampleRate: 16_000,
+            modelId: nil, modelName: nil, status: status, videoFileName: video
+        )
+    }
+
+    private static func batchesKeepWhatQualifiesInOrder() throws {
+        let waiting = row(RecordingHistoryEntry.placeholderTranscript, minutesLater: 9, status: .savedForLater)
+        let list = [waiting, row("late", minutesLater: 5, video: "v.mp4"), row("early", minutesLater: 1), row("twin", minutesLater: 1)]
+        func names(_ kind: TranscriptExport.BatchKind) -> [String] {
+            TranscriptExport.batch(list, as: kind).map(\.transcript)
+        }
+        try expect(names(.oneMarkdown), ["early", "twin", "late"], "one document reads oldest first, without what has no transcript")
+        try expect(names(.markdownFiles), ["late", "early", "twin"], "a file each follows the list")
+        try expect(names(.audio).count, 4, "every recording has audio")
+        try expect(names(.screenVideo), ["late"], "only what was filmed has a video")
+    }
+
+    private static func combinedDocumentsKeepTheirHeadings() throws {
+        let first = TranscriptExport.markdown(entry(transcript: "One."), header: header, turns: [Turn(speaker: "Ana", text: "One.")])
+        let second = TranscriptExport.markdown(entry(transcript: "Two."), header: header, turns: [Turn(speaker: nil, text: "Two.")])
+        try expect(TranscriptExport.combined([first, second]), first + "\n---\n\n" + second, "whole documents, a rule between them")
+        try expect(TranscriptExport.combined([first]), first, "one recording is its own document")
+        try expect(
+            TranscriptExport.combinedFileName(exportedAt: createdAt, timeZone: utc),
+            "Recordings 2026-11-26 at 10.02.15.md",
+            "the combined file is dated when it was exported"
+        )
+    }
+
+    private static func namesNeverOverwrite() throws {
+        var taken: Set<String> = ["dictation a.md", "dictation b 2.md"]
+        func next(_ name: String) -> String { TranscriptExport.availableName(name, taken: &taken) }
+        try expect(next("Dictation a.md"), "Dictation a 2.md", "a file already in the folder, whatever its case")
+        try expect(next("Dictation a.md"), "Dictation a 3.md", "and the one just given out")
+        try expect(next("Dictation b.md"), "Dictation b.md", "a free name is kept")
+        try expect(next("Dictation b.md"), "Dictation b 3.md", "a taken number is passed over")
+        try expect(next("Dictation 2026-11-26 at 10.02.15.wav"), "Dictation 2026-11-26 at 10.02.15.wav", "dots in the time aren't the extension")
+        try expect(next("Dictation 2026-11-26 at 10.02.15.wav"), "Dictation 2026-11-26 at 10.02.15 2.wav", "the number goes before the extension")
+    }
+
+    private static func resultsSayWhatWasLeftOut() throws {
+        func message(
+            _ kind: TranscriptExport.BatchKind = .markdownFiles,
+            of selected: Int, exported: Int, skipped: Int = 0, failed: Int = 0, stopped: Bool = false
+        ) -> String {
+            TranscriptExport.BatchResult(
+                kind: kind, selected: selected, skipped: skipped, exported: exported, failed: failed, wasStopped: stopped
+            ).message
+        }
+        try expect(message(of: 1, exported: 1), "Exported 1 recording.", "one")
+        try expect(message(of: 10, exported: 10), "Exported 10 recordings.", "all")
+        try expect(message(of: 10, exported: 9, skipped: 1), "Exported 9 of 10. 1 has no transcript yet.", "one left out")
+        try expect(message(.screenVideo, of: 5, exported: 2, skipped: 3), "Exported 2 of 5. 3 have no screen video.", "no video")
+        try expect(message(.audio, of: 3, exported: 2, failed: 1), "Exported 2 of 3. 1 couldn't be saved.", "one failed")
+        try expect(message(.audio, of: 8, exported: 3, stopped: true), "Stopped. Exported 3 of 8.", "stopped")
     }
 
     private static func formats() throws {

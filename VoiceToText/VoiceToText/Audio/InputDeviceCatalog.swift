@@ -34,20 +34,33 @@ nonisolated enum InputDeviceCatalog {
     }
 
     /// The input devices a person could choose, in the HAL's order, plus the
-    /// name of the current default.
+    /// current defaults.
     static func snapshot() -> InputDeviceSnapshot {
-        InputDeviceSnapshot(
+        let input = defaultInputDevice()
+        return InputDeviceSnapshot(
             devices: inputDevices(),
-            defaultInputName: defaultInputDevice().flatMap { stringProperty($0, kAudioObjectPropertyName) }
+            defaultInputName: input.flatMap { stringProperty($0, kAudioObjectPropertyName) },
+            defaultInputUID: input.flatMap { stringProperty($0, kAudioDevicePropertyDeviceUID) },
+            defaultOutput: defaultOutput()
         )
     }
 
     static func defaultInputDevice() -> AudioDeviceID? {
-        let device = scalar(
-            AudioObjectID(kAudioObjectSystemObject),
-            kAudioHardwarePropertyDefaultInputDevice,
-            as: AudioDeviceID.self
+        defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+    }
+
+    private static func defaultOutput() -> OutputDevice? {
+        guard let device = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice),
+              let uid = stringProperty(device, kAudioDevicePropertyDeviceUID) else { return nil }
+        return OutputDevice(
+            uid: uid,
+            name: stringProperty(device, kAudioObjectPropertyName) ?? "",
+            transport: AudioTransport(transportType(device))
         )
+    }
+
+    private static func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
+        let device = scalar(AudioObjectID(kAudioObjectSystemObject), selector, as: AudioDeviceID.self)
         return device == AudioDeviceID(kAudioObjectUnknown) ? nil : device
     }
 
@@ -151,7 +164,8 @@ nonisolated enum InputDeviceCatalog {
             return InputDevice(
                 uid: uid,
                 name: stringProperty(device, kAudioObjectPropertyName) ?? "",
-                caption: transport.flatMap(caption(forTransport:))
+                caption: transport.flatMap(caption(forTransport:)),
+                transport: AudioTransport(transport)
             )
         }
     }
@@ -225,6 +239,16 @@ nonisolated enum InputDeviceCatalog {
         case kAudioDeviceTransportTypeFireWire: return "FireWire"
         case kAudioDeviceTransportTypeAVB: return "AVB"
         default: return nil
+        }
+    }
+}
+
+nonisolated extension AudioTransport {
+    init(_ transportType: UInt32?) {
+        switch transportType {
+        case kAudioDeviceTransportTypeBuiltIn: self = .builtIn
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: self = .bluetooth
+        default: self = .other
         }
     }
 }

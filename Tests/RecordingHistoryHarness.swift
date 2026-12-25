@@ -23,7 +23,8 @@ private func makeEntry(
     status: RecordingHistoryEntry.Status? = nil,
     originalAudio: RecordingHistoryEntry.OriginalAudio? = nil,
     markers: [Double]? = nil,
-    videoFileName: String? = nil
+    videoFileName: String? = nil,
+    pastedInto: RecordingHistoryEntry.PasteDestination? = nil
 ) -> RecordingHistoryEntry {
     RecordingHistoryEntry(
         id: id,
@@ -43,7 +44,8 @@ private func makeEntry(
         status: status,
         originalAudio: originalAudio,
         markers: markers,
-        videoFileName: videoFileName
+        videoFileName: videoFileName,
+        pastedInto: pastedInto
     )
 }
 
@@ -145,6 +147,7 @@ struct RecordingHistoryHarness {
         try removingOnlyTranscriptIsNoOp()
         try decodesIndexMissingOptionalModelFields()
         try keptFilesSurviveEveryEdit()
+        try theAppPastedIntoSurvivesEveryEditAndRoundTrips()
         try markersSurviveEveryEditAndRoundTrip()
         try removingTheOriginalKeepsEverythingElse()
         try removingTheVideoKeepsEverythingElse()
@@ -242,6 +245,51 @@ struct RecordingHistoryHarness {
         decoder.dateDecodingStrategy = .iso8601
         let round = try decoder.decode([RecordingHistoryEntry].self, from: encoder.encode([entry])).first
         try expect(round == entry, "an entry with an original and a video round-trips through Codable")
+    }
+
+    /// It is written once, as the take is pasted, so an edit that drops it
+    /// loses it for good.
+    private static func theAppPastedIntoSurvivesEveryEditAndRoundTrips() throws {
+        let slack = RecordingHistoryEntry.PasteDestination(bundleID: "com.tinyspeck.slackmacgap", name: "Slack")
+        let entry = makeEntry(offset: 1, pastedInto: slack)
+        let failed = makeEntry(
+            offset: 2,
+            transcript: RecordingHistoryEntry.placeholderTranscript,
+            status: .init(kind: .failed, message: "no key"),
+            originalAudio: original,
+            pastedInto: slack
+        )
+        let regenerated = TranscriptEditor.addingRegeneration(
+            to: entry, transcript: "again", modelId: "m", modelName: "M", newAlternateID: UUID()
+        )
+        let edits: [(String, RecordingHistoryEntry?)] = [
+            ("updatingTranscripts", entry.updatingTranscripts(transcript: "t2", modelId: nil, modelName: nil, alternates: nil)),
+            ("updatingSpeakerNames", entry.updatingSpeakerNames(["Speaker 1": "Kara"])),
+            ("updatingFavorite", entry.updatingFavorite(true)),
+            ("updatingSummary", entry.updatingSummary(sampleSummary)),
+            ("updatingActionItems", entry.updatingActionItems(sampleActionItems)),
+            ("updatingCustomInsights", entry.updatingCustomInsights([sampleCustomInsight])),
+            ("updatingUnprotectedAt", entry.updatingUnprotectedAt(Date())),
+            ("updatingVideo", entry.updatingVideo(fileName: "x.mp4")),
+            ("removingOriginalAudio", failed.removingOriginalAudio()),
+            ("resolvingPlaceholder", failed.resolvingPlaceholder(transcript: "real", modelId: nil, modelName: nil)),
+            ("updatingStatus", failed.updatingStatus(.init(kind: .failed, message: "other"))),
+            ("addingRegeneration", regenerated),
+            ("removing active variant", TranscriptEditor.removing(variantID: regenerated.id, from: regenerated)),
+        ]
+        for (name, edited) in edits {
+            try expect(edited?.pastedInto == slack, "\(name) keeps the app")
+        }
+        try expect(makeEntry(id: entry.id, offset: 1).updatingPastedInto(slack) == entry, "noting the app changes nothing else")
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let round = try decoder.decode(RecordingHistoryEntry.self, from: encoder.encode(entry))
+        try expect(round == entry, "the app round-trips through Codable")
+        let plain = String(decoding: try encoder.encode(makeEntry(offset: 3)), as: UTF8.self)
+        try expect(!plain.contains("pastedInto"), "a take that wasn't pasted writes no key")
     }
 
     private static func removingTheVideoKeepsEverythingElse() throws {

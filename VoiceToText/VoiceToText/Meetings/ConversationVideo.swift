@@ -25,7 +25,7 @@ nonisolated enum ConversationCapture: Equatable, Sendable {
     case audioOnly
     case screenAndAudio
     /// Screen video was asked for and isn't being recorded: it couldn't start,
-    /// or stopped partway. The audio carries on. The reason is a lowercase
+    /// stopped partway, or has no picture yet. The audio carries on. The reason is a lowercase
     /// clause ("your Mac is low on disk space").
     case screenFailed(reason: String)
 
@@ -97,6 +97,14 @@ nonisolated enum ScreenVideoError: LocalizedError, Equatable {
     case captureStopped
     /// The capture never started.
     case captureUnavailable
+    /// One window was to be recorded, and none is chosen: macOS hands one out
+    /// only while the app runs.
+    case noWindowChosen
+    /// The chosen window was closed, before the recording or during it.
+    case windowClosed
+    /// The chosen window has been minimized or hidden from the start, so there
+    /// is no picture of it. Filming goes on, and has one once it is back.
+    case windowHidden
 
     var errorDescription: String? {
         switch self {
@@ -104,6 +112,9 @@ nonisolated enum ScreenVideoError: LocalizedError, Equatable {
         case .writeFailed: return "the video couldn't be written to disk"
         case .captureStopped: return "macOS stopped the screen capture"
         case .captureUnavailable: return "macOS couldn't start the screen capture"
+        case .noWindowChosen: return "no window has been chosen since VoiceToText opened"
+        case .windowClosed: return "the window you chose was closed"
+        case .windowHidden: return "the window you chose is minimized or hidden"
         }
     }
 
@@ -128,13 +139,17 @@ nonisolated struct ScreenVideoFormat: Equatable, Sendable {
     /// would blur small text when played back on a bigger screen.
     static let longSideFloor: CGFloat = 1920
 
+    /// The least either side is. A window can be a sliver, which the encoder
+    /// doesn't take; it gets room around it instead.
+    static let sideFloor = 128
+
     /// Bits per pixel per frame. Low because a screen barely changes between
     /// frames; the encoder spends it on the ones that do.
     private static let bitsPerPixel = 0.03
 
-    /// The size to record a display of `pointSize` at, `scale` pixels to a
-    /// point: its own shape, never upscaled, both sides even (H.264 codes
-    /// 2 × 2 blocks of colour).
+    /// The size to record a display or window of `pointSize` at, `scale` pixels
+    /// to a point: its own shape, never upscaled past `sideFloor`, both sides
+    /// even (H.264 codes 2 × 2 blocks of colour).
     init(pointSize: CGSize, scale: CGFloat) {
         let pixelLongSide = max(pointSize.width, pointSize.height) * max(scale, 1)
         let pointLongSide = max(pointSize.width, pointSize.height)
@@ -154,7 +169,7 @@ nonisolated struct ScreenVideoFormat: Equatable, Sendable {
     }
 
     private static func even(_ value: CGFloat) -> Int {
-        max(2, Int((value / 2).rounded()) * 2)
+        max(sideFloor, Int((value / 2).rounded()) * 2)
     }
 }
 

@@ -41,7 +41,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     /// tick in place.
     private var statusMenuItem: NSMenuItem?
     private var statusView: MenuStatusView?
-    /// The fix under the status row ("Open Cloud…"), shown only while
+    /// The fix under the status row ("Open Models…"), shown only while
     /// dictation can't run.
     private var statusFixMenuItem: NSMenuItem?
     /// The Start/Stop Dictation row, retained for the same reason: dictation can
@@ -64,6 +64,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     /// The Model row, retained so a dictation starting while the menu is up
     /// disables it.
     private var modelMenuRow: NSMenuItem?
+    /// The Microphone row, retained so its submenu follows the devices while
+    /// the menu is up.
+    private var microphoneMenuRow: NSMenuItem?
+    /// What the submenu currently lists.
+    private var renderedMicrophones: MicrophoneMenu?
+    /// Keeps `InputDeviceMonitor` listening for as long as the menu is open.
+    private var microphoneObservation: Task<Void, Never>?
     /// Copy Last Transcript, retained so a take that lands in History while
     /// the menu is up enables it.
     private var copyLastMenuItem: NSMenuItem?
@@ -108,6 +115,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     private func remove() {
         stopElapsedTicker()
+        stopObservingMicrophones()
         isMenuOpen = false
         glyphView?.removeFromSuperview()
         glyphView = nil
@@ -122,6 +130,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         transcribeFileMenuItem = nil
         copyLastMenuItem = nil
         modelMenuRow = nil
+        microphoneMenuRow = nil
         guard let statusItem else { return }
         NSStatusBar.system.removeStatusItem(statusItem)
         self.statusItem = nil
@@ -336,6 +345,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             // A take lands in History after the state goes idle; Copy Last
             // Transcript follows it.
             _ = RecordingHistoryStore.shared.entries
+            _ = InputDeviceMonitor.shared.snapshot
         } onChange: { [weak self] in
             // `guard let` first: an inner Task capturing the weak `self` *var*
             // is a concurrent capture of a mutable binding, which Swift 6 makes
@@ -365,6 +375,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         if isMenuOpen {
             refreshDictationItem()
             refreshModelItem()
+            refreshMicrophoneItem()
             refreshConversationItem()
             refreshCopyLastItem()
             // `menuWillOpen` already ran and won't run again, so a recording
@@ -392,6 +403,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         transcribeFileMenuItem = nil
         copyLastMenuItem = nil
         modelMenuRow = nil
+        microphoneMenuRow = nil
 
         // The sidebar chip's line, or the running clocks. Elapsed time lives
         // here, not in the status-item title.
@@ -403,7 +415,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         menu.addItem(status)
         statusMenuItem = status
         statusView = view
-        let fix = NSMenuItem(title: "", action: #selector(openStatusFix), keyEquivalent: "")
+        let fix = NSMenuItem(title: "Open Models…", action: #selector(openStatusFix), keyEquivalent: "")
         fix.target = self
         menu.addItem(fix)
         statusFixMenuItem = fix
@@ -453,7 +465,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         )
         recordScreen.state = ConversationVideoSetting.isOn ? .on : .off
         recordScreen.isHidden = !canChooseCapture
-        recordScreen.toolTip = "Conversations also record a video of your screen. Off, they record audio only."
+        ScreenVideoSources.shared.refresh()
+        recordScreen.toolTip = ScreenVideoSources.shared.source.phrase.map {
+            "Conversations also record a video of \($0). Off, they record audio only."
+        } ?? "Conversations are set to record one window. Choose it in Conversations, or they record audio only."
         menu.addItem(recordScreen)
         recordScreenMenuItem = recordScreen
 
@@ -482,6 +497,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         model.isEnabled = canChangeModel
         menu.addItem(model)
         modelMenuRow = model
+        let microphone = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+        microphone.image = Self.menuIcon("mic")
+        menu.addItem(microphone)
+        microphoneMenuRow = microphone
+        fillMicrophoneMenu()
 
         // In the sidebar's order, each with a key equivalent.
         menu.addItem(.separator())
@@ -503,7 +523,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         settings.keyEquivalent = ","
         menu.addItem(settings)
 
-        alignModelName(in: model, menu: menu)
+        alignTrailingNames(in: menu)
 
         menu.addItem(.separator())
         // With the Dock icon hidden there is no app menu, so this is the
@@ -537,6 +557,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         isMenuOpen = true
         startElapsedTicker()
+        // The rows drawn so far are the last devices seen. The HAL can block
+        // for seconds, so the current ones are read off the main thread and
+        // arrive through `handleStateChange`, usually before anyone gets as
+        // far as the submenu.
+        stopObservingMicrophones()
+        microphoneObservation = Task { await InputDeviceMonitor.shared.observe() }
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -544,6 +570,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         // The ticker only ever exists while the menu is tracking: nothing else
         // starts it, and this is the one path out of tracking.
         stopElapsedTicker()
+        stopObservingMicrophones()
+    }
+
+    private func stopObservingMicrophones() {
+        microphoneObservation?.cancel()
+        microphoneObservation = nil
     }
 
     private func item(title: String, symbol: String, action: Selector) -> NSMenuItem {
@@ -650,9 +682,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
         if let fixItem = statusFixMenuItem {
             fixItem.isHidden = line.fix == nil
-            fixItem.title = line.fix?.label ?? ""
             fixItem.toolTip = line.fix?.tip
-            fixItem.representedObject = line.fix?.section.rawValue
+            fixItem.representedObject = line.fix?.keyProvider
         }
     }
 
@@ -663,10 +694,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         var fix: StatusFix?
     }
 
-    /// Where the status row sends a click when dictation can't run.
+    /// What to do in Models when dictation can't run.
     private struct StatusFix {
-        let label: String
-        let section: SettingsView.Section
+        /// The provider whose key or credit is the problem; nil for a model on
+        /// this Mac.
+        var keyProvider: CloudProvider?
         let tip: String
     }
 
@@ -696,13 +728,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         )
     }
 
-    /// A cloud model that can't run is fixed in Cloud (key, credit); anything
-    /// else — no model, not downloaded, a failed download — in Models.
+    /// A cloud model that can't run needs its provider's key or credit looked
+    /// at; anything else is a missing model or a download.
     private static var statusFix: StatusFix {
-        if ModelRegistry.shared.activeModel?.isCloud == true {
-            return StatusFix(label: "Open Cloud Settings…", section: .cloud, tip: "Add or check the API key in Cloud.")
+        if let provider = ModelRegistry.shared.activeModel?.backend.cloudProvider {
+            return StatusFix(keyProvider: provider, tip: "Add or check the \(provider.displayName) API key in Models.")
         }
-        return StatusFix(label: "Open Models…", section: .models, tip: "Download or choose a model in Models.")
+        return StatusFix(tip: "Download or choose a model in Models.")
     }
 
     private static func tint(for tone: AppStatus.Tone) -> NSColor {
@@ -777,20 +809,49 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         return choice
     }
 
-    /// Sets the Model row's title to "Model" with the active model's name
-    /// right-aligned in secondary ink, ending where the menu's widest title
-    /// does so the row doesn't widen the menu. Run once the other rows exist.
-    private func alignModelName(in menuItem: NSMenuItem, menu: NSMenu) {
-        guard let model = ModelRegistry.shared.activeModel else { return }
-        // The name only; the submenu's sections say where each model runs.
-        let name = model.sectionedDisplayName
-        let font = NSFont.menuFont(ofSize: 0)
-        let width: (String) -> CGFloat = { ($0 as NSString).size(withAttributes: [.font: font]).width }
+    /// Prints the current model and microphone on their rows, right-aligned in
+    /// secondary ink, ending where the menu's widest title does so the rows
+    /// don't widen the menu. Run once the other rows exist.
+    private func alignTrailingNames(in menu: NSMenu) {
+        var rows: [(item: NSMenuItem, name: String)] = []
+        if let modelMenuRow, let model = ModelRegistry.shared.activeModel {
+            // The name only; the submenu's sections say where each model runs.
+            rows.append((modelMenuRow, model.sectionedDisplayName))
+            modelMenuRow.toolTip = model.isCloud
+                ? "Dictation uses \(model.sectionedDisplayName), which sends audio to the provider."
+                : "Dictation uses \(model.sectionedDisplayName), on this Mac."
+        }
+        if let microphoneMenuRow {
+            let microphones = Self.microphoneMenu
+            rows.append((microphoneMenuRow, Self.shortened(microphones.selectionTitle)))
+            microphoneMenuRow.toolTip = "\(microphones.subtitle) A change applies from the next recording."
+        }
         let widestTitle = menu.items
-            .filter { $0 !== menuItem && !$0.isSeparatorItem }
-            .map { width($0.title) }
+            .filter { item in !item.isSeparatorItem && !rows.contains { $0.item === item } }
+            .map { Self.menuTextWidth($0.title) }
             .max() ?? 0
-        let tabLocation = max(widestTitle, width(menuItem.title) + Space.s7 + width(name))
+        let tabLocation = rows
+            .map { Self.menuTextWidth($0.item.title) + Space.s7 + Self.menuTextWidth($0.name) }
+            .reduce(widestTitle, max)
+        for row in rows { setTrailingName(row.name, on: row.item, tabLocation: tabLocation) }
+    }
+
+    private static func menuTextWidth(_ text: String) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: NSFont.menuFont(ofSize: 0)]).width
+    }
+
+    /// A device name is whatever its owner typed, and a menu is as wide as its
+    /// widest row.
+    private static func shortened(_ name: String) -> String {
+        let limit: CGFloat = 180
+        guard menuTextWidth(name) > limit else { return name }
+        var kept = name
+        while !kept.isEmpty, menuTextWidth(kept + "…") > limit { kept.removeLast() }
+        return kept.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    private func setTrailingName(_ name: String, on menuItem: NSMenuItem, tabLocation: CGFloat) {
+        let font = NSFont.menuFont(ofSize: 0)
         let paragraph = NSMutableParagraphStyle()
         paragraph.tabStops = [NSTextTab(textAlignment: .right, location: tabLocation)]
         // An attributed title keeps its own colours, so a disabled row is
@@ -807,9 +868,6 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             ]
         ))
         menuItem.attributedTitle = title
-        menuItem.toolTip = model.isCloud
-            ? "Dictation uses \(model.sectionedDisplayName), which sends audio to the provider."
-            : "Dictation uses \(model.sectionedDisplayName), on this Mac."
     }
 
     /// Whether the Model row may switch the dictation model — the shared rule
@@ -823,7 +881,59 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         guard let modelMenuRow, let menu = modelMenuRow.menu,
               modelMenuRow.isEnabled != canChangeModel else { return }
         modelMenuRow.isEnabled = canChangeModel
-        alignModelName(in: modelMenuRow, menu: menu)
+        alignTrailingNames(in: menu)
+    }
+
+    // MARK: - Microphone
+
+    /// General's Microphone list, from the last devices seen.
+    private static var microphoneMenu: MicrophoneMenu {
+        let stored = MicrophonePreference.stored(in: .standard)
+        return MicrophoneMenu(
+            storedUID: stored.uid,
+            lastKnownName: stored.lastKnownName,
+            snapshot: InputDeviceMonitor.shared.snapshot
+        )
+    }
+
+    /// Fills the Microphone submenu with General's rows. Never disabled during
+    /// a take, as General's picker isn't: a take reads the choice only when it
+    /// starts, so a pick can't land on one already running.
+    private func fillMicrophoneMenu() {
+        guard let microphoneMenuRow else { return }
+        let submenu = microphoneMenuRow.submenu ?? NSMenu(title: "Microphone")
+        submenu.autoenablesItems = false
+        submenu.removeAllItems()
+        let microphones = Self.microphoneMenu
+        renderedMicrophones = microphones
+        submenu.addItem(microphoneChoice(microphones.systemDefault, selection: microphones.selection))
+        if !microphones.devices.isEmpty {
+            submenu.addItem(.separator())
+            microphones.devices.forEach {
+                submenu.addItem(microphoneChoice($0, selection: microphones.selection))
+            }
+        }
+        microphoneMenuRow.submenu = submenu
+    }
+
+    private func microphoneChoice(_ row: MicrophoneMenu.Row, selection: String?) -> NSMenuItem {
+        let choice = NSMenuItem(title: row.title, action: #selector(chooseMicrophone(_:)), keyEquivalent: "")
+        choice.target = self
+        choice.representedObject = row.value
+        choice.state = row.value == selection ? .on : .off
+        // The dropdown's second line, put together the same way.
+        choice.subtitle = DropdownItem(value: row.value, title: row.title, detail: row.detail, caption: row.caption).subtitle
+        return choice
+    }
+
+    /// Rewrites the submenu under the pointer only when it would read
+    /// differently: replacing its items drops the highlight.
+    private func refreshMicrophoneItem() {
+        let microphones = Self.microphoneMenu
+        guard let microphoneMenuRow, let menu = microphoneMenuRow.menu,
+              microphones != renderedMicrophones else { return }
+        fillMicrophoneMenu()
+        alignTrailingNames(in: menu)
     }
 
     /// Label and enablement for the dictation row, derived together with its
@@ -956,15 +1066,21 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     }
 
     @objc private func openStatusFix(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let section = SettingsView.Section(rawValue: raw) else { return }
-        WindowOpener.shared.showMain(section: section)
+        WindowOpener.shared.showAPIKey(of: sender.representedObject as? CloudProvider)
     }
 
     /// The same call a row in the Models pane makes.
     @objc private func chooseModel(_ sender: NSMenuItem) {
         guard canChangeModel, let id = sender.representedObject as? String else { return }
         ModelRegistry.shared.setActive(id)
+    }
+
+    @objc private func chooseMicrophone(_ sender: NSMenuItem) {
+        MicrophonePreference.select(
+            uid: sender.representedObject as? String,
+            from: InputDeviceMonitor.shared.snapshot,
+            in: .standard
+        )
     }
 
     @objc private func toggleDictation() {

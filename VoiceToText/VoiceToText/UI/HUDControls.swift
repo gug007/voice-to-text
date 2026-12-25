@@ -169,57 +169,6 @@ enum HUDKeyHints {
     }
 }
 
-/// An action chip. Same shape, same states, same radius as `HUDButton` — the
-/// only difference is the caption register and the shimmer while it runs.
-///
-/// The running chip stays clickable and is the action's Stop: it trades its
-/// shortcut hint for a stop glyph, and the click reaches the same `action`,
-/// which the controller reads as "stop" for the action already running. A
-/// long prompt can take minutes, and Esc alone was not a control anyone could
-/// see.
-struct HUDActionChip: View {
-    let title: String
-    var systemImage: String?
-    let hint: String?
-    let isRunning: Bool
-    let isDisabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Space.s3) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 10, weight: .medium))
-                }
-                if isRunning {
-                    ShimmerText(title)
-                        .typo(.captionMedium)
-                } else {
-                    Text(title)
-                        .typo(.captionMedium)
-                }
-                if isRunning {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Palette.inkMuted)
-                } else if let hint {
-                    Text(hint)
-                        .font(Typo.micro)
-                        .monospaced()
-                        .foregroundStyle(Palette.inkFaint)
-                }
-            }
-            .lineLimit(1)
-        }
-        .buttonStyle(GlassButtonStyle(role: isRunning ? .primary : .secondary))
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.35 : 1)
-        .help(isRunning ? "Stop “\(title)” (esc)" : "")
-        .accessibilityLabel(isRunning ? "Stop \(title)" : title)
-    }
-}
-
 // MARK: - Banner
 
 /// The one failure surface: 34pt, radius 10 (concentric), `signalWarn` @ 0.14
@@ -336,7 +285,7 @@ struct HUDSpinner: View {
     @Environment(\.motion) private var motion
     @State private var turning = false
 
-    private static let diameter: CGFloat = 14
+    static let diameter: CGFloat = 14
     private static let lineWidth: CGFloat = 2
     private static let arc: CGFloat = 0.72
     private static let period: TimeInterval = 0.9

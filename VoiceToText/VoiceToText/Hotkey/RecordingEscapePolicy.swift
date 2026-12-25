@@ -55,12 +55,17 @@ enum RecordingEscapePolicy {
     /// dialog. One typed into the app they are dictating into is the card's
     /// only while "Esc cancels dictation" is on — the setting is about Esc
     /// reaching past our own window, not about our window's own keys.
+    ///
+    /// An open menu of ours — the review card's "3 more", the editor's context
+    /// menu — comes first: that Esc closes the menu and nothing else.
     static func hudShouldTakeEscape(
         escapeCancelsDictation: Bool,
         panelIsKey: Bool,
         frontmostPID: pid_t?,
-        pasteTargetPID: pid_t?
+        pasteTargetPID: pid_t?,
+        menuIsOpen: Bool = false
     ) -> Bool {
+        if menuIsOpen { return false }
         if panelIsKey { return true }
         guard escapeCancelsDictation else { return false }
         guard let frontmostPID, let pasteTargetPID else { return false }

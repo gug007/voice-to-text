@@ -1,11 +1,11 @@
 import Foundation
 
 /// What History's Show menu narrows the list to, and in what order: the
-/// recording type, Favorites Only, a date range, a length, the model, whether
-/// it has a transcript yet, and the sort. The parts are independent — any type
-/// with or without favorites, any date with any length — and the whole
-/// combines with the text search (`HistorySearch`), which runs on what this
-/// leaves.
+/// recording type, Favorites Only, a date range, a length, the model, the app
+/// it was pasted into, whether it has a transcript yet, and the sort. The
+/// parts are independent — any type with or without favorites, any date with
+/// any length — and the whole combines with the text search
+/// (`HistorySearch`), which runs on what this leaves.
 ///
 /// View state, like the single Show choice it replaced: not persisted, so a
 /// relaunch opens on every recording, newest first. Foundation-only so
@@ -160,7 +160,7 @@ nonisolated struct HistoryFilter: Equatable, Sendable {
 
     /// One part of the filter, for a token that resets it.
     enum Part: Hashable, Sendable {
-        case favorites, date, length, model, status, sort
+        case favorites, date, length, model, app, status, sort
     }
 
     /// A part away from its default, as the removable token shows it.
@@ -177,6 +177,9 @@ nonisolated struct HistoryFilter: Equatable, Sendable {
     /// A model's display name, as `modelNames(in:modelName:)` lists them; nil
     /// is Any Model.
     var model: String?
+    /// The app the takes were pasted into, as `apps(in:)` lists them; nil is
+    /// Any App. Matched by bundle ID, so a renamed app stays one app.
+    var app: RecordingHistoryEntry.PasteDestination?
     var status: Status = .any
     var sort: Sort = .newestFirst
 
@@ -206,6 +209,7 @@ nonisolated struct HistoryFilter: Equatable, Sendable {
         if date != .any { add(.date, title: date.title) }
         if length != .any { add(.length, title: length.title) }
         if let model { tokens.append(Token(part: .model, label: model)) }
+        if let app { tokens.append(Token(part: .app, label: app.name)) }
         if status != .any { add(.status, title: status.title) }
         if sort != .newestFirst { add(.sort, title: sort.title) }
         return tokens
@@ -219,6 +223,7 @@ nonisolated struct HistoryFilter: Equatable, Sendable {
         case .date: copy.date = .any
         case .length: copy.length = .any
         case .model: copy.model = nil
+        case .app: copy.app = nil
         case .status: copy.status = .any
         case .sort: copy.sort = .newestFirst
         }
@@ -239,7 +244,8 @@ nonisolated struct HistoryFilter: Equatable, Sendable {
               !favoritesOnly || entry.isFavorited,
               date.includes(entry.createdAt, now: now, calendar: calendar),
               length.includes(entry.durationSeconds),
-              status.includes(entry)
+              status.includes(entry),
+              app == nil || entry.pastedInto?.bundleID == app?.bundleID
         else { return false }
         guard let model else { return true }
         return !entry.transcriptIsPlaceholder && modelName(entry) == model
@@ -285,6 +291,24 @@ nonisolated struct HistoryFilter: Equatable, Sendable {
             if let name = modelName(entry) { seen.insert(name) }
         }
         return seen.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// The apps the Pasted Into submenu offers: each one a take still in
+    /// History went into, once per bundle ID, under the name it had for the
+    /// newest of them, alphabetically.
+    static func apps(in entries: [RecordingHistoryEntry]) -> [RecordingHistoryEntry.PasteDestination] {
+        var newest: [String: (name: String, at: Date)] = [:]
+        for entry in entries {
+            guard let app = entry.pastedInto else { continue }
+            if let known = newest[app.bundleID], known.at >= entry.createdAt { continue }
+            newest[app.bundleID] = (app.name, entry.createdAt)
+        }
+        return newest
+            .map { RecordingHistoryEntry.PasteDestination(bundleID: $0.key, name: $0.value.name) }
+            .sorted { lhs, rhs in
+                let order = lhs.name.localizedStandardCompare(rhs.name)
+                return order == .orderedSame ? lhs.bundleID < rhs.bundleID : order == .orderedAscending
+            }
     }
 
     /// The model name an entry stored at record time, for a model the catalog

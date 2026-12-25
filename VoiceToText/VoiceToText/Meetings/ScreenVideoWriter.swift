@@ -348,9 +348,12 @@ nonisolated final class ScreenVideoWriter: NSObject, SCStreamOutput, @unchecked 
 
     /// The capture feeding this stopped: close the video with what arrived.
     /// From any thread; nothing once the video is already closing.
-    func captureStopped() {
-        queue.async { self.endEarly(ScreenVideoError.captureStopped) }
+    func captureStopped(_ reason: ScreenVideoError = .captureStopped) {
+        queue.async { self.endEarly(reason) }
     }
+
+    /// Whether anything has been filmed yet. Not to be asked on `queue`.
+    var hasPicture: Bool { queue.sync { sessionStart != nil } }
 
     private func endEarly(_ error: Error) {
         guard !isClosing else { return }

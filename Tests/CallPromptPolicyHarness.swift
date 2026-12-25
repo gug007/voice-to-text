@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 struct CallPromptPolicyHarnessFailure: Error, CustomStringConvertible {
@@ -37,6 +38,12 @@ struct CallPromptPolicyHarness {
         try baselineNeverAsks()
         try oneAtATime()
         try waitingFlag()
+        try silencedNeverAsks()
+        try silencingClosesTheCard()
+        try switchedBackOnWaitsForTheNextCall()
+        try silenceIsStored()
+        try settingsListAndSummary()
+        try neverButtonFitsTheCard()
         print("CallPromptPolicyHarness passed")
     }
 
@@ -240,5 +247,111 @@ struct CallPromptPolicyHarness {
         try expect(!policy.hasWaiting, "an answered call is not waiting")
         policy.answer(.record)
         try expect(policy.shown == nil, "answering with nothing shown is a no-op")
+    }
+
+    // MARK: Silenced apps
+
+    static func silencedNeverAsks() throws {
+        var policy = CallPromptPolicy()
+        let slack = app("slack")
+        let zoom = app("zoom")
+        try expect(policy.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 0), .none, "a silenced app never asks")
+        try expect(!policy.hasWaiting, "and nothing waits for it")
+        try expect(policy.update(onMic: [slack, zoom], silenced: ["slack"], activity: .free, now: 5), .show(zoom), "it doesn't stand in another app's way")
+        policy.answer(.notNow)
+        try expect(policy.update(onMic: [], silenced: ["slack"], activity: .free, now: 10), .none, "both leave")
+        try expect(
+            policy.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 10 + CallPromptPolicy.sessionGap),
+            .none, "nor does its next call"
+        )
+
+        var dictating = CallPromptPolicy()
+        try expect(dictating.update(onMic: [slack], silenced: ["slack"], activity: .dictating, now: 0), .none, "nor while dictating")
+        try expect(!dictating.hasWaiting, "a silenced call doesn't wait for the dictation")
+        try expect(dictating.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 9), .none, "nor after it")
+    }
+
+    static func silencingClosesTheCard() throws {
+        let slack = app("slack")
+        let zoom = app("zoom")
+        // Never for Slack on the card.
+        var policy = CallPromptPolicy()
+        try expect(policy.update(onMic: [slack], activity: .free, now: 0), .show(slack), "Slack asks")
+        policy.answer(.never)
+        try expect(policy.shown == nil, "Never closes the card")
+        try expect(policy.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 1), .none, "and it stays closed")
+        try expect(policy.update(onMic: [slack, zoom], silenced: ["slack"], activity: .free, now: 2), .show(zoom), "another app still asks")
+
+        // Its switch in Settings, with the card up.
+        var settings = CallPromptPolicy()
+        try expect(settings.update(onMic: [slack], activity: .free, now: 0), .show(slack), "Slack asks")
+        try expect(settings.update(onMic: [slack], silenced: ["zoom"], activity: .free, now: 1), .none, "silencing another app leaves it up")
+        try expect(settings.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 2), .withdraw, "silencing it takes the card down")
+        try expect(settings.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 3), .none, "once")
+        // Even while dictating, when nothing else would close it.
+        var dictating = CallPromptPolicy()
+        try expect(dictating.update(onMic: [slack], activity: .free, now: 0), .show(slack), "Slack asks")
+        try expect(dictating.update(onMic: [slack], silenced: ["slack"], activity: .dictating, now: 1), .withdraw, "silenced during a dictation")
+    }
+
+    static func switchedBackOnWaitsForTheNextCall() throws {
+        var policy = CallPromptPolicy()
+        let slack = app("slack")
+        try expect(policy.update(onMic: [slack], silenced: ["slack"], activity: .free, now: 0), .none, "silenced as the call starts")
+        try expect(policy.update(onMic: [slack], activity: .free, now: 60), .none, "switched back on mid-call: not about this call")
+        try expect(!policy.hasWaiting, "nor waiting to")
+        try expect(policy.update(onMic: [], activity: .free, now: 120), .none, "the call ends")
+        try expect(policy.update(onMic: [slack], activity: .free, now: 120 + CallPromptPolicy.sessionGap), .show(slack), "the next call asks")
+    }
+
+    static func silenceIsStored() throws {
+        let suite = "CallPromptPolicyHarness.\(ProcessInfo.processInfo.processIdentifier)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            throw CallPromptPolicyHarnessFailure(description: "could not open a defaults suite")
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try expect(CallPromptSilence.read(in: defaults).isEmpty, "nothing is silenced to begin with")
+        CallPromptSilence.write(["slack", "discord"], in: defaults)
+        try expect(CallPromptSilence.read(in: defaults) == ["slack", "discord"], "the choice round-trips")
+        CallPromptSilence.write([], in: defaults)
+        try expect(defaults.object(forKey: CallPromptSilence.defaultsKey) == nil, "nothing silenced leaves no key")
+    }
+
+    static func settingsListAndSummary() throws {
+        let installed: Set<String> = ["zoom", "slack", "safari", "facetime"]
+        func listed(_ silenced: Set<String>) -> [CallApp] {
+            CallPromptSilence.listed(silenced: silenced) { installed.contains($0.id) }
+        }
+        func summary(_ silenced: Set<String>) -> String {
+            CallPromptSilence.summary(listed: listed(silenced), silenced: silenced)
+        }
+        try expect(listed([]).map(\.id) == ["zoom", "facetime", "slack", "safari"], "installed apps, in catalog order")
+        try expect(listed(["teams"]).map(\.id) == ["zoom", "teams", "facetime", "slack", "safari"], "a silenced app stays listed once removed")
+        try expect(summary([]) == "All apps", "nothing silenced")
+        try expect(summary(["slack"]) == "All but Slack", "one")
+        try expect(summary(["teams", "slack"]) == "All but Teams and Slack", "two, by their short names")
+        try expect(summary(["teams", "slack", "zoom"]) == "All but 3 apps", "more")
+        try expect(summary(installed) == "No apps", "every one listed")
+        try expect(summary(["gone-from-the-catalog"]) == "All apps", "an id the catalog dropped isn't counted")
+    }
+
+    /// The three buttons on one line of the card, each its title and 12pt
+    /// either side, the way `GlassButtonStyle` pads them. 420 wide less the
+    /// 12pt inset is `HUDMetrics.callPromptCardSize`'s row.
+    static func neverButtonFitsTheCard() throws {
+        try expect(app("slack").neverTitle == "Never for Slack", "a call app is named")
+        try expect(app("teams").neverTitle == "Never for Teams", "a long name is shortened")
+        try expect(app("chrome").neverTitle == "Never for Chrome", "a browser by its own name")
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        func button(_ title: String) -> CGFloat {
+            (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 24
+        }
+        let row: CGFloat = 420 - 24
+        // Record has a 13pt symbol and 8pt before its title.
+        let others = button("Not now") + button("Record") + 20 + 8 * 3
+        for entry in CallApp.catalog {
+            let width = button(entry.neverTitle) + others
+            try expect(width <= row - 24, "\(entry.neverTitle) leaves a gap before Not now: \(width) of \(row)")
+        }
     }
 }

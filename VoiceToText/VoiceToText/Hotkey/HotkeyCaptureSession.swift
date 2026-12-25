@@ -10,6 +10,58 @@ enum HotkeyCaptureOutcome: Equatable {
     case rejected(String)
 }
 
+/// What the capture field shows: the keys down right now.
+struct HotkeyCapturePreview: Equatable {
+    static let empty = HotkeyCapturePreview(keys: [], isWholeChord: false)
+
+    let keys: [String]
+    /// False while only modifiers are held: a key is still to come.
+    let isWholeChord: Bool
+
+    /// The keys down once `event` has happened. A key's release leaves the
+    /// modifiers still held; theirs leaves nothing.
+    static func after(_ event: NSEvent) -> HotkeyCapturePreview {
+        if event.type == .keyDown {
+            return HotkeyCapturePreview(keys: HotkeyBinding.fromEvent(event).displayKeys, isWholeChord: true)
+        }
+        let held = HotkeyBinding.carbonModifiers(event.modifierFlags)
+        return HotkeyCapturePreview(keys: HotkeyBinding.modifierSymbols(for: held), isWholeChord: false)
+    }
+}
+
+/// A finished combination that macOS keeps for itself, so it isn't saved.
+struct SystemShortcutRefusal: Equatable {
+    /// "⌘Space".
+    let taken: [String]
+    /// What macOS does with it, when that is known.
+    let owner: String?
+    /// The same key with modifiers nothing else uses, if there is one.
+    let suggestion: HotkeyBinding?
+
+    /// Nil when `candidate` is free. `isFree` rules out this app's own
+    /// shortcuts, the one being replaced included.
+    init?(candidate: HotkeyBinding, system: SystemShortcuts, isFree: (ShortcutKey) -> Bool) {
+        guard case .taken(let owner) = system.verdict(for: candidate.shortcutKey) else { return nil }
+        // Named from the key alone: the event's own label carries Shift's
+        // character, and ⇧⌘3 would read as "⇧⌘#".
+        let label = KeyCodeLabel.label(for: candidate.keyCode)
+        self.owner = owner
+        taken = candidate.modifierSymbols + [label]
+        suggestion = system.suggestion(insteadOf: candidate.shortcutKey, isFree: isFree).map {
+            HotkeyBinding(keyCode: $0.keyCode, modifiers: $0.modifiers, keyLabel: label)
+        }
+    }
+
+    /// "macOS uses ⌘Space for Spotlight. Try ⌥Space instead." `name` spells
+    /// a combination, for the screen or for VoiceOver.
+    func message(name: ([String]) -> String = { $0.joined() }) -> String {
+        let taken = name(taken)
+        let reason = owner.map { "macOS uses \(taken) for \($0)." } ?? "macOS already uses \(taken)."
+        guard let suggestion else { return "\(reason) Press another combination." }
+        return "\(reason) Try \(name(suggestion.displayKeys)) instead."
+    }
+}
+
 struct HotkeyCaptureSession {
     /// False for the conversation shortcut: standalone Right Control needs the
     /// single CGEvent tap, which dictation owns.

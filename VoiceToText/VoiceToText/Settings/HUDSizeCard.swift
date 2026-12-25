@@ -22,7 +22,7 @@ struct HUDSizeRow: View {
             .labelsHidden()
             .pickerStyle(.segmented)
         } below: {
-            HUDPreviewInset(layout: HUDLayout(recordingAt: size), hints: hints) { layout in
+            HUDPreviewInset(layout: HUDLayout(recordingAt: size, leadsWithControl: true), hints: hints) { layout in
                 DictationRecordingPreview(layout: layout)
             }
         }

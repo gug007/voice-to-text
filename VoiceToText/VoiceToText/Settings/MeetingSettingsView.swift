@@ -12,6 +12,7 @@ struct MeetingsPane: View {
     @Bindable private var player = HistoryAudioPlayer.shared
     @Bindable private var registry = ModelRegistry.shared
     @Bindable private var hotkeyStore = HotkeyStore.shared
+    private let videoSources = ScreenVideoSources.shared
     @State private var screenGranted = ScreenCapturePermission.isGranted
     /// Which insight tab each conversation row is showing. Owned here: rows
     /// are lazy, so a row's own `@State` would not survive scrolling.
@@ -95,6 +96,7 @@ struct MeetingsPane: View {
         .animation(motion.layout, value: controller.discarded)
         .animation(motion.layout, value: conversations)
         .animation(motion.layout, value: controller.capture)
+        .animation(motion.layout, value: recordsScreen)
         // The whole pane is a drop target for a single audio/video file.
         .onDrop(of: acceptedDropTypes, isTargeted: $isDropTargeted) { providers in
             handleDrop(providers)
@@ -140,12 +142,18 @@ struct MeetingsPane: View {
 
     /// What the choice on the card means, or what is being recorded now.
     private var captureFooter: String {
+        if isTranscriptionUnderWay {
+            return "You can close this window. VoiceToText keeps working, and the transcript will be in History."
+        }
         guard isRecording ? controller.capture.recordsScreen : recordsScreen else {
             return "Records your microphone and everything playing on this Mac. Stop & Save keeps the audio so you can transcribe it later."
         }
-        let screen = NSScreen.screens.count > 1 ? "the display you start on" : "your screen"
-        return "Records \(screen), your microphone and everything playing on this Mac. The video takes about 1 GB an hour and stays on this Mac."
+        return "Records \(filmed), your microphone and everything playing on this Mac. The video takes about 1 GB an hour and stays on this Mac."
     }
+
+    /// What the video shows, within a sentence. Start asks for a window that
+    /// hasn't been chosen.
+    private var filmed: String { videoSources.source.phrase ?? "the window you choose" }
 
     // MARK: - Recorded conversations
 
@@ -251,6 +259,7 @@ struct MeetingsPane: View {
                     isOn: $suggestsOnCalls
                 )
                 if suggestsOnCalls {
+                    CallPromptAppsRows()
                     SettingsRow(
                         "Offer to stop when the call ends",
                         caption: "Asks once the call app lets go of the microphone and the recording goes quiet. Without an answer, the recording stops and is transcribed after a minute.",
@@ -267,6 +276,8 @@ struct MeetingsPane: View {
         .onChange(of: suggestsOnCalls) { _, _ in CallPromptController.shared.applySetting() }
         .onChange(of: offersStopWhenCallEnds) { _, _ in CallPromptController.shared.applySetting() }
         .settingsDisclosure(SettingsIndex.Disclosure.recordingOptions, isExpanded: $optionsExpanded)
+        // The call apps' list folds inside this one: a result there opens both.
+        .settingsDisclosure(SettingsIndex.Disclosure.callPromptApps, isExpanded: $optionsExpanded)
     }
 
     /// The whole row is the disclosure button, chevron on the leading side.
@@ -448,7 +459,13 @@ struct MeetingsPane: View {
                     captureWarning(warning)
                 }
 
-                if canChooseCapture { capturePicker }
+                if canChooseCapture {
+                    capturePicker
+                    if recordsScreen {
+                        ScreenVideoTiles(showsPreviews: screenGranted)
+                            .transition(.opacity)
+                    }
+                }
 
                 sessionActions
 
@@ -491,12 +508,6 @@ struct MeetingsPane: View {
                     Text(sessionTitle)
                         .typo(.headline)
                         .foregroundStyle(Palette.ink)
-                    if isTranscribing, controller.totalChunks > 1 {
-                        Text("\(controller.transcribedChunks)/\(controller.totalChunks)")
-                            .typo(.mono)
-                            .foregroundStyle(Palette.inkMuted)
-                            .contentTransition(.numericText())
-                    }
                 }
                 sessionDetail
                     .typo(.caption)
@@ -507,8 +518,9 @@ struct MeetingsPane: View {
 
             Spacer(minLength: Space.s4)
 
-            // Counts while recording, holds the length while it is transcribed.
-            if isRecording || isTranscribing {
+            // Counts while recording and holds the length while it is saved;
+            // once it is transcribed, the title says the length in words.
+            if isRecording || controller.isSavingWithoutTranscript {
                 Text(controller.elapsed.formattedClock)
                     .font(Typo.clockLarge)
                     .foregroundStyle(isRecording ? Palette.ink : Palette.inkMuted)
@@ -530,7 +542,7 @@ struct MeetingsPane: View {
         case .recording: return "Recording \(controller.capture.phrase)"
         case .transcribing:
             if controller.isRemovingSilence { return "Removing silence…" }
-            return controller.isSavingWithoutTranscript ? "Saving…" : "Transcribing…"
+            return controller.isSavingWithoutTranscript ? "Saving…" : transcribingTitle
         case .idle, .error, .importing: return "Ready"
         }
     }
@@ -581,8 +593,8 @@ struct MeetingsPane: View {
         .labelsHidden()
         .pickerStyle(.segmented)
         .fixedSize()
-        .help("Choose whether a conversation also records a video of your screen")
-        .accessibilityHint("Screen + Audio also records a video of your screen")
+        .help("Choose whether a conversation also records a video of a display or one window")
+        .accessibilityHint("Screen + Audio also records a video of a display or one window")
         .settingsAnchor(SettingsIndex.Anchor.capture, style: .control)
     }
 
@@ -668,7 +680,7 @@ struct MeetingsPane: View {
     @ViewBuilder
     private var idleButtons: some View {
         Button {
-            Task { await controller.start() }
+            Task { await controller.startFromPane() }
         } label: {
             Label("Start Conversation", systemImage: "record.circle")
         }
@@ -767,7 +779,7 @@ struct MeetingsPane: View {
 
     private var startRecordingHelp: String {
         let base = recordsScreen
-            ? "Record a conversation — your screen, your mic and everything you hear"
+            ? "Record a conversation — \(filmed), your mic and everything you hear"
             : "Record a conversation — your mic plus everything you hear"
         guard let binding = hotkeyStore.meetingBinding else { return base }
         return "\(base) (\(Keycap.spokenName(for: binding.displayKeys)) from any app)"
@@ -941,10 +953,22 @@ struct MeetingsPane: View {
         if controller.isSavingWithoutTranscript {
             return "Filing the recording in History, without a transcript."
         }
-        if controller.totalChunks > 1 {
-            return "Processing a long recording in segments — this can take a moment."
+        return controller.progress.detail ?? "Turning the recording into text."
+    }
+
+    /// "Transcribing 1 h 12 min".
+    private var transcribingTitle: String {
+        "Transcribing \(RecordingRow.durationLabel(controller.transcribingSeconds))"
+    }
+
+    /// Whether the card is on a transcription, which can take a while and
+    /// needs nobody watching.
+    private var isTranscriptionUnderWay: Bool {
+        switch controller.state {
+        case .transcribing: return !controller.isSavingWithoutTranscript
+        case .importing: return true
+        case .idle, .recording, .error: return false
         }
-        return "Turning the recording into text."
     }
 
     // MARK: - Importing an uploaded file
@@ -991,7 +1015,7 @@ struct MeetingsPane: View {
     private var importTitle: String {
         switch controller.importStage {
         case .extracting: return "Extracting audio…"
-        case .transcribing: return controller.isRemovingSilence ? "Removing silence…" : "Transcribing…"
+        case .transcribing: return controller.isRemovingSilence ? "Removing silence…" : transcribingTitle
         }
     }
 
@@ -1011,12 +1035,7 @@ struct MeetingsPane: View {
                 .foregroundStyle(Palette.inkFaint)
                 .contentTransition(.numericText())
         case .transcribing:
-            if controller.totalChunks > 1 {
-                Text("\(controller.transcribedChunks)/\(controller.totalChunks)")
-                    .typo(.mono)
-                    .foregroundStyle(Palette.inkFaint)
-                    .contentTransition(.numericText())
-            }
+            EmptyView()
         }
     }
 
@@ -1027,11 +1046,11 @@ struct MeetingsPane: View {
     }
 }
 
-/// The session card's state dot. Live: softly pulsing `signalLive`, the
+/// The state dot of the session card and the sidebar's recorder. Live: softly pulsing `signalLive`, the
 /// standard "recording now" affordance. At rest: still, in `inkFaint`. One
 /// view for both so the swap animates in place with the rest of the card.
 /// Under Reduce Motion the live dot holds at 0.85 opacity instead of looping.
-private struct SessionDot: View {
+struct SessionDot: View {
     let isLive: Bool
     var restingTone: AppStatus.Tone = .ready
     @State private var on = false

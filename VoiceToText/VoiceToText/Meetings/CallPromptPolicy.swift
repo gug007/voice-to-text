@@ -11,6 +11,9 @@ import Foundation
 /// already has the call — and so is every call already going when watching
 /// begins (`adoptBaseline`): the prompt is for a call starting, and a relaunch
 /// mid-call must not ask again about a call the person already answered.
+/// So is a call in an app the person has silenced (`update`'s `silenced`),
+/// which is why switching the app back on mid-call asks about its next call
+/// and not this one.
 ///
 /// Foundation-only and `nonisolated` so the harness compiles it standalone;
 /// `CallPromptController` feeds it the watcher's snapshots and the clock.
@@ -35,6 +38,8 @@ nonisolated struct CallPromptPolicy {
         case record
         case notNow
         case timedOut
+        /// Not now, and never again for this app: the caller silences it.
+        case never
     }
 
     enum Change: Equatable, Sendable {
@@ -84,8 +89,17 @@ nonisolated struct CallPromptPolicy {
     /// Takes the call apps on the microphone now and what the app is doing,
     /// and says what the prompt should do. Safe to call with an unchanged
     /// snapshot: the controller re-checks on a timer while a prompt waits.
-    mutating func update(onMic: [CallApp], activity: Activity, now: TimeInterval) -> Change {
+    /// `silenced` holds the ids of the apps never to ask about; a prompt on
+    /// screen for one of them is withdrawn.
+    mutating func update(
+        onMic: [CallApp],
+        silenced: Set<String> = [],
+        activity: Activity,
+        now: TimeInterval
+    ) -> Change {
         track(onMic: onMic, now: now)
+        for id in sessions.keys where silenced.contains(id) { sessions[id]?.isSettled = true }
+        if let shown, silenced.contains(shown.id) { return withdrawShown() }
 
         switch activity {
         case .recordingConversation:
@@ -114,7 +128,7 @@ nonisolated struct CallPromptPolicy {
         switch answer {
         case .record:
             for id in sessions.keys { sessions[id]?.isSettled = true }
-        case .notNow, .timedOut:
+        case .notNow, .timedOut, .never:
             sessions[app.id]?.isSettled = true
         }
     }

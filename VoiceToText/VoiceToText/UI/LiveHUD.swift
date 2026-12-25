@@ -464,6 +464,9 @@ final class LiveHUDPanel {
     private var panel: HUDPanel?
     private let state = LiveHUDState.shared
     private var zoomFlashTask: Task<Void, Never>?
+    /// Whether one of the app's menus is open. The session-wide Esc tap sees
+    /// the key before the menu does, and would discard the take under it.
+    private(set) var isMenuOpen = false
 
     /// Size, position and drag, anchored by the card's bottom-centre so the
     /// card grows upward from where the user last put it.
@@ -1054,7 +1057,19 @@ final class LiveHUDPanel {
 
         placement.attach(p)
         panel = p
+        watchMenus()
         return p
+    }
+
+    /// Called once, with the panel's creation. Posted for the menu that was
+    /// opened, not for its submenus, so the two always pair up.
+    private func watchMenus() {
+        let center = NotificationCenter.default
+        for (name, isOpen) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                MainActor.assumeIsolated { LiveHUDPanel.shared.isMenuOpen = isOpen }
+            }
+        }
     }
 
     /// The one place `canBecomeKey` changes.

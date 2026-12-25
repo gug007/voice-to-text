@@ -75,6 +75,16 @@ nonisolated enum HistoryQuestion {
         }
     }
 
+    // MARK: - Offer
+
+    /// The button that hands a search without results to Ask: words that read
+    /// as a question are called one, "refunds" isn't.
+    static func offerTitle(for words: String) -> String {
+        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isQuestion = trimmed.hasSuffix("?") || trimmed.hasSuffix("？") || self.words(in: trimmed).count >= 3
+        return isQuestion ? "Ask This Question" : "Ask About This"
+    }
+
     // MARK: - Passages
 
     /// A recording as the question sees it: the text it may quote from.

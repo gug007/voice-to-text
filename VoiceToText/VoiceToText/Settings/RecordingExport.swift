@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 /// only destination. What goes in each file is `TranscriptExport`'s job.
 @MainActor
 enum RecordingExport {
+    /// Exports being written now, a selection's included. An update that would
+    /// quit the app by itself waits for them.
+    static var running = 0
+
     /// Writes the active transcript as `format`. `modelLabel` is the row's own
     /// spelling of the model, so the document names it as the row does.
     static func save(
@@ -50,7 +54,9 @@ enum RecordingExport {
         guard let destination = chooseDestination(for: entry, fileExtension: source.pathExtension) else { return }
         // Off the main actor: an hour of audio or video copied to another volume takes
         // long enough to stall the window.
+        running += 1
         Task.detached(priority: .userInitiated) {
+            defer { Task { @MainActor in running -= 1 } }
             do {
                 let fileManager = FileManager.default
                 // The panel has already asked before replacing; `copyItem`
@@ -73,9 +79,9 @@ enum RecordingExport {
 
     static let videoMenuTitle = "Screen Video (.\(RecordingHistoryEntry.videoExtension))…"
 
-    // MARK: - Private
+    // MARK: - Shared with a selection's export (`SelectionExport`)
 
-    private static func header(for entry: RecordingHistoryEntry, modelLabel: String?) -> TranscriptExport.Header {
+    static func header(for entry: RecordingHistoryEntry, modelLabel: String?) -> TranscriptExport.Header {
         TranscriptExport.Header(
             source: entry.source ?? .dictation,
             dateLine: RecordingDateFormat.fullLabel(entry.createdAt),
@@ -83,6 +89,8 @@ enum RecordingExport {
             model: modelLabel
         )
     }
+
+    // MARK: - Private
 
     /// Nil when the user cancels.
     private static func chooseDestination(for entry: RecordingHistoryEntry, fileExtension: String) -> URL? {
@@ -102,10 +110,10 @@ enum RecordingExport {
         return panel.url
     }
 
-    private static func presentFailure(_ error: Error) {
+    static func presentFailure(_ error: Error, title: String = "The recording couldn't be exported") {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "The recording couldn't be exported"
+        alert.messageText = title
         alert.informativeText = error.localizedDescription
         alert.addButton(withTitle: "OK")
         alert.runModal()

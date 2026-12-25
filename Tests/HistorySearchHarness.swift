@@ -48,9 +48,18 @@ struct HistorySearchHarness {
         try failedRowsAreFoundByTheirReason()
         try anEmptyBalanceAnswersToItsUsualNames()
         try transcribedRowsDontMatchFailureWords()
+        try matchesComeInReadingOrder()
         try legacyPlaceholderRowsReadAsNotTranscribed()
         try savedForLaterRowsAreFoundByWhatTheySay()
+        try takesAreFoundByTheAppTheyWentInto()
         print("History search harness passed")
+    }
+
+    private static func takesAreFoundByTheAppTheyWentInto() throws {
+        let take = entry(transcript: "On my way.")
+            .updatingPastedInto(.init(bundleID: "com.tinyspeck.slackmacgap", name: "Slack"))
+        try expect(!HistorySearch.filter([take], query: "slack way").isEmpty, "the app's name matches beside the words")
+        try expect(HistorySearch.filter([take], query: "tinyspeck").isEmpty, "its bundle ID, which no row shows, doesn't")
     }
 
     private static func failedRowsAreFoundByTheirReason() throws {
@@ -132,5 +141,22 @@ struct HistorySearchHarness {
         try expect(!HistorySearch.filter([fine], query: "kara invoice").isEmpty, "and is still found by its words")
         try expect(HistorySearch.statusFields(of: .init(kind: .failed, message: "OpenAI didn't accept your API key.")).count == 3,
                    "no balance words for a reason that names no balance")
+    }
+
+    private static func matchesComeInReadingOrder() throws {
+        func matches(_ query: String, in text: String) -> [String] {
+            HistorySearch.matchRanges(in: text, query: query).map { String(text[$0]) }
+        }
+        try expect(matches("budget kara", in: "Kara set the budget; KARA cut the Budget.") == ["Kara", "budget", "KARA", "Budget"],
+                   "every term, in the order it is read, whatever its case")
+        try expect(matches("munchen", in: "In München 👍🏽 today.") == ["München"], "accents don't matter")
+        try expect(matches("onboard boarding", in: "The onboarding.") == ["onboarding"], "terms that overlap are one match")
+        try expect(matches("on onboarding", in: "onboarding on") == ["onboarding", "on"], "one inside another too")
+        try expect(matches("aa", in: "aaaa") == ["aa", "aa"], "but neighbours are two")
+        try expect(matches("  ", in: "Kara") == [] && matches("zzz", in: "Kara") == [], "nothing to find finds nothing")
+        for (query, text) in [("kara", "Kara"), ("zzz kara", "Kara"), ("zzz", "Kara"), ("", "Kara")] {
+            try expect(HistorySearch.hasMatch(in: text, query: query) == !matches(query, in: text).isEmpty,
+                       "hasMatch agrees about \(query)")
+        }
     }
 }

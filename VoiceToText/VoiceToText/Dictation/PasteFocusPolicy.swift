@@ -89,6 +89,15 @@ nonisolated enum PasteFocusPolicy {
         return targetTerminated ? .copyOnly : .handOff
     }
 
+    /// The app ⌘V went out to, for History's "pasted into", given readings
+    /// taken just before the post: the frontmost app, whatever the dictation
+    /// was aimed at when it started. With us frontmost under another app's
+    /// nonactivating panel (`.post` in that case) it is the panel's app. Nil
+    /// when the text landed in our own window, or nowhere known.
+    static func recipientPID(ownPID: pid_t, frontmostPID: pid_t?, focusedAppPID: pid_t?) -> pid_t? {
+        [frontmostPID, focusedAppPID].compactMap { $0 }.first { $0 != ownPID }
+    }
+
     /// Whether a fresh dictation should be aimed at the last other app the
     /// user was in, instead of at the frontmost app.
     ///

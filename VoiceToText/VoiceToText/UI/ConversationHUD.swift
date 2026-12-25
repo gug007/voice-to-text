@@ -64,8 +64,11 @@ final class ConversationHUDState {
     /// `.recording`, so this copy is what freezes the bars where they stopped
     /// instead of flattening them.
     var levels: [Double] = Array(repeating: 0, count: MeetingController.levelHistoryCount)
-    var transcribedChunks = 0
-    var totalChunks = 0
+    /// "3/12" while a long recording transcribes in parts; nil for one part,
+    /// where a counter would only ever say "0/1".
+    var chunkProgress: String?
+    /// "About 4 minutes left", once that can be told.
+    var timeLeft: String?
     /// What the recording captures, for the badge by the clock.
     var capture: ConversationCapture = .audioOnly
     var isPhoneListening = false
@@ -88,12 +91,6 @@ final class ConversationHUDState {
     /// A Stop button that moves or pops up under the pointer must not take a
     /// click aimed at whatever was there before — see `LiveHUDState.click`.
     @ObservationIgnored var placedAt: TimeInterval = 0
-
-    /// "3/12" while a long recording transcribes in chunks; nil for one chunk,
-    /// where a counter would only ever say "0/1".
-    var chunkProgress: String? {
-        totalChunks > 1 ? "\(transcribedChunks)/\(totalChunks)" : nil
-    }
 }
 
 // MARK: - Panel
@@ -165,8 +162,9 @@ final class ConversationHUDPanel {
             _ = meeting.state
             _ = meeting.elapsed
             _ = meeting.levelHistory
-            _ = meeting.transcribedChunks
-            _ = meeting.totalChunks
+            _ = meeting.progress.completedParts
+            _ = meeting.progress.totalParts
+            _ = meeting.progress.timeLeft
             _ = meeting.isSavingWithoutTranscript
             _ = meeting.capture
             _ = RemoteControlController.shared.liveListeners
@@ -226,8 +224,9 @@ final class ConversationHUDPanel {
         state.capture = meeting.capture
         state.isPhoneListening = !isTranscribing && RemoteControlController.shared.liveListeners > 0
         state.elapsed = meeting.elapsed
-        state.transcribedChunks = meeting.transcribedChunks
-        state.totalChunks = meeting.totalChunks
+        let progress = meeting.progress
+        state.chunkProgress = progress.totalParts > 1 ? "\(progress.completedParts)/\(progress.totalParts)" : nil
+        state.timeLeft = progress.timeLeft
         present(size: size)
     }
 
@@ -334,6 +333,12 @@ final class ConversationHUDPanel {
         }
     }
 
+    /// Never for this app, on the call prompt, with the same guard.
+    fileprivate func neverTapped() {
+        guard acceptsClick(on: "Call prompt"), state.prompt?.kind == .callStarted else { return }
+        CallPromptController.shared.never()
+    }
+
     /// False, and logged, while the card has only just appeared or moved
     /// under the pointer.
     private func acceptsClick(on label: String) -> Bool {
@@ -365,6 +370,8 @@ final class ConversationHUDPanel {
                 ConversationHUDPanel.shared.promptTapped(primary: true)
             } onPromptSecondary: {
                 ConversationHUDPanel.shared.promptTapped(primary: false)
+            } onPromptNever: {
+                ConversationHUDPanel.shared.neverTapped()
             } onPromptHover: { hovering in
                 CallPromptController.shared.setHovering(hovering)
             }

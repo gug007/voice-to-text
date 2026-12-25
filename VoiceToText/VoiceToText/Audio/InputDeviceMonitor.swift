@@ -4,7 +4,7 @@ import Observation
 import OSLog
 
 /// The input devices on this Mac, kept current for the Settings microphone
-/// picker while it is on screen.
+/// picker while it is on screen, and for the status menu while it is open.
 ///
 /// Listening only while someone is looking is deliberate, not tidiness. The
 /// device list can change on every take that runs through a private
@@ -28,7 +28,7 @@ final class InputDeviceMonitor {
     private init() {}
 
     /// Listens for as long as the calling task runs — a view's `.task`, which
-    /// SwiftUI cancels as the view goes away. Tying the listeners to a task's
+    /// SwiftUI cancels as the view goes away, or the status menu's own. Tying the listeners to a task's
     /// lifetime rather than to an appear/disappear pair means an unbalanced
     /// pair can never leave them on for the life of the app.
     func observe() async {
@@ -66,6 +66,7 @@ nonisolated final class InputDeviceListener: @unchecked Sendable {
     private static let watched: [AudioObjectPropertySelector] = [
         kAudioHardwarePropertyDevices,
         kAudioHardwarePropertyDefaultInputDevice,
+        kAudioHardwarePropertyDefaultOutputDevice,
     ]
 
     private var onChange: (@Sendable (InputDeviceSnapshot) -> Void)?

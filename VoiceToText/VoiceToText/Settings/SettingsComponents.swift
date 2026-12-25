@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 34×34 rounded provider tile (tinted fill + SF Symbol). Used in both the
-/// Cloud settings pane and the Models list to anchor each row. Radius is
+/// 34×34 rounded provider tile (tinted fill + SF Symbol). Used in the
+/// Models and Actions panes to anchor a provider's row. Radius is
 /// `Radius.tile` so it matches every other small control exactly.
 struct ProviderIconTile: View {
     let symbol: String

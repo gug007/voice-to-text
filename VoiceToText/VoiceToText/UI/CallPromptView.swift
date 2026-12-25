@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// The call prompt, as the conversation card shows it while no conversation
-/// records: the app that took the microphone and the offer, over Not now and
-/// Record — Record in the primary slot, where Stop & Transcribe stands once
-/// the card is recording. And the end prompt, as it shows while one records:
+/// records: the app that took the microphone and the offer, over Never for
+/// that app on the leading edge, then Not now and Record — Record in the
+/// primary slot, where Stop & Transcribe stands once the card is recording.
+/// And the end prompt, as it shows while one records:
 /// the app that let go of the microphone, over Keep Recording and Stop &
 /// Transcribe, whose ring drains toward the stop that happens by itself.
 /// Two fixed-height sections, so the card is exactly
@@ -16,6 +17,8 @@ struct CallPromptContent: View {
     var onPrimary: () -> Void = {}
     /// Not now, or Keep Recording.
     var onSecondary: () -> Void = {}
+    /// Never for this app. The call prompt's only.
+    var onNever: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: HUDMetrics.gap) {
@@ -69,6 +72,11 @@ struct CallPromptContent: View {
 
     private var startControls: some View {
         HStack(spacing: Space.s4) {
+            HUDButton(title: prompt.app.neverTitle, role: .secondary, action: onNever)
+                .fixedSize()
+                .disabled(prompt.isStarting)
+                .help("Don't suggest recording \(prompt.app.name) calls again. Turn it back on in Settings › Conversations › Recording Options.")
+                .accessibilityHint("Closes this and doesn't suggest recording \(prompt.app.name) calls again. You can turn it back on in Recording Options.")
             Spacer(minLength: Space.s4)
             HUDButton(title: "Not now", role: .secondary, action: onSecondary)
                 .fixedSize()
@@ -87,13 +95,14 @@ struct CallPromptContent: View {
         }
     }
 
-    private var recordsScreen: Bool { ConversationVideoSetting.isOn }
+    /// "your screen, " or "one window, " when Record would film that too.
+    private var filmed: String { ScreenVideoSources.shared.upcomingPhrase.map { "\($0), " } ?? "" }
 
     private var recordButton: some View {
         HUDButton(title: "Record", systemImage: "record.circle", role: .primary, action: onPrimary)
             .fixedSize()
-            .help("Record this call as a conversation: \(recordsScreen ? "your screen, your mic" : "your mic") and everything you hear")
-            .accessibilityHint("Starts recording a conversation: \(recordsScreen ? "your screen, your microphone" : "your microphone") and the call's audio")
+            .help("Record this call as a conversation: \(filmed)your mic and everything you hear")
+            .accessibilityHint("Starts recording a conversation: \(filmed)your microphone and the call's audio")
     }
 
     // MARK: Call ended

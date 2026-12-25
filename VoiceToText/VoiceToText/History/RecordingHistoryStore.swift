@@ -15,7 +15,14 @@ final class RecordingHistoryStore {
 
     /// Most recent first. The source of truth at runtime; the on-disk index is
     /// a cache rebuilt from this on every change.
-    private(set) var entries: [RecordingHistoryEntry] = []
+    private(set) var entries: [RecordingHistoryEntry] = [] {
+        didSet { refreshUntranscribedCount() }
+    }
+
+    /// Recordings waiting for a transcript, for the sidebar's badge. Kept here,
+    /// and written only when it changes, so the sidebar neither scans the list
+    /// nor re-renders with every edit to it.
+    private(set) var untranscribedCount = 0
 
     /// Index rows this build couldn't decode — typically written by a newer
     /// build before a downgrade. Never shown, never capped and their WAVs never
@@ -91,6 +98,7 @@ final class RecordingHistoryStore {
         let loaded = Self.loadIndex()
         entries = loaded.entries
         passthroughRows = loaded.passthrough
+        refreshUntranscribedCount()
         // One launch-time directory scan both totals disk usage and sweeps orphan
         // WAVs no surviving row references (see `computeDiskUsage`) — but only
         // after a clean load with no quarantined index beside it. Otherwise the
@@ -289,7 +297,9 @@ final class RecordingHistoryStore {
     /// this set only changes how the row reads in this session: "Transcribing…"
     /// instead of that failure, and no "Transcribe Again" racing the request
     /// in flight. Owned by `DictationController`; never persisted.
-    private(set) var inFlightIDs: Set<UUID> = []
+    private(set) var inFlightIDs: Set<UUID> = [] {
+        didSet { refreshUntranscribedCount() }
+    }
 
     func markInFlight(_ id: UUID) {
         inFlightIDs.insert(id)
@@ -297,6 +307,11 @@ final class RecordingHistoryStore {
 
     func endInFlight(_ id: UUID) {
         inFlightIDs.remove(id)
+    }
+
+    private func refreshUntranscribedCount() {
+        let count = UntranscribedBadge.count(in: entries, inFlight: inFlightIDs)
+        if count != untranscribedCount { untranscribedCount = count }
     }
 
     /// Recordings a job is working on right now: an insight being generated or
@@ -549,6 +564,14 @@ final class RecordingHistoryStore {
             return next
         }
         return updated
+    }
+
+    /// Notes the app the takes in `ids` were just pasted into. One that was
+    /// deleted for good, or never saved, is skipped.
+    func setPastedInto(_ destination: RecordingHistoryEntry.PasteDestination, ids: [UUID]) {
+        for id in ids {
+            mutateEntry(id) { $0.pastedInto == destination ? nil : $0.updatingPastedInto(destination) }
+        }
     }
 
     /// Removes one transcript version from an entry. Removing the active one

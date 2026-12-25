@@ -344,7 +344,10 @@ struct FirstRunSetupView: View {
                 SetupCheckRow(
                     .needsAction,
                     title: "\(name) needs \(provider.apiKeyPhrase)",
-                    fix: SetupFix(title: "Add API Key…") { leave(to: .cloud) }
+                    fix: SetupFix(title: "Add API Key…") {
+                        SettingsRouter.shared.showAPIKey(of: provider)
+                        finish()
+                    }
                 )
             case .outOfCredit:
                 SetupCheckRow(

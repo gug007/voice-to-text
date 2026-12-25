@@ -164,7 +164,18 @@ private struct HUDCard: View {
             }
 
             if layout.showsChipRow {
-                HUDActionChipRow(state: state)
+                HUDActionChipRow(
+                    actions: state.reviewActions,
+                    runningActionId: state.runningActionId,
+                    width: layout.width - HUDMetrics.inset * 2
+                ) { action, stops in
+                    state.click {
+                        // A menu can stay open while the action it offered to
+                        // stop finishes; the pick must not start it again.
+                        guard stops == (state.runningActionId == action.id) else { return }
+                        state.onRunAction?(action)
+                    }
+                }
                     .frame(height: HUDMetrics.chipRowHeight)
                     .transition(.opacity)
             }
@@ -367,10 +378,9 @@ struct HUDCardChrome: ViewModifier {
             .overlay(alignment: .top) {
                 if showsGrabber { HUDGrabber(isVisible: isHovering) }
             }
-            // The chip row deliberately overhangs its slot by 20pt on each side
-            // so its fade band can start outside the content box (see
-            // `HUDActionChipRow`). Without this clip a scrolled-away chip would
-            // render faintly *outside* the card, floating on the desktop.
+            // Mid-morph the content can be laid out wider than the card still
+            // is. Without this clip it would show outside the card, floating
+            // on the desktop.
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .glassCard(cornerRadius: cornerRadius, reduceTransparency: reduceTransparency)
             // Radius 22 published for the concentric law: every control inside
@@ -1120,45 +1130,6 @@ private struct ResumeTranscript: View {
               let first = state.partialTranscript.first else { return false }
         return !last.isWhitespace && !first.isWhitespace
     }
-}
-
-// MARK: - Action chips
-
-/// Chips between the review editor and the control row. Clicking one (or
-/// ⌘1–⌘9) sends the transcript through the action's transform; the running chip
-/// shimmers and the rest disable until the request settles.
-private struct HUDActionChipRow: View {
-    @Bindable var state: LiveHUDState
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s3) {
-                ForEach(Array(state.reviewActions.enumerated()), id: \.element.id) { index, action in
-                    HUDActionChip(
-                        title: action.name,
-                        hint: index < 9 ? "⌘\(index + 1)" : nil,
-                        isRunning: state.runningActionId == action.id,
-                        isDisabled: state.runningActionId != nil && state.runningActionId != action.id
-                    ) { state.click { state.onRunAction?(action) } }
-                }
-            }
-            .padding(.horizontal, HUDActionChipRow.fadeWidth)
-        }
-        // OVERFLOW: the row used to cut chips off invisibly. A 20pt gradient
-        // mask on each edge makes a cut-off chip look cut off.
-        .mask {
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: Self.fadeWidth)
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: Self.fadeWidth)
-            }
-        }
-        .padding(.horizontal, -Self.fadeWidth)
-    }
-
-    static let fadeWidth: CGFloat = 20
 }
 
 // MARK: - Review editor

@@ -94,6 +94,14 @@ final class HistoryAsk {
         }
     }
 
+    /// Asks `words` at once, dropping a question still waiting for its answer.
+    /// Without an OpenAI key nothing is sent, and the sheet says why.
+    func ask(_ words: String, in entries: [RecordingHistoryEntry]) {
+        cancel()
+        question = words
+        ask(in: entries)
+    }
+
     /// Stops waiting for the answer.
     func cancel() {
         guard isAsking else { return }
@@ -109,7 +117,10 @@ final class HistoryAsk {
         task = nil
     }
 
-    static let missingKeyMessage = "Asking History needs an OpenAI API key. Add one in Cloud."
+    /// What asking sends, for an offer to ask made outside the sheet.
+    static let disclosure = "Asking sends these words and up to \(HistoryQuestion.maxExcerpts) short, dated excerpts from your recordings to OpenAI (\(ActionRunner.modelId)). If none match, nothing is sent."
+
+    static let missingKeyMessage = "Asking History needs an OpenAI API key. Add one in Models."
 }
 
 // MARK: - Sheet
@@ -233,12 +244,12 @@ struct HistoryAskSheet: View {
             note("No recording mentions what “\(ask.askedQuestion)” asks about. Nothing was sent.")
         case .missingKey:
             WarningNote(message: HistoryAsk.missingKeyMessage) {
-                Button("Open Cloud") {
+                Button("Open Models") {
                     dismiss()
-                    SettingsRouter.shared.pendingSection = .cloud
+                    SettingsRouter.shared.showAPIKey(of: .openAI)
                 }
                 .buttonStyle(TextLinkButtonStyle(font: Typo.captionMedium))
-                .help("Open Cloud settings to add an OpenAI API key")
+                .help("Open Models to add an OpenAI API key")
             }
         case .asking:
             if !ask.excerpts.isEmpty {

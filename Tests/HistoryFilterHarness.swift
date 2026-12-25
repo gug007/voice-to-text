@@ -34,7 +34,8 @@ struct HistoryFilterHarness {
         favorite: Bool = false,
         model: String? = "parakeet",
         status: RecordingHistoryEntry.Status? = nil,
-        summary: Bool = false
+        summary: Bool = false,
+        pastedInto: RecordingHistoryEntry.PasteDestination? = nil
     ) -> RecordingHistoryEntry {
         RecordingHistoryEntry(
             id: UUID(),
@@ -48,7 +49,8 @@ struct HistoryFilterHarness {
             source: source,
             isFavorite: favorite ? true : nil,
             summary: summary ? TranscriptSummary(text: "Summary of \(name)", generatedAt: createdAt, modelId: "gpt", sourceDigest: "x") : nil,
-            status: status
+            status: status,
+            pastedInto: pastedInto
         )
     }
 
@@ -81,6 +83,7 @@ struct HistoryFilterHarness {
         try datesCountCalendarDays()
         try lengthBandsMeetWithoutAGap()
         try modelsAreListedFromHistoryAndMatchedByName()
+        try appsAreListedAndMatchedByBundleID()
         try statusSplitsTranscribedFromWaiting()
         try partsCombine()
         try sortsAreTotal()
@@ -148,6 +151,35 @@ struct HistoryFilterHarness {
         filter.model = "Stored legacy-model"
         try expect(names(filter), ["eightDays"], "a model the catalog no longer has")
         try expect(HistoryFilter.modelNames(in: [failed], modelName: modelName), [], "a failed take adds no model")
+    }
+
+    private static func appsAreListedAndMatchedByBundleID() throws {
+        typealias App = RecordingHistoryEntry.PasteDestination
+        let slack = App(bundleID: "com.slack", name: "Slack")
+        let rows = [
+            entry("new", at: daysAgo(0), pastedInto: App(bundleID: "com.code", name: "Code")),
+            entry("chat", at: daysAgo(1), favorite: true, pastedInto: slack),
+            entry("old", at: daysAgo(9), pastedInto: App(bundleID: "com.code", name: "VS Code")),
+            entry("kept", at: daysAgo(10)),
+            entry("chat2", at: daysAgo(12), pastedInto: slack),
+        ]
+        func shown(_ filter: HistoryFilter) -> [String] {
+            filter.apply(to: rows, modelName: modelName, now: now, calendar: calendar).map { String($0.audioFileName.dropLast(4)) }
+        }
+        let apps = HistoryFilter.apps(in: rows)
+        try expect(apps.map(\.name), ["Code", "Slack"], "each app once, by its newest name, alphabetically")
+        try expect(HistoryFilter.apps(in: rows.reversed()), apps, "whatever the order of the rows")
+        try expect(HistoryFilter.apps(in: all), [], "takes that weren't pasted add no app")
+
+        var filter = HistoryFilter()
+        filter.app = apps[0]
+        try expect(shown(filter), ["new", "old"], "an app renamed since is still one app")
+        try expect(filter.narrows, true, "an app hides the rest")
+        try expect(filter.tokens, [.init(part: .app, label: "Code")], "its token is its name")
+        try expect(filter.resetting(.app), HistoryFilter(), "and the token removes it")
+        filter.app = slack
+        filter.favoritesOnly = true
+        try expect(shown(filter), ["chat"], "combines with the rest")
     }
 
     private static func statusSplitsTranscribedFromWaiting() throws {

@@ -4,7 +4,7 @@ import Foundation
 //
 // Every setting the panes show, as data, so the sidebar's search field can
 // find one by its title, its caption or a word people use for it ("hotkey"
-// for Shortcut, "api key" for Cloud). Titles are copied from the panes as
+// for Shortcut, "api key" for a provider in Models). Titles are copied from the panes as
 // they appear on screen; captions are the row's own words (its default
 // caption, where it has several). Choosing a result is `SettingsReveal`'s
 // job: it switches pane, opens the disclosure that hides the row, and hands
@@ -22,7 +22,7 @@ nonisolated enum SettingsIndex {
     /// are the sidebar's; `SettingsView.Section.init?(_ pane:)` checks the two
     /// agree in debug builds.
     enum Pane: String, CaseIterable, Sendable {
-        case general, meetings, history, hotkey, models, actions, corrections, cloud, iphone, updates
+        case general, meetings, history, hotkey, models, actions, corrections, iphone, updates
 
         var title: String {
             switch self {
@@ -33,7 +33,6 @@ nonisolated enum SettingsIndex {
             case .models: return "Models"
             case .actions: return "Actions"
             case .corrections: return "Corrections"
-            case .cloud: return "Cloud"
             case .iphone: return "iPhone"
             case .updates: return "Updates"
             }
@@ -116,7 +115,11 @@ nonisolated enum SettingsIndex {
     /// `.settingsDisclosure(_:isExpanded:)` on the view that owns the state.
     enum Disclosure {
         static let recordingOptions = "conversations.recordingOptions"
+        /// Inside Recording Options, so a result there opens that as well.
+        static let callPromptApps = "conversations.callPromptApps"
         static let permissions = "general.permissions"
+        /// Models' cloud providers, which its Show menu can leave out.
+        static let cloudModels = "models.cloud"
     }
 
     /// Anchors that aren't a row title. A `SettingsRow` anchors itself by its
@@ -142,7 +145,7 @@ nonisolated enum SettingsIndex {
     /// In sidebar order, pane by pane and top to bottom within a pane — the
     /// order results with the same rank are listed in.
     static let entries: [Entry] = general + shortcut + conversations + history + models
-        + actions + corrections + cloud + iPhone + updates
+        + actions + corrections + iPhone + updates
 
     private static let general: [Entry] = [
         Entry(
@@ -159,9 +162,17 @@ nonisolated enum SettingsIndex {
         ),
         Entry(
             "general.review", "Review before pasting",
-            caption: "Long takes are those over 15 seconds.",
+            caption: "Every take opens in the review card first.",
             pane: .general, path: ["Dictation"],
             keywords: ["review card", "confirm", "check before paste", "edit before paste", "always", "never", "long takes"]
+        ),
+        Entry(
+            "general.longTakes", "Long means over",
+            caption: "Takes longer than this open in the review card: 10, 15, 30 or 60 seconds.",
+            pane: .general, path: ["Dictation"],
+            keywords: ["long takes", "long take", "threshold", "seconds", "take length"],
+            // Only shown while Review before pasting is on Long takes.
+            fallbacks: ["Review before pasting"]
         ),
         Entry(
             "general.hud", "Dictation HUD",
@@ -267,9 +278,9 @@ nonisolated enum SettingsIndex {
     private static let conversations: [Entry] = [
         Entry(
             "conversations.capture", "Screen + Audio",
-            caption: "Records your screen, your microphone and everything playing on this Mac.",
+            caption: "Records a display or one window, your microphone and everything playing on this Mac.",
             pane: .meetings,
-            keywords: ["audio only", "screen recording", "record screen", "video", "capture", "what to record"],
+            keywords: ["audio only", "screen recording", "record screen", "video", "capture", "what to record", "which screen", "display", "monitor", "window"],
             anchor: Anchor.capture
         ),
         Entry(
@@ -299,6 +310,18 @@ nonisolated enum SettingsIndex {
             caption: "Zoom, Teams, FaceTime, Webex, Slack, Discord and browser calls. Nothing records until you click Record.",
             pane: .meetings, path: recordingOptions, disclosure: Disclosure.recordingOptions,
             keywords: ["call detection", "meeting detection", "auto record", "notification"]
+        ),
+        Entry(
+            "conversations.callPromptApps", "Suggest recording for",
+            caption: "Which call apps bring up the offer to record.",
+            pane: .meetings, path: recordingOptions, disclosure: Disclosure.callPromptApps,
+            keywords: [
+                "never for", "call apps", "mute app", "ignore app", "zoom", "teams", "microsoft teams",
+                "facetime", "webex", "discord", "slack", "huddle", "browser calls", "chrome", "safari", "arc", "edge",
+                "firefox", "brave",
+            ],
+            // Only shown while "Suggest recording when a call starts" is on.
+            fallbacks: ["Suggest recording when a call starts"]
         ),
         Entry(
             "conversations.callEndPrompt", "Offer to stop when the call ends",
@@ -363,6 +386,7 @@ nonisolated enum SettingsIndex {
                 anchor: Anchor.inUse("Conversations")
             ),
         ]
+        entries += providerKeys
         #if arch(x86_64)
         entries.append(Entry(
             "models.gpu", "Use graphics card (GPU)",
@@ -374,6 +398,37 @@ nonisolated enum SettingsIndex {
         #endif
         return entries
     }()
+
+    private static let apiKey = ["API Key"]
+
+    private static let providerKeys: [Entry] = [
+        Entry(
+            "models.key.openAI", "OpenAI",
+            caption: "Transcription models · AI actions, summaries and Ask History",
+            pane: .models, path: apiKey,
+            disclosure: Disclosure.cloudModels,
+            keywords: ["cloud", "api key", "key", "openai key", "gpt", "chatgpt"]
+        ),
+        Entry(
+            "models.key.elevenLabs", "ElevenLabs",
+            caption: "Transcription models · live streaming",
+            pane: .models, path: apiKey,
+            disclosure: Disclosure.cloudModels,
+            keywords: ["cloud", "api key", "key", "eleven labs", "scribe", "realtime"]
+        ),
+        Entry(
+            "models.key.groq", "Groq",
+            caption: "Transcription models · fast and low cost",
+            pane: .models, path: apiKey,
+            disclosure: Disclosure.cloudModels,
+            keywords: ["cloud", "api key", "key", "whisper"]
+        ),
+    ]
+
+    /// The entry of a provider's key row, by `CloudProvider`'s raw value.
+    static func keyEntry(provider: String) -> Entry? {
+        providerKeys.first { $0.id == "models.key.\(provider)" }
+    }
 
     private static let actions: [Entry] = [
         Entry(
@@ -409,29 +464,6 @@ nonisolated enum SettingsIndex {
             pane: .corrections, path: ["Vocabulary"],
             keywords: ["vocabulary", "custom words", "dictionary", "names", "jargon"],
             anchor: Anchor.vocabulary
-        ),
-    ]
-
-    private static let providers = ["Providers"]
-
-    private static let cloud: [Entry] = [
-        Entry(
-            "cloud.openAI", "OpenAI",
-            caption: "Transcription models · AI actions and summaries",
-            pane: .cloud, path: providers,
-            keywords: ["api key", "key", "openai key", "gpt", "chatgpt"]
-        ),
-        Entry(
-            "cloud.elevenLabs", "ElevenLabs",
-            caption: "Transcription models · live streaming",
-            pane: .cloud, path: providers,
-            keywords: ["api key", "key", "eleven labs", "scribe", "realtime"]
-        ),
-        Entry(
-            "cloud.groq", "Groq",
-            caption: "Transcription models · fast and low cost",
-            pane: .cloud, path: providers,
-            keywords: ["api key", "key", "whisper"]
         ),
     ]
 

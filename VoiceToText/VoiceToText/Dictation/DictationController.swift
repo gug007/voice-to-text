@@ -447,6 +447,13 @@ final class DictationController {
     @ObservationIgnored
     private var pendingHistoryIDs: [UUID] = []
 
+    /// Every History row whose text is in what this session is about to paste,
+    /// for `deliver` to note the app on. Unlike `pendingHistoryIDs` it isn't
+    /// emptied when the takes are kept, and it includes a take a failure card
+    /// already said was saved.
+    @ObservationIgnored
+    private var deliveryHistoryIDs: [UUID] = []
+
     /// What the user has typed over on this review session's card, from
     /// which corrections are learned once they keep the dictation.
     @ObservationIgnored
@@ -861,6 +868,7 @@ final class DictationController {
         takeHistoryRow = nil
         pendingReviewBanner = nil
         pendingHistoryIDs.removeAll()
+        deliveryHistoryIDs.removeAll()
         pasteTarget = discarded.pasteTarget
         // Into `.transcribing` before the stop's audio is awaited, as Retry
         // does, so a hotkey press in between maps to nothing instead of
@@ -1014,6 +1022,7 @@ final class DictationController {
             banner: LiveHUDState.shared.reviewBanner,
             actionRevertStack: LiveHUDState.shared.actionRevertStack,
             historyIDs: pendingHistoryIDs,
+            deliveryHistoryIDs: deliveryHistoryIDs,
             pasteTarget: pasteTarget,
             bannerRetry: lastFailedSamples != nil ? LiveHUDState.shared.onRetry : nil,
             bannerAction: Self.reviewBannerAction(),
@@ -1028,6 +1037,7 @@ final class DictationController {
         pendingReviewBanner = nil
         pasteTarget = nil
         pendingHistoryIDs.removeAll()
+        deliveryHistoryIDs.removeAll()
         state = .idle
         offerUndo(for: discarded)
     }
@@ -1042,6 +1052,7 @@ final class DictationController {
         let actionRevertStack: [String]
         /// Takes still in History (and on disk) until the discard is final.
         let historyIDs: [UUID]
+        let deliveryHistoryIDs: [UUID]
         let pasteTarget: NSRunningApplication?
         /// The banner's Retry for a failed Resume take, as it was: one the
         /// banner dropped — out of credit, where the empty balance would
@@ -1089,6 +1100,7 @@ final class DictationController {
         discardUndoCountdown = nil
         discardedReview = nil
         pendingHistoryIDs = discarded.historyIDs
+        deliveryHistoryIDs = discarded.deliveryHistoryIDs
         pasteTarget = discarded.pasteTarget
         lastFailedSamples = discarded.failedSamples
         retrySkipsSpeechGate = discarded.retrySkipsSpeechGate
@@ -1238,7 +1250,10 @@ final class DictationController {
                     modifierFlags: flags,
                     allowedModifierFlags: context.allowedModifierFlags,
                     recordingShortcutKeyCode: context.recordingShortcutKeyCode
-                ) else {
+                ),
+                    // Esc in an open menu, the menu bar's included, closes the menu.
+                    !MainActor.assumeIsolated({ LiveHUDPanel.shared.isMenuOpen })
+                else {
                     return Unmanaged.passUnretained(event)
                 }
 
@@ -1570,7 +1585,8 @@ final class DictationController {
                             escapeCancelsDictation: true,
                             panelIsKey: LiveHUDPanel.shared.isKey,
                             frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                            pasteTargetPID: context.pasteTargetPID
+                            pasteTargetPID: context.pasteTargetPID,
+                            menuIsOpen: LiveHUDPanel.shared.isMenuOpen
                         )
                 }
                 guard takes else { return Unmanaged.passUnretained(event) }
@@ -1655,6 +1671,7 @@ final class DictationController {
         // aren't retracted by this one's Cancel. (Resume keeps accumulating.)
         if resumeContext == nil {
             pendingHistoryIDs.removeAll()
+            deliveryHistoryIDs.removeAll()
             reviewEdits.reset()
         }
         // Where this dictation is aimed, taken before the first await so a
@@ -1708,7 +1725,7 @@ final class DictationController {
             recordingStartGate.finish(startID)
             enterFailureHUD(
                 message: "\(descriptor.displayName) needs \(provider.apiKeyPhrase).",
-                action: .addAPIKey { WindowOpener.shared.showMain(section: .cloud) }
+                action: .addAPIKey { WindowOpener.shared.showAPIKey(of: provider) }
             )
             return
         }
@@ -2930,6 +2947,7 @@ final class DictationController {
         guard let row, let entry = store.entries.first(where: { $0.id == row.id }) else {
             if let id = store.record(samples: samples, transcript: text, model: model) {
                 pendingHistoryIDs.append(id)
+                deliveryHistoryIDs.append(id)
             }
             return
         }
@@ -2939,6 +2957,7 @@ final class DictationController {
             store.addRegeneratedTranscript(id: row.id, transcript: text, model: model)
         }
         if pending { pendingHistoryIDs.append(row.id) }
+        deliveryHistoryIDs.append(row.id)
     }
 
     /// A take that produced nothing worth keeping: the speech gate heard no
@@ -3154,7 +3173,7 @@ final class DictationController {
         case .chooseModel:
             WindowOpener.shared.showMain(section: .models)
         case .checkAPIKey:
-            WindowOpener.shared.showMain(section: .cloud)
+            WindowOpener.shared.showAPIKey(of: failedModel.backend.cloudProvider)
         }
     }
 
@@ -3584,8 +3603,8 @@ final class DictationController {
     private func showReviewActionFailure(_ failure: ReviewActionFailure) {
         let hud = LiveHUDState.shared
         let fix: FailureAction? = switch failure.keyAction {
-        case .check: .checkAPIKey { WindowOpener.shared.showMain(section: .cloud) }
-        case .add: .addAPIKey { WindowOpener.shared.showMain(section: .cloud) }
+        case .check: .checkAPIKey { WindowOpener.shared.showAPIKey(of: .openAI) }
+        case .add: .addAPIKey { WindowOpener.shared.showAPIKey(of: .openAI) }
         case nil: nil
         }
         hud.reviewBanner = failure.message
@@ -3926,6 +3945,8 @@ final class DictationController {
         // Spent whatever happens below: this dictation is over.
         let target = pasteTarget
         pasteTarget = nil
+        let historyIDs = deliveryHistoryIDs
+        deliveryHistoryIDs.removeAll()
 
         guard AccessibilityPermission.isGranted else {
             AccessibilityPermission.promptForPermission()
@@ -3978,6 +3999,12 @@ final class DictationController {
             textLength: text.count
         )
 
+        var recipient = decision == .postToSelf ? nil : PasteFocusPolicy.recipientPID(
+            ownPID: ownPID,
+            frontmostPID: frontmost?.processIdentifier,
+            focusedAppPID: focusedApp
+        )
+
         switch decision {
         case .post, .postAfterAppSwitch, .postToSelf:
             break
@@ -3989,6 +4016,7 @@ final class DictationController {
                 fallBackToClipboard(text: text, appName: target.localizedName ?? "the other app", report: report)
                 return
             }
+            recipient = target.processIdentifier
         case .copyOnly:
             // Aimed at us or nowhere: there is no other app to name.
             let appName = aimedAtUsOrNowhere ? nil : (target?.localizedName ?? "the other app")
@@ -3998,11 +4026,24 @@ final class DictationController {
 
         let pasted = KeystrokeOutput.type(text)
         report.eventsCreated = pasted
-        if pasted { StarPrompt.shared.recordDelivery() }
+        if pasted {
+            StarPrompt.shared.recordDelivery()
+            noteDestination(recipient, historyIDs: historyIDs)
+        }
         AppLog.dictation.notice("\(report.description, privacy: .public)")
         // Guarded rather than assigned: nothing reachable from `.delivering`
         // can move the state today, but if something ever does, it owns it.
         if state == .delivering { state = .idle }
+    }
+
+    /// Notes on the delivered takes' History rows which app they went into.
+    private func noteDestination(_ recipient: pid_t?, historyIDs: [UUID]) {
+        guard let recipient, !historyIDs.isEmpty,
+              let app = NSRunningApplication(processIdentifier: recipient),
+              let bundleID = app.bundleIdentifier,
+              let name = app.localizedName, !name.isEmpty
+        else { return }
+        RecordingHistoryStore.shared.setPastedInto(.init(bundleID: bundleID, name: name), ids: historyIDs)
     }
 
     /// Gives activation back to the dictation's target and waits until it is

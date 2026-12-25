@@ -24,7 +24,9 @@ struct HotkeyBinding: Codable, Equatable {
         modifiers == 0 && keyCode == UInt32(kVK_RightControl)
     }
 
-    var modifierSymbols: [String] {
+    var modifierSymbols: [String] { Self.modifierSymbols(for: modifiers) }
+
+    static func modifierSymbols(for modifiers: UInt32) -> [String] {
         var parts: [String] = []
         if modifiers & UInt32(controlKey) != 0 { parts.append("⌃") }
         if modifiers & UInt32(optionKey)  != 0 { parts.append("⌥") }
@@ -45,16 +47,19 @@ struct HotkeyBinding: Codable, Equatable {
 
     var isFunctionKey: Bool { Self.functionKeyCodes.contains(Int(keyCode)) }
 
-    static func fromEvent(_ event: NSEvent) -> HotkeyBinding {
+    static func carbonModifiers(_ f: NSEvent.ModifierFlags) -> UInt32 {
         var mods: UInt32 = 0
-        let f = event.modifierFlags
         if f.contains(.command) { mods |= UInt32(cmdKey) }
         if f.contains(.option)  { mods |= UInt32(optionKey) }
         if f.contains(.control) { mods |= UInt32(controlKey) }
         if f.contains(.shift)   { mods |= UInt32(shiftKey) }
-        return HotkeyBinding(
+        return mods
+    }
+
+    static func fromEvent(_ event: NSEvent) -> HotkeyBinding {
+        HotkeyBinding(
             keyCode: UInt32(event.keyCode),
-            modifiers: mods,
+            modifiers: carbonModifiers(event.modifierFlags),
             keyLabel: KeyCodeLabel.label(for: UInt32(event.keyCode), event: event)
         )
     }

@@ -11,23 +11,56 @@ import SwiftUI
 /// Short takes are where detection goes wrong — a few words read as half the
 /// languages that share a script — and someone who dictates in two languages
 /// had no way to stop it. Not every engine takes a language
-/// (`ModelDescriptor.takesSpokenLanguage`); for one that doesn't the caption
-/// says so, rather than leave a setting that looks like it works.
+/// (`ModelDescriptor.takesSpokenLanguage`); for one that doesn't the row says
+/// so in words instead of a picker, unless conversations or the second shortcut
+/// use a model that does: the language is theirs too, and has to stay in reach.
+/// The stored language stays put and the picker comes back with a model that
+/// uses it.
 struct SpokenLanguageRow: View {
     /// Read once and written only here. Not `@AppStorage`: its key contains
     /// dots (see `MicrophoneRow`).
     @State private var stored = Self.readStored()
     private var registry: ModelRegistry { .shared }
 
+    /// A model in use beside a dictation model that detects the language.
+    private struct OtherUse {
+        let model: ModelDescriptor
+        /// "conversations, which use", to go before the model's name.
+        let phrase: String
+    }
+
+    private var otherUse: OtherUse? {
+        if let model = registry.conversationModel, model.takesSpokenLanguage {
+            return OtherUse(model: model, phrase: "conversations, which use")
+        }
+        let hotkeys = HotkeyStore.shared
+        if hotkeys.secondBinding != nil, let model = hotkeys.secondModelId.flatMap({ ModelCatalog.model(for: $0) }),
+           model.takesSpokenLanguage {
+            return OtherUse(model: model, phrase: "your second shortcut, which uses")
+        }
+        return nil
+    }
+
     var body: some View {
-        let model = registry.activeModel
-        SettingsRow("Language", caption: caption(for: model)) {
-            MinimalDropdown(
-                selection: Binding(get: { stored }, set: { select($0) }),
-                sections: sections(for: model),
-                title: "Language",
-                tooltip: "The language dictation is transcribed in"
-            )
+        let dictation = registry.activeModel
+        let detects = dictation.map { !$0.takesSpokenLanguage } ?? false
+        let other = detects ? otherUse : nil
+        let model = other?.model ?? dictation
+        SettingsRow("Language", caption: caption(for: dictation, other: other)) {
+            if detects, other == nil {
+                Text("Detected automatically")
+                    .typo(.body)
+                    .foregroundStyle(Palette.inkMuted)
+            } else {
+                MinimalDropdown(
+                    selection: Binding(get: { stored }, set: { select($0) }),
+                    sections: sections(for: model),
+                    title: "Language",
+                    tooltip: other == nil
+                        ? "The language dictation is transcribed in"
+                        : "The language for models that don't detect it themselves"
+                )
+            }
         }
     }
 
@@ -77,9 +110,13 @@ struct SpokenLanguageRow: View {
         return DropdownItem(value: code, title: title, detail: localized == title ? nil : localized, caption: caption)
     }
 
-    private func caption(for model: ModelDescriptor?) -> String {
+    private func caption(for model: ModelDescriptor?, other: OtherUse?) -> String {
+        if let model, let other {
+            return "\(model.sectionedDisplayName) detects the language itself. "
+                + "This is for \(other.phrase) \(other.model.sectionedDisplayName)."
+        }
         if let model, !model.takesSpokenLanguage {
-            return "\(model.sectionedDisplayName) detects the language itself and doesn’t use this."
+            return Self.detectedCaption(for: model)
         }
         guard let stored else { return "Pick one if short takes come back in the wrong language." }
         let name = SpokenLanguages.localizedName(stored)
@@ -87,6 +124,19 @@ struct SpokenLanguageRow: View {
             return "\(model.sectionedDisplayName) doesn’t list \(name) among its languages."
         }
         return "Takes are transcribed as \(name)."
+    }
+
+    /// "Parakeet TDT v3 hears 25 languages. To pin one, …", without the count
+    /// for a model whose catalog entry has none. "On this Mac" because one
+    /// cloud model with Whisper in its name takes no language either.
+    private static func detectedCaption(for model: ModelDescriptor) -> String {
+        let name = model.sectionedDisplayName
+        let advice = "To pin one, switch to a Whisper model on this Mac."
+        // "90+" stays "90+": it is all the provider says.
+        let count = model.languageCodes.map { String($0.count) }
+            ?? String(model.languages.prefix { $0.isNumber || $0 == "+" })
+        guard !count.isEmpty else { return "\(name) detects the language itself. \(advice)" }
+        return "\(name) hears \(count) languages. \(advice)"
     }
 
     private func select(_ code: String?) {

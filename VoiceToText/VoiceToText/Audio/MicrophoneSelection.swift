@@ -22,13 +22,30 @@ nonisolated struct InputDevice: Hashable, Sendable {
     /// How it is attached ("Built-in", "USB", "Bluetooth"…), for the
     /// dropdown's trailing caption; `nil` when the HAL does not say.
     let caption: String?
+    var transport: AudioTransport = .other
 }
 
-/// What the Settings picker lists: the input devices present right now, and
-/// the name of the one macOS would use by default.
+/// How a device is attached, as far as the app acts on it.
+nonisolated enum AudioTransport: Hashable, Sendable {
+    case builtIn, bluetooth, other
+}
+
+/// The device sound plays out of.
+nonisolated struct OutputDevice: Hashable, Sendable {
+    let uid: String
+    let name: String
+    var transport: AudioTransport = .other
+}
+
+/// What the microphone pickers list: the input devices present right now, and
+/// the name of the one macOS would use by default — plus the default output,
+/// which decides whether a headset's microphone costs it its sound
+/// (`HeadsetSoundWarning`).
 nonisolated struct InputDeviceSnapshot: Equatable, Sendable {
     var devices: [InputDevice]
     var defaultInputName: String?
+    var defaultInputUID: String?
+    var defaultOutput: OutputDevice?
 }
 
 // MARK: - Preference
@@ -72,6 +89,16 @@ nonisolated enum MicrophonePreference {
             defaults.removeObject(forKey: nameKey)
         }
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
+    /// A pick from a list of `snapshot`'s devices; `nil` is the system default.
+    /// A UID the snapshot doesn't have can only be the unplugged pin's own
+    /// row, which is already the choice.
+    static func select(uid: String?, from snapshot: InputDeviceSnapshot?, in defaults: UserDefaults) {
+        guard uid != stored(in: defaults).uid else { return }
+        guard let uid else { return select(nil, in: defaults) }
+        guard let device = snapshot?.devices.first(where: { $0.uid == uid }) else { return }
+        select(device, in: defaults)
     }
 
     /// Keeps the stored name of a pinned device current — a renamed pair of
@@ -132,7 +159,7 @@ extension MicrophoneSelection: Sendable where Device: Sendable {}
 
 // MARK: - Picker model
 
-/// The Settings dropdown's rows, built from the stored choice and the latest
+/// The rows of Settings' dropdown and the status menu's Microphone submenu, built from the stored choice and the latest
 /// snapshot. Kept out of the view so every state the picker can be in — not
 /// yet enumerated, pinned and present, pinned and gone, two devices with one
 /// name — is a harness case rather than something to reproduce by hand.
@@ -212,6 +239,12 @@ nonisolated struct MicrophoneMenu: Equatable, Sendable {
             renamedPinnedDevice = nil
         }
         self.devices = rows
+    }
+
+    /// The checked row's title.
+    var selectionTitle: String {
+        guard let selection else { return systemDefault.title }
+        return devices.first { $0.value == selection }?.title ?? systemDefault.title
     }
 
     static let defaultSubtitle = "Used for dictation and conversations."

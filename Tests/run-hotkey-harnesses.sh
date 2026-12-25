@@ -95,10 +95,21 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
   VoiceToText/VoiceToText/Hotkey/HotkeyBinding.swift \
   VoiceToText/VoiceToText/Hotkey/SecondShortcutPolicy.swift \
+  VoiceToText/VoiceToText/Hotkey/SystemShortcuts.swift \
   VoiceToText/VoiceToText/Hotkey/HotkeyCaptureSession.swift \
   Tests/HotkeyCaptureHarness.swift \
   -o "$TMPDIR/hotkey-capture-harness"
 "$TMPDIR/hotkey-capture-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Hotkey/HotkeyBinding.swift \
+  VoiceToText/VoiceToText/Hotkey/SecondShortcutPolicy.swift \
+  VoiceToText/VoiceToText/Hotkey/SystemShortcuts.swift \
+  VoiceToText/VoiceToText/Hotkey/HotkeyCaptureSession.swift \
+  Tests/SystemShortcutsHarness.swift \
+  -o "$TMPDIR/system-shortcuts-harness"
+"$TMPDIR/system-shortcuts-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
@@ -204,6 +215,26 @@ swiftc -parse-as-library \
   Tests/ScreenVideoHarness.swift \
   -o "$TMPDIR/screen-video-harness"
 "$TMPDIR/screen-video-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/ConversationVideo.swift \
+  VoiceToText/VoiceToText/Meetings/ScreenVideoSource.swift \
+  Tests/ScreenVideoSourceHarness.swift \
+  -o "$TMPDIR/screen-video-source-harness"
+"$TMPDIR/screen-video-source-harness"
+
+swiftc -parse-as-library \
+  -target "$(uname -m)-apple-macos15.0" \
+  VoiceToText/VoiceToText/History/ScreenVideoThumbnails.swift \
+  Tests/ScreenVideoThumbnailsHarness.swift \
+  -o "$TMPDIR/screen-video-thumbnails-harness"
+"$TMPDIR/screen-video-thumbnails-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/TranscriptionTimeEstimate.swift \
+  Tests/TranscriptionTimeEstimateHarness.swift \
+  -o "$TMPDIR/transcription-time-estimate-harness"
+"$TMPDIR/transcription-time-estimate-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Audio/WAVEncoder.swift \
@@ -411,6 +442,12 @@ swiftc -parse-as-library \
 "$TMPDIR/history-search-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptMatches.swift \
+  Tests/TranscriptMatchesHarness.swift \
+  -o "$TMPDIR/transcript-matches-harness"
+"$TMPDIR/transcript-matches-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/HistorySelection.swift \
   Tests/HistorySelectionHarness.swift \
   -o "$TMPDIR/history-selection-harness"
@@ -439,6 +476,12 @@ swiftc -parse-as-library \
 "$TMPDIR/update-check-policy-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/ScheduledInstallPolicy.swift \
+  Tests/ScheduledInstallPolicyHarness.swift \
+  -o "$TMPDIR/scheduled-install-policy-harness"
+"$TMPDIR/scheduled-install-policy-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Support/StarPromptPolicy.swift \
   Tests/StarPromptPolicyHarness.swift \
   -o "$TMPDIR/star-prompt-policy-harness"
@@ -447,6 +490,7 @@ swiftc -parse-as-library \
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Meetings/CallApp.swift \
   VoiceToText/VoiceToText/Meetings/CallPromptPolicy.swift \
+  VoiceToText/VoiceToText/Meetings/CallPromptSilence.swift \
   Tests/CallPromptPolicyHarness.swift \
   -o "$TMPDIR/call-prompt-policy-harness"
 "$TMPDIR/call-prompt-policy-harness"
@@ -463,6 +507,13 @@ swiftc -parse-as-library \
   Tests/MicrophoneSelectionHarness.swift \
   -o "$TMPDIR/microphone-selection-harness"
 "$TMPDIR/microphone-selection-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Audio/MicrophoneSelection.swift \
+  VoiceToText/VoiceToText/Audio/HeadsetSoundWarning.swift \
+  Tests/HeadsetSoundWarningHarness.swift \
+  -o "$TMPDIR/headset-sound-warning-harness"
+"$TMPDIR/headset-sound-warning-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Audio/CaptureRingCursor.swift \
@@ -526,6 +577,16 @@ swiftc -parse-as-library \
 "$TMPDIR/hud-layout-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/DesignSystem/Tokens.swift \
+  VoiceToText/VoiceToText/DesignSystem/Motion.swift \
+  VoiceToText/VoiceToText/DesignSystem/GlassSurface.swift \
+  VoiceToText/VoiceToText/Actions/DictationAction.swift \
+  VoiceToText/VoiceToText/UI/HUDActionChipRow.swift \
+  Tests/HUDActionChipHarness.swift \
+  -o "$TMPDIR/hud-action-chip-harness"
+"$TMPDIR/hud-action-chip-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Meetings/CallApp.swift \
   VoiceToText/VoiceToText/Meetings/CallEndPolicy.swift \
   Tests/CallEndPolicyHarness.swift \
@@ -551,6 +612,23 @@ swiftc -parse-as-library \
   Tests/HistoryFilterHarness.swift \
   -o "$TMPDIR/history-filter-harness"
 "$TMPDIR/history-filter-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  VoiceToText/VoiceToText/History/HistoryFilter.swift \
+  VoiceToText/VoiceToText/History/UntranscribedBadge.swift \
+  Tests/UntranscribedBadgeHarness.swift \
+  -o "$TMPDIR/untranscribed-badge-harness"
+"$TMPDIR/untranscribed-badge-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  VoiceToText/VoiceToText/History/HistoryDayCalendar.swift \
+  Tests/HistoryDayCalendarHarness.swift \
+  -o "$TMPDIR/history-day-calendar-harness"
+"$TMPDIR/history-day-calendar-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
@@ -587,6 +665,7 @@ swiftc -parse-as-library \
 "$TMPDIR/problem-report-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift \
   VoiceToText/VoiceToText/Settings/SettingsIndex.swift \
   Tests/SettingsIndexHarness.swift \
   -o "$TMPDIR/settings-index-harness"

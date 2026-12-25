@@ -27,6 +27,10 @@ final class HotkeyManager {
     typealias Handler = (DictationHotkeyEvent) -> Void
 
     private var carbonHotKeyRefs: [HotkeySlot: EventHotKeyRef] = [:]
+    /// What each slot is meant to hold, suspended or not.
+    private var carbonHotKeys: [HotkeySlot: ShortcutKey] = [:]
+    /// While the Shortcut pane captures a new shortcut. See `suspend()`.
+    private var isSuspended = false
     private var eventHandler: EventHandlerRef?
     private var modifierEventTap: CFMachPort?
     private var modifierRunLoopSource: CFRunLoopSource?
@@ -183,10 +187,43 @@ final class HotkeyManager {
         secondDictationHandler = nil
     }
 
+    // MARK: - Suspending
+
+    /// Lets go of the three shortcuts so that pressing one types it, for a
+    /// capture that wants to read it. The slots keep their bindings and
+    /// handlers and still count as registered; one set meanwhile is only
+    /// registered by `resume()`.
+    func suspend() {
+        guard !isSuspended else { return }
+        // Before the flag: a Right Control press in flight ends normally.
+        applyStandaloneModifierEffects(standaloneModifierState.reset(), generation: registrationGeneration)
+        standaloneActiveInputTracker.reset()
+        isSuspended = true
+        carbonHotKeyRefs.values.forEach { UnregisterEventHotKey($0) }
+        carbonHotKeyRefs = [:]
+    }
+
+    func resume() {
+        guard isSuspended else { return }
+        isSuspended = false
+        for (slot, key) in carbonHotKeys
+        where !registerCarbonHotkey(slot: slot, keyCode: key.keyCode, modifiers: key.modifiers) {
+            switch slot {
+            case .dictation: isRegistered = false
+            case .meeting: isMeetingRegistered = false
+            case .secondDictation: break
+            }
+        }
+    }
+
     // MARK: - Carbon plumbing
 
     private func registerCarbonHotkey(slot: HotkeySlot, keyCode: UInt32, modifiers: UInt32) -> Bool {
         guard installCarbonEventHandlerIfNeeded() else { return false }
+        guard !isSuspended else {
+            carbonHotKeys[slot] = ShortcutKey(keyCode: keyCode, modifiers: modifiers)
+            return true
+        }
 
         var ref: EventHotKeyRef?
         let hotKeyId = EventHotKeyID(signature: signature, id: slot.rawValue)
@@ -201,13 +238,16 @@ final class HotkeyManager {
 
         guard registerStatus == noErr, let ref else {
             AppLog.app.error("RegisterEventHotKey failed with status \(registerStatus)")
+            carbonHotKeys[slot] = nil
             return false
         }
         carbonHotKeyRefs[slot] = ref
+        carbonHotKeys[slot] = ShortcutKey(keyCode: keyCode, modifiers: modifiers)
         return true
     }
 
     private func unregisterCarbonHotkey(slot: HotkeySlot) {
+        carbonHotKeys[slot] = nil
         guard let ref = carbonHotKeyRefs.removeValue(forKey: slot) else { return }
         UnregisterEventHotKey(ref)
     }
@@ -378,6 +418,8 @@ final class HotkeyManager {
         generation: UInt64
     ) {
         guard isCurrentRegistration(generation) else { return }
+        // Suspended, it hears only that the system switched the tap off.
+        guard !isSuspended || type == .tapDisabledByTimeout || type == .tapDisabledByUserInput else { return }
 
         let effects: [StandaloneModifierHotkeyEffect]
         switch type {

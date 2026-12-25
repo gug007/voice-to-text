@@ -71,9 +71,9 @@ struct CallPrompt: Equatable, Identifiable {
         switch kind {
         case .callStarted:
             // What Record would capture, the screen included when that is on.
-            return ConversationVideoSetting.isOn
-                ? "Record this call? Your screen, mic and the call's audio. No bot joins."
-                : "Record this call? Your mic and the call's audio. No bot joins."
+            return ScreenVideoSources.shared.upcomingPhrase.map {
+                "Record this call? \($0.prefix(1).uppercased() + $0.dropFirst()), your mic and the call's audio. No bot joins."
+            } ?? "Record this call? Your mic and the call's audio. No bot joins."
         case .callEnded:
             return "The call seems to be over. The recording stops and is transcribed in a minute unless you keep it going."
         }
@@ -109,6 +109,10 @@ final class CallPromptController {
     private(set) var endPrompt: CallPrompt?
     /// `endPrompt`'s minute, drawn in its Stop & Transcribe. Set with it.
     @ObservationIgnored private(set) var endCountdown: UndoCountdown?
+
+    /// The apps never to offer a recording for, by `CallApp.id`. Changed only
+    /// through `setSilenced`.
+    private(set) var silencedAppIDs = CallPromptSilence.read(in: .standard)
 
     /// How long an unanswered prompt stays. The pointer resting on the card
     /// holds it (`setHovering`), as it holds the dictation card's Undo.
@@ -179,6 +183,20 @@ final class CallPromptController {
         }
     }
 
+    /// Never for <app> on the card, and the app's switch in Recording
+    /// Options. Takes effect at once: silencing an app closes its prompt;
+    /// switching one back on starts with its next call.
+    func setSilenced(_ silenced: Bool, for app: CallApp) {
+        if silenced {
+            silencedAppIDs.insert(app.id)
+        } else {
+            silencedAppIDs.remove(app.id)
+        }
+        CallPromptSilence.write(silencedAppIDs, in: .standard)
+        AppLog.audio.info("Call prompt: \(silenced ? "silenced" : "back on", privacy: .public) for \(app.name, privacy: .public)")
+        reevaluate()
+    }
+
     // MARK: Deciding
 
     /// The call apps' processes on the microphone — the watcher only reports
@@ -211,7 +229,7 @@ final class CallPromptController {
 
     private func reevaluate() {
         guard isWatching else { return }
-        switch policy.update(onMic: onMic, activity: activity, now: Self.now) {
+        switch policy.update(onMic: onMic, silenced: silencedAppIDs, activity: activity, now: Self.now) {
         case .show(let app): show(app)
         case .withdraw: closePrompt()
         case .none: break
@@ -288,6 +306,8 @@ final class CallPromptController {
         countdown = UndoCountdown(duration: Self.lifetime) {
             CallPromptController.shared.answer(.timedOut)
         }
+        // The card says what Record would film.
+        ScreenVideoSources.shared.refresh()
         let prompt = CallPrompt(id: promptCount, app: app, icon: Self.icon(for: app))
         self.prompt = prompt
         AppLog.audio.info("Call prompt: offering to record \(app.name, privacy: .public)")
@@ -324,6 +344,14 @@ final class CallPromptController {
 
     func notNow() {
         answer(.notNow)
+    }
+
+    /// Never for <app>: closes the card and silences the app for good, or
+    /// until its switch in Recording Options is turned back on.
+    func never() {
+        guard let app = prompt?.app, prompt?.isStarting == false else { return }
+        answer(.never)
+        setSilenced(true, for: app)
     }
 
     /// The pointer on the card holds its countdown; leaving resumes it.
@@ -415,7 +443,7 @@ final class CallPromptController {
 
     /// The app's own icon, from the first of its bundle IDs installed here —
     /// FaceTime's, not its daemon's.
-    private static func icon(for app: CallApp) -> NSImage? {
+    static func icon(for app: CallApp) -> NSImage? {
         for bundleID in app.bundleIDs {
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
                 return NSWorkspace.shared.icon(forFile: url.path)

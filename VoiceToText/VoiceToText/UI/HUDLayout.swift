@@ -105,8 +105,8 @@ nonisolated enum HUDMetrics {
 
     /// Small, the pill. 40pt is one 28pt control with a 6pt (`Space.s3`) inset
     /// above and below it, which is what makes the card's 20pt radius and the
-    /// controls' 14 concentric. Cancel and Finish are circles, their names and
-    /// keys in tooltips.
+    /// controls' 14 concentric. Cancel and Finish are circles at either end,
+    /// their names and keys in tooltips.
     ///
     /// The meter pools only the newest 60 samples, three per bar. All 140 into
     /// 20 bars would be seven per bar and smear syllables into a slow swell;
@@ -114,7 +114,7 @@ nonisolated enum HUDMetrics {
     /// moves at the same tempo and simply remembers less.
     static let pill = HUDCompactMetrics(
         cardSize: CGSize(width: 248, height: 40),
-        leadingInset: Space.s5,
+        dotInset: Space.s5,
         meterHeight: 18,
         meterBars: 20,
         meterSpacing: Space.s1,
@@ -127,7 +127,7 @@ nonisolated enum HUDMetrics {
     /// bar, for the same reason as the pill's 60.
     static let bar = HUDCompactMetrics(
         cardSize: CGSize(width: 360, height: 48),
-        leadingInset: Space.s6,
+        dotInset: Space.s6,
         meterHeight: 22,
         meterBars: 24,
         meterSpacing: Space.s1,
@@ -172,24 +172,26 @@ nonisolated struct HUDCompactMetrics: Equatable, Sendable {
 
     /// The whole card, as the panel sizes it.
     let cardSize: CGSize
-    /// From the card's leading edge to the recording dot. Wider than the
-    /// trailing inset on purpose: the dot is 9pt, not 28, and centring it like
-    /// a control would jam it into the curve.
-    let leadingInset: CGFloat
+    /// From the card's leading edge to the recording dot, on a row the dot
+    /// starts (the conversation card). Wider than `controlInset` on purpose:
+    /// the dot is 9pt, not 28, and centring it like a control would jam it
+    /// into the curve.
+    let dotInset: CGFloat
     let meterHeight: CGFloat
     let meterBars: Int
     let meterSpacing: CGFloat
     /// How many of the newest level samples the meter pools.
     let meterWindow: Int
     let controls: Controls
-    /// Between Cancel and Finish.
+    /// Between two controls at the trailing end: the conversation card's
+    /// Stop & Save and Stop & Transcribe.
     let controlSpacing: CGFloat
 
     /// A capsule: half the card's height.
     var cornerRadius: CGFloat { cardSize.height / 2 }
 
-    /// Top, bottom and trailing inset — whatever centres one 28pt control in
-    /// the card's height. At that inset the concentric law leaves the controls
+    /// The inset of any edge a control sits against — whatever centres one 28pt
+    /// control in the card's height. At that inset the concentric law leaves the controls
     /// exactly half their own height, so they come out as capsules and circles
     /// without a radius of their own to type.
     var controlInset: CGFloat { (cardSize.height - HUDMetrics.controlRowHeight) / 2 }
@@ -198,8 +200,16 @@ nonisolated struct HUDCompactMetrics: Equatable, Sendable {
         Radius.concentric(parent: cornerRadius, inset: controlInset)
     }
 
-    var contentInsets: EdgeInsets {
-        EdgeInsets(top: controlInset, leading: leadingInset, bottom: controlInset, trailing: controlInset)
+    /// `leadsWithControl` when the row starts with a control rather than the
+    /// dot: both ends then sit at the one inset that is concentric with the
+    /// capsule.
+    func contentInsets(leadsWithControl: Bool) -> EdgeInsets {
+        EdgeInsets(
+            top: controlInset,
+            leading: leadsWithControl ? controlInset : dotInset,
+            bottom: controlInset,
+            trailing: controlInset
+        )
     }
 }
 
@@ -235,6 +245,9 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     /// The review editor's text size (`ReviewTextSize`). The two largest
     /// steps widen the review card and the resumed take that keeps its width.
     let reviewTextSize: CGFloat
+    /// The compact row starts with a control (dictation's Cancel) instead of
+    /// the recording dot. The conversation card has none there.
+    let leadsWithControl: Bool
 
     /// The tallest a review card grows to, as a share of the visible height
     /// of the screen it is on.
@@ -261,6 +274,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         )
         noticeWidth = state.mode == .discarded ? state.noticeWidth : HUDMetrics.noticeWidth
         reviewTextSize = state.reviewTextSize
+        leadsWithControl = true
     }
 
     /// The editor's height for text that needs `textHeight` to show without
@@ -300,7 +314,8 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     /// A fresh take's recording card at `size` with nothing else on it — the
     /// Settings previews, which must lay out exactly as the live card does,
     /// and the conversation card, which is this card in both of its phases.
-    init(recordingAt size: HUDSize) {
+    /// `leadsWithControl` for the dictation card, whose row starts with Cancel.
+    init(recordingAt size: HUDSize, leadsWithControl: Bool = false) {
         mode = .recording
         showsLiveText = false
         showsChips = false
@@ -312,6 +327,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         editorHeight = HUDMetrics.editorHeight
         noticeWidth = HUDMetrics.noticeWidth
         reviewTextSize = ReviewTextSize.standard
+        self.leadsWithControl = leadsWithControl
     }
 
     // MARK: Compact row
@@ -472,7 +488,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     /// Padding between the card's edge and its sections: the uniform
     /// `HUDMetrics.inset` on a stacked card, the row's own on a compact one.
     var contentInsets: EdgeInsets {
-        if let compactRow { return compactRow.contentInsets }
+        if let compactRow { return compactRow.contentInsets(leadsWithControl: leadsWithControl) }
         let inset = HUDMetrics.inset
         return EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset)
     }

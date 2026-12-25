@@ -51,6 +51,15 @@ final class AppUpdater {
     /// the quit would cut it off, and the bundle on disk is already the new one.
     private(set) var isFinishingInstall = false
 
+    /// The user asked for the update during a conversation; it installs when
+    /// that is over. See `installWhenConversationEnds()`.
+    private(set) var installIsScheduled = false
+    @ObservationIgnored private var scheduledInstall: ScheduledInstallPolicy?
+    @ObservationIgnored private var scheduledInstallWatch: Task<Void, Never>?
+    /// A conversation ended in an error since the wish was made. Kept, because
+    /// the error itself is dismissed as soon as its pane is left.
+    @ObservationIgnored private var conversationFailed = false
+
     var currentVersion: String { Self.runningVersion }
 
     private nonisolated static var runningVersion: String {
@@ -214,8 +223,9 @@ final class AppUpdater {
         repeat {
             await waitUntilUserIsFree()
             // Installed, skipped or superseded from the Updates pane meanwhile.
+            // Or already asked for, and about to install by itself.
             guard case .available(let current, _, let currentNotes) = status,
-                  current == latest, skippedVersion != latest, !Task.isCancelled else {
+                  current == latest, skippedVersion != latest, !installIsScheduled, !Task.isCancelled else {
                 return
             }
             notes = currentNotes
@@ -292,6 +302,9 @@ final class AppUpdater {
     private func skipVersion(_ version: String) {
         skippedVersion = version
         UserDefaults.standard.set(version, forKey: Self.skippedVersionKey)
+        // The later answer wins. An older skip doesn't stand in the way of
+        // asking for that version afterwards.
+        cancelScheduledInstall()
     }
 
     /// NSAlert's informativeText wraps but isn't scrollable, so long release
@@ -400,10 +413,134 @@ final class AppUpdater {
         }
     }
 
-    func installUpdate() async {
+    // MARK: - Install when the conversation ends
+
+    /// Takes the user's word now for an install that has to wait: the app
+    /// quits to update, which would cut off the conversation in progress.
+    /// `ScheduledInstallPolicy` decides when; the install is the button's own.
+    func installWhenConversationEnds() {
+        guard case .available(let version, _, _) = status, !installIsScheduled else { return }
+        scheduledInstall = ScheduledInstallPolicy(version: version)
+        conversationFailed = false
+        installIsScheduled = true
+        watchForFailedConversation()
+        AppLog.app.notice("Update \(version, privacy: .public) will install when the conversation ends")
+        // A clock rather than observation: a dictation over the local API and
+        // an open dialog have nothing to observe, and one clock covers all.
+        scheduledInstallWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, await self.advanceScheduledInstall() else { return }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    func cancelScheduledInstall() {
+        guard installIsScheduled else { return }
+        installIsScheduled = false
+        scheduledInstall = nil
+        scheduledInstallWatch?.cancel()
+        scheduledInstallWatch = nil
+        AppLog.app.notice("The scheduled update install is off")
+    }
+
+    /// One look at whether it is time. False once there is nothing left to
+    /// wait for.
+    private func advanceScheduledInstall() async -> Bool {
+        guard var policy = scheduledInstall else { return false }
+        let decision = policy.update(
+            offer: scheduledOffer,
+            conversation: conversationOutcome,
+            isClear: isClearForInstall,
+            now: ProcessInfo.processInfo.systemUptime
+        )
+        scheduledInstall = policy
+        switch decision {
+        case .wait:
+            return true
+        case .drop:
+            cancelScheduledInstall()
+            return false
+        case .install:
+            await installUpdate(scheduled: true)
+            // Still on offer: a conversation started during the download, and
+            // the wish waits for that one too. Anything else is the end of
+            // it, a failure included, so this never tries twice on its own.
+            guard case .available(let version, _, _) = status, MeetingController.shared.isBusy else {
+                cancelScheduledInstall()
+                return false
+            }
+            scheduledInstall = ScheduledInstallPolicy(version: version)
+            return true
+        }
+    }
+
+    private var scheduledOffer: ScheduledInstallPolicy.Offer {
+        switch status {
+        case .available(let version, _, _): return .available(version: version)
+        case .checking: return .checking
+        case .idle, .upToDate, .downloading, .installing, .installed, .error: return .gone
+        }
+    }
+
+    private var conversationOutcome: ScheduledInstallPolicy.Conversation {
+        if conversationFailed { return .failed }
+        let meeting = MeetingController.shared
+        // Before the state: an error stays on it while the next one starts.
+        if meeting.isBusy { return .inProgress }
+        if case .error = meeting.state { return .failed }
+        return .over
+    }
+
+    private func watchForFailedConversation() {
+        withObservationTracking {
+            _ = MeetingController.shared.state
+        } onChange: {
+            Task { @MainActor in
+                let updater = AppUpdater.shared
+                guard updater.installIsScheduled else { return }
+                if case .error = MeetingController.shared.state { updater.conversationFailed = true }
+                updater.watchForFailedConversation()
+            }
+        }
+    }
+
+    /// Nothing but a conversation in the way of an install nobody clicked
+    /// just now. More than `isUserBusy`, which only keeps a prompt from
+    /// landing on top of something: this one quits the app.
+    private var isClearForInstall: Bool {
+        !isUserBusy
+            && !ExternalDictationSession.shared.isActive
+            && !TranscriptRegenerator.shared.isRunning
+            && TranscriptInsightGenerator.shared.running.isEmpty
+            && RecordingHistoryStore.shared.inFlightIDs.isEmpty
+            // A copy cut short would leave half a file behind.
+            && RecordingExport.running == 0
+            && ModelRegistry.shared.downloads.downloading.isEmpty
+            // Quitting would make a discard final before its Undo is up.
+            && MeetingController.shared.discarded == nil
+            && NSApp.modalWindow == nil
+            // An open editor or question.
+            && !NSApp.windows.contains { $0.attachedSheet != nil }
+            // Text being typed in a popover. AppKit names its window's class
+            // and offers nothing better to ask.
+            && !NSApp.windows.contains { $0.isVisible && $0.className.contains("Popover") }
+    }
+
+    /// - Parameter scheduled: When true, the user asked earlier
+    ///   (`installWhenConversationEnds`) and may be doing something else by
+    ///   now: nothing alerts, and the quit waits for whatever they started
+    ///   while the update downloaded.
+    func installUpdate(scheduled: Bool = false) async {
         guard case .available(let version, let url, _) = status else { return }
         let available = status
-        guard !conversationBlocksInstall() else { return }
+        if scheduled {
+            guard !MeetingController.shared.isBusy else { return }
+        } else {
+            guard !conversationBlocksInstall() else { return }
+            // Installing now; a wish for later is answered by it.
+            cancelScheduledInstall()
+        }
         // stageUpdate enforces this before anything is copied; checking here as
         // well saves a download that could never be installed.
         guard CodeSigning.runningDesignatedRequirement() != nil else {
@@ -429,6 +566,25 @@ final class AppUpdater {
             // Mounting, copying and verifying block on hdiutil/ditto — keep them
             // off the main actor.
             let staged = try await Task.detached { try Self.stageUpdate(dmgURL: dmgURL) }.value
+            if scheduled {
+                // On offer again while it waits, so the pane says what for and
+                // keeps its Cancel.
+                status = available
+                var quiet = ScheduledInstallPolicy.Quiet()
+                // A conversation isn't waited out here: `finishInstall` puts
+                // the update back on offer, and the wish with it.
+                while installIsScheduled, !MeetingController.shared.isBusy,
+                      !quiet.hasSettled(isClear: isClearForInstall, now: ProcessInfo.processInfo.systemUptime) {
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                // Called off, or a conversation that started and failed
+                // meanwhile has something to say first.
+                guard installIsScheduled, conversationOutcome != .failed else {
+                    try? FileManager.default.removeItem(at: staged)
+                    return
+                }
+                status = .installing
+            }
             try finishInstall(staged: staged, version: version, available: available)
         } catch {
             AppLog.dictation.error("Update install failed: \(error.localizedDescription)")
@@ -474,17 +630,21 @@ final class AppUpdater {
 
     /// Installing quits and relaunches the app, which would cut off a
     /// conversation that is recording or transcribing, so it's refused with a
-    /// word of why. Refused rather than deferred: an app that quits by itself
-    /// the moment a meeting ends would be the worse surprise. The update stays
-    /// available. Returns true when the install must not go ahead.
+    /// word of why, and the offer to do it afterwards. Never deferred without
+    /// asking: an app that quits by itself the moment a meeting ends is a
+    /// surprise unless it was asked to. The update stays available. Returns
+    /// true when the install must not go ahead.
     private func conversationBlocksInstall() -> Bool {
         guard MeetingController.shared.isBusy else { return false }
         let alert = NSAlert()
         alert.messageText = "Finish the conversation first"
-        alert.informativeText = "Installing the update quits and relaunches VoiceToText, which would cut off the conversation that's recording or transcribing. Install it from Settings → Updates once the conversation is saved."
-        alert.addButton(withTitle: "OK")
+        alert.informativeText = "Installing the update quits and relaunches VoiceToText, which would cut off the conversation that's recording or transcribing. It can install once the conversation is saved and transcribed, or later from Settings → Updates."
+        alert.addButton(withTitle: "Install When It Ends")
+        alert.addButton(withTitle: "Later")
         NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        if alert.runModal() == .alertFirstButtonReturn {
+            installWhenConversationEnds()
+        }
         return true
     }
 

@@ -53,11 +53,26 @@ private func aimsElsewhere(
 
 @main
 struct PasteFocusPolicyHarness {
+    /// History names the app ⌘V went out to, never the one the dictation was
+    /// aimed at when it started, and never us.
+    private static func theRecipientIsTheAppInFront() throws {
+        func recipient(_ frontmost: pid_t?, focused: pid_t? = nil) -> pid_t? {
+            PasteFocusPolicy.recipientPID(ownPID: us, frontmostPID: frontmost, focusedAppPID: focused)
+        }
+        try expect(recipient(notes) == notes, "the frontmost app")
+        try expect(recipient(safari, focused: notes) == safari, "the frontmost app over the focused one")
+        try expect(recipient(us, focused: raycast) == raycast, "another app's panel over ours")
+        try expect(recipient(nil, focused: raycast) == raycast, "nothing frontmost, a panel focused")
+        try expect(recipient(us, focused: us) == nil, "a paste into our own window names nobody")
+        try expect(recipient(nil) == nil, "nowhere known names nobody")
+    }
+
     static func main() throws {
         try theTargetStillFrontmostPostsStraightAway()
         try aDeliberateAppSwitchPastesWhereTheUserIs()
         try weStoleActivationSoItIsHandedBack()
         try anActiveFlagAloneStillHandsBack()
+        try theRecipientIsTheAppInFront()
         try dictatingIntoOurOwnWindowPostsIntoIt()
         try aimedAtUsWithNowhereToTypeFallsBackToTheClipboard()
         try aimedAtUsWhileAnotherAppHoldsFocusPosts()

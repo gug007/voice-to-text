@@ -28,10 +28,13 @@ struct MicrophoneRow: View {
 
     var body: some View {
         let menu = MicrophoneMenu(storedUID: stored.uid, lastKnownName: stored.lastKnownName, snapshot: monitor.snapshot)
+        let soundWarning = HeadsetSoundWarning(storedUID: stored.uid, snapshot: monitor.snapshot)
         SettingsRow("Microphone", caption: menu.subtitle) {
             HStack(spacing: Space.s4) {
                 MinimalDropdown(
-                    selection: Binding(get: { menu.selection }, set: { select($0) }),
+                    selection: Binding(get: { menu.selection }, set: {
+                        MicrophonePreference.select(uid: $0, from: monitor.snapshot, in: .standard)
+                    }),
                     sections: sections(for: menu),
                     title: "Microphone",
                     tooltip: "The microphone dictation and conversations record from"
@@ -39,12 +42,17 @@ struct MicrophoneRow: View {
                 testButton
             }
         } below: {
+            if let soundWarning {
+                HeadsetSoundNotice(warning: soundWarning)
+                    .transition(.opacity)
+            }
             if check.phase != .idle {
                 MicrophoneCheckReadout(check: check)
                     .transition(.opacity)
             }
         }
         .animation(motion.layout, value: check.phase == .idle)
+        .animation(motion.layout, value: soundWarning)
         // Listening only while the row is on screen; the monitor is shared
         // and counts its observers, so a reopened pane adds no listeners.
         .task { await monitor.observe() }
@@ -140,18 +148,6 @@ struct MicrophoneRow: View {
 
     private func item(_ row: MicrophoneMenu.Row) -> DropdownItem<String?> {
         DropdownItem(value: row.value, title: row.title, detail: row.detail, caption: row.caption)
-    }
-
-    /// `nil` is the system default. A UID missing from the snapshot can only
-    /// be the unplugged pin's own row, which is already the selection.
-    private func select(_ uid: String?) {
-        guard uid != stored.uid else { return }
-        guard let uid else {
-            MicrophonePreference.select(nil, in: .standard)
-            return
-        }
-        guard let device = monitor.snapshot?.devices.first(where: { $0.uid == uid }) else { return }
-        MicrophonePreference.select(device, in: .standard)
     }
 }
 

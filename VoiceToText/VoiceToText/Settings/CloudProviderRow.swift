@@ -1,70 +1,10 @@
 import SwiftUI
 
-struct CloudPane: View {
-    @Bindable private var keyStore = OpenAIAPIKeyStore.shared
-    @Bindable private var elevenKeyStore = ElevenLabsAPIKeyStore.shared
-    @Bindable private var groqKeyStore = GroqAPIKeyStore.shared
-    @Bindable private var credit = CloudCreditStatus.shared
-    /// A key just removed, held for its Undo toast and no longer.
-    @State private var pendingUndo: PendingUndo?
-
-    /// "8 transcription models" — counted from the catalog so the copy can't
-    /// drift from the Models pane.
-    private static func models(_ provider: CloudProvider) -> String {
-        let count = ModelCatalog.all.filter { $0.backend.cloudProvider == provider }.count
-        return count == 1 ? "1 transcription model" : "\(count) transcription models"
-    }
-
-    var body: some View {
-        PaneScaffold {
-            SettingsGroup(
-                "Providers",
-                footer: "Keys stay on this Mac. Cloud models upload audio; AI actions and summaries send text to OpenAI.",
-                dividerInset: CloudProviderRow.textInset
-            ) {
-                CloudProviderRow(
-                    config: .openAI,
-                    powers: "\(Self.models(.openAI)) · AI actions and summaries",
-                    removalConsequence: "Its transcription models, AI actions and summaries stop working until you add a key again.",
-                    hasKey: keyStore.hasKey,
-                    keySuffix: keyStore.keySuffix,
-                    isOutOfCredit: credit.isOutOfCredit(.openAI),
-                    autoFocusesField: true,
-                    onRemoved: { pendingUndo = $0 }
-                )
-
-                CloudProviderRow(
-                    config: .elevenLabs,
-                    powers: "\(Self.models(.elevenLabs)) · live streaming",
-                    removalConsequence: "Scribe v2 Realtime stops working until you add a key again.",
-                    hasKey: elevenKeyStore.hasKey,
-                    keySuffix: elevenKeyStore.keySuffix,
-                    isOutOfCredit: credit.isOutOfCredit(.elevenLabs),
-                    autoFocusesField: false,
-                    onRemoved: { pendingUndo = $0 }
-                )
-
-                CloudProviderRow(
-                    config: .groq,
-                    powers: "\(Self.models(.groq)) · fast and low cost",
-                    removalConsequence: "Its Whisper models stop working until you add a key again.",
-                    hasKey: groqKeyStore.hasKey,
-                    keySuffix: groqKeyStore.keySuffix,
-                    isOutOfCredit: credit.isOutOfCredit(.groq),
-                    autoFocusesField: false,
-                    onRemoved: { pendingUndo = $0 }
-                )
-            }
-        }
-        .overlay { UndoRemovalBar(pending: $pendingUndo) }
-    }
-}
-
 // MARK: - Provider tiles
 
 extension CloudProvider {
     /// One neutral tile for every provider, told apart by glyph; colour is
-    /// left to status. Shared by Cloud and Actions.
+    /// left to status. Shared by Models and Actions.
     var tileSymbol: String {
         switch self {
         case .openAI: return "sparkle"
@@ -74,6 +14,26 @@ extension CloudProvider {
     }
 
     var tileTint: Color { Palette.inkMuted }
+
+    /// What the key unlocks, in one line, the models counted from the catalog.
+    fileprivate var powers: String {
+        let count = ModelCatalog.all.filter { $0.backend.cloudProvider == self }.count
+        let models = count == 1 ? "1 transcription model" : "\(count) transcription models"
+        switch self {
+        case .openAI: return "\(models) · AI actions, summaries and Ask History"
+        case .elevenLabs: return "\(models) · live streaming"
+        case .groq: return "\(models) · fast and low cost"
+        }
+    }
+
+    /// The removal confirmation's message.
+    fileprivate var removalConsequence: String {
+        switch self {
+        case .openAI: return "Its transcription models, AI actions, summaries and Ask History stop working until you add a key again."
+        case .elevenLabs: return "Scribe v2 Realtime stops working until you add a key again."
+        case .groq: return "Its Whisper models stop working until you add a key again."
+        }
+    }
 }
 
 // MARK: - Key checks
@@ -108,46 +68,42 @@ final class CloudKeyChecks {
 
 // MARK: - Provider row
 
-/// One provider in the Cloud group: tile, name, what the key powers, and its
-/// state on the trailing edge. Connected, it adds Test and a ⋯ menu
-/// (Replace Key…, Remove Key…, Get an API Key); not connected, or while
-/// replacing, the key field opens under it.
-private struct CloudProviderRow: View {
-    let config: APIKeyProviderConfig
-    /// What the key unlocks, in one line.
-    let powers: String
-    /// The removal confirmation's message.
-    let removalConsequence: String
-    let hasKey: Bool
-    let keySuffix: String?
-    let isOutOfCredit: Bool
-    let autoFocusesField: Bool
+/// The first row of a provider's group in Models: tile, name and the state of
+/// its key. Connected, it adds Test and a ⋯ menu (Replace Key…, Remove Key…,
+/// Get an API Key), with Replace Key… beside Test once the provider has
+/// rejected the key. Without one, the name says what a key unlocks and Add API
+/// Key… opens the field in place.
+struct CloudProviderRow: View {
+    let provider: CloudProvider
     /// Hands Remove's Undo to the pane, which shows the toast.
     let onRemoved: (PendingUndo) -> Void
 
     private static let tileSize: CGFloat = 34
-    /// Where the title starts: the row padding, the tile and its gap. Hairlines
-    /// and the key field line up with it.
-    static let textInset = FormMetrics.rowHorizontalPadding + tileSize + Space.s5
 
     @Bindable private var checks = CloudKeyChecks.shared
-    @State private var isReplacing = false
+    /// The key field is open, for a first key or a replacement.
+    @State private var isEnteringKey = false
+    @State private var focusRequest = 0
     @State private var isTesting = false
     @State private var isConfirmingRemoval = false
     /// "Key removed." / "Key restored", until the next change.
     @State private var note: String?
-    /// Focuses the empty field that a removal leaves, for every provider.
-    @State private var justRemoved = false
     @Environment(\.openURL) private var openURL
     @Environment(\.motion) private var motion
 
-    private var provider: CloudProvider { config.provider }
+    private var config: APIKeyProviderConfig { .forProvider(provider) }
+    private var hasKey: Bool { provider.hasAPIKey }
+    private var keySuffix: String? { provider.apiKeySuffix }
     private var lastCheck: CloudKeyChecks.Check? {
         hasKey ? checks.check(for: provider, keySuffix: keySuffix) : nil
     }
+    private var isRejected: Bool {
+        if case .rejected = lastCheck?.verdict { return true }
+        return false
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s5) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             HStack(alignment: .center, spacing: Space.s5) {
                 ProviderIconTile(symbol: provider.tileSymbol, tint: provider.tileTint)
                     .accessibilityHidden(true)
@@ -156,57 +112,42 @@ private struct CloudProviderRow: View {
                     Text(config.providerName)
                         .typo(.headline)
                         .foregroundStyle(Palette.ink)
-                    Text(powers)
-                        .typo(.caption)
-                        .foregroundStyle(Palette.inkMuted)
-                        .lineLimit(1)
+                    status
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
+                // It stands where the other groups have their header.
+                .accessibilityAddTraits(.isHeader)
 
-                status
-                // Reserved when hidden, so every status ends at one x.
-                manageControls
-                    .opacity(hasKey ? 1 : 0)
-                    .disabled(!hasKey)
-                    .accessibilityHidden(!hasKey)
+                controls
             }
 
-            if let lastCheck, !isReplacing {
-                checkLine(lastCheck)
-                    .padding(.leading, Self.tileSize + Space.s5)
-                    .transition(.opacity)
-            } else if let note {
-                Text(note)
-                    .typo(.caption)
-                    .foregroundStyle(Palette.inkMuted)
-                    .padding(.leading, Self.tileSize + Space.s5)
-                    .transition(.opacity)
-            }
+            Group {
+                if let lastCheck, !isEnteringKey {
+                    checkLine(lastCheck)
+                        .transition(.opacity)
+                } else if let note {
+                    Text(note)
+                        .typo(.caption)
+                        .foregroundStyle(Palette.inkMuted)
+                        .transition(.opacity)
+                }
 
-            if !hasKey || isReplacing {
-                APIKeyEntryView(
-                    config: config,
-                    fieldLabel: hasKey ? "New API key" : "API key",
-                    autoFocusesField: isReplacing || autoFocusesField || justRemoved,
-                    onVerified: { verdict in
-                        checks.record(verdict, for: provider, keySuffix: config.keySuffix())
-                    },
-                    onCancel: isReplacing ? { isReplacing = false } : nil,
-                    onConnected: {
-                        isReplacing = false
-                        justRemoved = false
-                        note = nil
-                    }
-                )
-                .padding(.leading, Self.tileSize + Space.s5)
-                .transition(.opacity)
+                if isEnteringKey {
+                    keyField
+                        .transition(.opacity)
+                }
             }
+            .padding(.leading, Self.tileSize + Space.s5)
         }
         .settingsRowPadding()
         .settingsAnchor(config.providerName)
-        .animation(motion.layout, value: isReplacing)
         .animation(motion.layout, value: hasKey)
+        .onChange(of: hasKey) { _, _ in isEnteringKey = false }
+        .onChange(of: SettingsReveal.shared.target) { _, target in
+            guard let target, target.opensKeyField, target.anchor == config.providerName, !hasKey else { return }
+            enterKey()
+        }
         .confirmationDialog(
             "Remove your \(config.providerName) key?",
             isPresented: $isConfirmingRemoval
@@ -214,39 +155,66 @@ private struct CloudProviderRow: View {
             Button("Remove Key", role: .destructive) { removeKey() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(removalConsequence)
+            Text(provider.removalConsequence)
         }
+    }
+
+    private var keyField: some View {
+        APIKeyEntryView(
+            config: config,
+            fieldLabel: hasKey ? "New API key" : "API key",
+            focusRequest: focusRequest,
+            onVerified: { verdict in
+                checks.record(verdict, for: provider, keySuffix: config.keySuffix())
+            },
+            onCancel: closeKeyField,
+            onConnected: {
+                closeKeyField()
+                note = nil
+            }
+        )
+    }
+
+    private func enterKey() {
+        note = nil
+        focusRequest += 1
+        withAnimation(motion.layout) { isEnteringKey = true }
+    }
+
+    private func closeKeyField() {
+        withAnimation(motion.layout) { isEnteringKey = false }
     }
 
     // MARK: - Status
 
-    /// Trailing state. A provider with no key is only "Not connected" unless
-    /// something the user chose runs on it (`ProviderKeyNeed`); then it warns,
-    /// and says what. "Out of credit" replaces "Connected" once the provider
-    /// has refused a take for an empty balance: the key is fine, the account
-    /// behind it isn't.
+    /// The line under the name. "Out of credit" replaces "Connected" once the
+    /// provider has refused a take for an empty balance: the key is fine, the
+    /// account behind it isn't. A rejected key names itself and leaves the
+    /// verdict to its dated line below: a key fixed at the provider shouldn't
+    /// read "Rejected" all day.
+    ///
+    /// A missing key warns only when something the user chose runs on it
+    /// (`ProviderKeyNeed`), and says what.
     @ViewBuilder
     private var status: some View {
         if hasKey {
-            // A test verdict stays in its dated line under the row, not here:
-            // a key fixed at the provider shouldn't read "Rejected" all day.
-            if isOutOfCredit {
+            if CloudCreditStatus.shared.isOutOfCredit(provider) {
                 StatusLabel(level: .warning, text: withSuffix(FailureCardCopy.outOfCreditLabel))
+            } else if isRejected {
+                Text(withSuffix("API key"))
+                    .typo(.caption)
+                    .foregroundStyle(Palette.inkMuted)
             } else {
                 StatusLabel(level: .ready, text: withSuffix("Connected"))
             }
-        } else if let reason = ProviderKeyNeed.current(for: provider).statusText {
-            StatusLabel(level: .warning, text: reason)
         } else {
-            HStack(spacing: Space.s2) {
-                Image(systemName: "circle.dashed")
-                    .font(.system(size: 11, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text("Not connected")
-                    .typo(.caption)
+            Text(provider.powers)
+                .typo(.caption)
+                .foregroundStyle(Palette.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let reason = ProviderKeyNeed.current(for: provider).statusText {
+                StatusLabel(level: .warning, text: reason)
             }
-            .foregroundStyle(Palette.inkMuted)
-            .fixedSize()
         }
     }
 
@@ -268,7 +236,7 @@ private struct CloudProviderRow: View {
                 case .rejected:
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Palette.signalWarn)
-                    Text("\(config.providerName) rejected this key · tested \(when). Use Replace Key… in the ⋯ menu.")
+                    Text("\(config.providerName) rejected this key · tested \(when).")
                 case .failed(let detail):
                     Image(systemName: "questionmark.circle")
                         .foregroundStyle(Palette.inkMuted)
@@ -290,10 +258,30 @@ private struct CloudProviderRow: View {
         return formatter.localizedString(for: date, relativeTo: now)
     }
 
-    // MARK: - Connected controls
+    // MARK: - Controls
+
+    @ViewBuilder
+    private var controls: some View {
+        if hasKey {
+            manageControls
+        } else if !isEnteringKey {
+            Button("Add API Key…", action: enterKey)
+                .buttonTier(.secondary)
+                .fixedSize()
+                .help("Paste a key from your \(config.providerName) account")
+                .accessibilityLabel("Add \(config.providerName) API key")
+        }
+    }
 
     private var manageControls: some View {
         HStack(spacing: Space.s3) {
+            if isRejected, !isEnteringKey {
+                Button("Replace Key…", action: enterKey)
+                    .buttonTier(.primary)
+                    .disabled(isTesting)
+                    .help("Paste a new \(config.providerName) key")
+                    .accessibilityLabel("Replace \(config.providerName) key")
+            }
             Button {
                 Task { await testStoredKey() }
             } label: {
@@ -307,14 +295,11 @@ private struct CloudProviderRow: View {
                 }
             }
             .buttonTier(.secondary)
-            .disabled(isTesting || isReplacing)
+            .disabled(isTesting || isEnteringKey)
             .help("Check that \(config.providerName) accepts the saved key")
 
             IconMenu(label: "Replace or remove the \(config.providerName) key") {
-                Button("Replace Key…") {
-                    note = nil
-                    isReplacing = true
-                }
+                Button("Replace Key…", action: enterKey)
                 Button("Remove Key…", role: .destructive) {
                     isConfirmingRemoval = true
                 }
@@ -322,7 +307,7 @@ private struct CloudProviderRow: View {
                 Button("Get an API Key ↗") { openURL(config.getKeyURL) }
             }
             // No removal while a test or a replacement is in flight.
-            .disabled(isTesting || isReplacing)
+            .disabled(isTesting || isEnteringKey)
         }
         .fixedSize()
     }
@@ -352,8 +337,7 @@ private struct CloudProviderRow: View {
         let outOfCreditSince = CloudCreditStatus.shared.flaggedSince(provider)
         config.clear()
         checks.clear(provider)
-        isReplacing = false
-        justRemoved = true
+        isEnteringKey = false
         note = "Key removed."
         guard let removedKey else { return }
         let config = config

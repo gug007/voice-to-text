@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-/// Reachability/auth probe result for the Cloud settings UI.
+/// Reachability/auth probe result for the Models pane.
 enum ElevenLabsConnectionTest {
     case ok
     case rejected
@@ -86,7 +86,7 @@ actor ElevenLabsRealtimeEngine: StreamingTranscriptionEngine {
         progress?(0.5, "Checking API key…")
         guard ElevenLabsAPIKey.read() != nil else {
             throw TranscriptionEngineError.modelLoadFailed(
-                "ElevenLabs API key not configured. Add one in Settings → Cloud."
+                "ElevenLabs API key not configured. Add one in Settings → Models."
             )
         }
         progress?(1.0, "Ready")
@@ -528,7 +528,7 @@ actor ElevenLabsRealtimeEngine: StreamingTranscriptionEngine {
 
     // MARK: - Connection test
 
-    /// Lightweight reachability/auth probe for the Cloud settings pane. Hits the
+    /// Lightweight reachability/auth probe for the Models pane. Hits the
     /// REST `/v1/user` endpoint with the saved key.
     static func testConnection() async -> ElevenLabsConnectionTest {
         guard let apiKey = ElevenLabsAPIKey.read() else {

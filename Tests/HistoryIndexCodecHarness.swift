@@ -76,6 +76,7 @@ struct HistoryIndexCodecHarness {
         try referencedAudioIncludesPassthroughRows()
         try keptOriginalsRoundTripAndStayReferenced()
         try screenVideosRoundTripAndStayReferenced()
+        try theAppPastedIntoIsOptional()
         try indexWithoutOriginalsDecodesWithNone()
         try emptyArrayIsClean()
         try quarantineBlocksReaping()
@@ -222,6 +223,15 @@ struct HistoryIndexCodecHarness {
             referenced == [filmed.audioFileName, "\(id.uuidString).mp4", "future.wav", "future.mp4"],
             "every screen video is referenced, so the launch sweep never reaps one (\(referenced))"
         )
+    }
+
+    private static func theAppPastedIntoIsOptional() throws {
+        let app = RecordingHistoryEntry.PasteDestination(bundleID: "com.apple.Notes", name: "Notes")
+        let pasted = makeEntry(offset: 1).updatingPastedInto(app)
+        let plain = makeEntry(offset: 2)
+        let decoded = try HistoryIndexCodec.decode(encodedIndex([pasted, plain]))
+        try expect(decoded.entries.count == 2 && decoded.passthrough.isEmpty, "both rows decode")
+        try expect(decoded.entries.map(\.pastedInto) == [app, nil], "the app is kept, and absent where nothing was pasted")
     }
 
     private static func indexWithoutOriginalsDecodesWithNone() throws {

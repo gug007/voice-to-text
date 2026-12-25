@@ -161,7 +161,7 @@ actor OpenAIRealtimeEngine: StreamingTranscriptionEngine {
         progress?(0.5, "Checking API key…")
         guard OpenAIAPIKey.read() != nil else {
             throw TranscriptionEngineError.modelLoadFailed(
-                "OpenAI API key not configured. Add one in Settings → Cloud."
+                "OpenAI API key not configured. Add one in Settings → Models."
             )
         }
         progress?(1.0, "Ready")

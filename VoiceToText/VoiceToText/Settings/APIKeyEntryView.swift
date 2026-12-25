@@ -144,8 +144,11 @@ struct APIKeyEntryView: View {
     /// Whether this field grabs focus on appear when no key is stored. Off for
     /// the second provider in a pane, so the two don't fight over first responder.
     var autoFocusesField: Bool = true
-    /// The provider's verdict on a key this field connected, so the Cloud row
-    /// can keep showing it once the field goes away.
+    /// Focuses the field again each time it changes, for a request that finds
+    /// the field already open.
+    var focusRequest = 0
+    /// The provider's verdict on a key this field connected, so the
+    /// provider's row can keep showing it once the field goes away.
     var onVerified: ((APIKeyVerification) -> Void)? = nil
     /// Shows a Cancel button next to Connect (replacing a stored key).
     var onCancel: (() -> Void)? = nil
@@ -183,7 +186,7 @@ struct APIKeyEntryView: View {
                 }
             }
 
-            // One line where it fits (the Cloud pane); the link drops under
+            // One line where it fits (the Models pane); the link drops under
             // the hint in the narrow popovers.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
@@ -209,6 +212,7 @@ struct APIKeyEntryView: View {
         .onChange(of: draft) { old, new in
             handleDraftChange(from: old, to: new)
         }
+        .onChange(of: focusRequest) { _, _ in isFieldFocused = true }
         .onAppear {
             if autoFocusesField {
                 isFieldFocused = true

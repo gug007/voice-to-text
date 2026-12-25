@@ -351,7 +351,7 @@ nonisolated enum Palette {
     /// tinting it `accent` would collide with the active-model tint two badges
     /// away. #5856D6 / #7D7AFF.
     static let badgeIndigo = Palette.dynamic("badgeIndigo", light: 0x5856D6, dark: 0x7D7AFF)
-    /// Groq's provider tile, in the Cloud pane and the Models pane alike.
+    /// Groq's provider tile.
     /// Groq's own orange (#F55036) is 3.4:1 on a light plate and barely 3:1 on
     /// the tile's tinted wash, so light mode takes a deeper cut of it.
     /// #D9381E (4.6:1) / #FF6A4D (5.5:1 on the dark plate).

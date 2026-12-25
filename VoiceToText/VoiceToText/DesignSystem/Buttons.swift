@@ -203,17 +203,24 @@ struct RemovableTokenStyle: ButtonStyle {
 struct HiddenShortcutButton: View {
     let title: String
     let key: KeyEquivalent
+    let modifiers: EventModifiers
     let action: () -> Void
 
-    init(_ title: String, key: KeyEquivalent, action: @escaping () -> Void) {
+    init(
+        _ title: String,
+        key: KeyEquivalent,
+        modifiers: EventModifiers = .command,
+        action: @escaping () -> Void
+    ) {
         self.title = title
         self.key = key
+        self.modifiers = modifiers
         self.action = action
     }
 
     var body: some View {
         Button(title, action: action)
-            .keyboardShortcut(key, modifiers: .command)
+            .keyboardShortcut(key, modifiers: modifiers)
             .focusable(false)
             .opacity(0)
             .frame(width: 0, height: 0)

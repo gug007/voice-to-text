@@ -5,17 +5,19 @@ import SwiftUI
 // "In Use" assigns models: one picker each for dictation, conversations and the
 // second shortcut. Below it the catalog, one table-like group per provider
 // ("On this Mac", "OpenAI", "ElevenLabs", "Groq") with aligned columns for
-// accuracy, speed, size or price and languages. Rows show which roles they
+// accuracy, speed, size or price and languages. A cloud provider's group starts
+// with its API key (`CloudProviderRow`). Rows show which roles they
 // fill; clicking one opens its details, and its ⋯ menu assigns, downloads or
 // deletes.
 
 struct ModelsPane: View {
     @Bindable var registry: ModelRegistry
-    var onShowCloudSettings: () -> Void = {}
     @Environment(\.motion) private var motion
     @State private var scope: ModelScope = .all
     @State private var sort: ModelSort = .quality
     @Bindable private var credit = CloudCreditStatus.shared
+    /// A key just removed, held for its Undo toast and no longer.
+    @State private var pendingUndo: PendingUndo?
 
     enum ModelScope: String, CaseIterable, Identifiable {
         case all, local, cloud
@@ -85,7 +87,7 @@ struct ModelsPane: View {
 
             SwitchedFromCloudBanner(registry: registry, credit: credit)
 
-            InUseGroup(registry: registry, onShowCloudSettings: onShowCloudSettings)
+            InUseGroup(registry: registry)
 
             ForEach(visibleGroups) { group in
                 ModelGroupSection(
@@ -93,7 +95,7 @@ struct ModelsPane: View {
                     models: models(in: group),
                     registry: registry,
                     explainsAccuracy: group == visibleGroups.first,
-                    onShowCloudSettings: onShowCloudSettings
+                    onKeyRemoved: { pendingUndo = $0 }
                 )
                 #if arch(x86_64)
                 if group == .local {
@@ -107,6 +109,12 @@ struct ModelsPane: View {
         .animation(motion.layout, value: scope)
         .animation(motion.layout, value: sort)
         .toolbar { toolbarContent }
+        .overlay { UndoRemovalBar(pending: $pendingUndo) }
+        // A visit to a provider's key shows it whatever the Show menu says.
+        .settingsDisclosure(SettingsIndex.Disclosure.cloudModels, isExpanded: Binding(
+            get: { scope != .local },
+            set: { if $0 { scope = .all } }
+        ))
         .onAppear { registry.refreshInstalledState() }
     }
 
@@ -167,17 +175,18 @@ enum ModelGroup: String, Identifiable {
         }
     }
 
-    /// Where the audio goes and who bills it.
+    /// Where the audio goes and who bills it, and for OpenAI what else its key
+    /// is used for.
     var subtitle: String {
         switch self {
         case .local:
             return "Audio never leaves this Mac. Free to run."
         case .openAI:
-            return "Audio is sent to OpenAI and billed to your API key."
+            return "Audio is sent to OpenAI and billed to your API key. AI actions, summaries and Ask History use the same key and send text. The key stays on this Mac."
         case .elevenLabs:
-            return "Audio is sent to ElevenLabs and billed to your API key."
+            return "Audio is sent to ElevenLabs and billed to your API key. The key stays on this Mac."
         case .groq:
-            return "Audio is sent to Groq and billed to your API key."
+            return "Audio is sent to Groq and billed to your API key. The key stays on this Mac."
         }
     }
 
@@ -206,16 +215,16 @@ enum ModelGroup: String, Identifiable {
     }
 }
 
-/// One provider as a small table: header (title + key or disk status), a
-/// column-title row, the models, and the privacy sentence as the footer.
+/// One provider as a small table: a column-title row, the models, and the
+/// privacy sentence as the footer. "On this Mac" has a header with its disk use;
+/// a cloud provider's key row, first on the plate, names the group instead.
 private struct ModelGroupSection: View {
     let group: ModelGroup
     let models: [ModelDescriptor]
     @Bindable var registry: ModelRegistry
     /// The first group on screen carries the one-line accuracy legend.
     let explainsAccuracy: Bool
-    let onShowCloudSettings: () -> Void
-    @State private var isShowingKeyEntry = false
+    let onKeyRemoved: (PendingUndo) -> Void
     @State private var width: CGFloat = 640
 
     /// Below this the languages column is dropped so names keep room.
@@ -226,56 +235,47 @@ private struct ModelGroupSection: View {
     }
 
     var body: some View {
-        SettingsGroup(group.title, footer: footer) {
-            StatColumnTitles(costTitle: group.provider == nil ? "Size" : "Price", isCompact: isCompact)
-            ForEach(models) { model in
-                ModelRow(
-                    model: model,
-                    registry: registry,
-                    isCompact: isCompact,
-                    onAddKey: { isShowingKeyEntry = true }
-                )
+        Group {
+            if let provider = group.provider {
+                SettingsGroup(footer: footer) {
+                    CloudProviderRow(provider: provider, onRemoved: onKeyRemoved)
+                    table
+                }
+            } else {
+                SettingsGroup(group.title, footer: footer) {
+                    table
+                } accessory: {
+                    diskUsage
+                }
             }
-        } accessory: {
-            accessory
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     @ViewBuilder
-    private var accessory: some View {
-        if let provider = group.provider {
-            if provider.hasAPIKey {
-                if CloudCreditStatus.shared.isOutOfCredit(provider) {
-                    StatusLabel(level: .warning, text: keyStatusText(provider, FailureCardCopy.outOfCreditLabel))
-                } else {
-                    StatusLabel(level: .ready, text: keyStatusText(provider, "Connected"))
+    private var table: some View {
+        StatColumnTitles(costTitle: group.provider == nil ? "Size" : "Price", isCompact: isCompact)
+        ForEach(models) { model in
+            ModelRow(
+                model: model,
+                registry: registry,
+                isCompact: isCompact,
+                onAddKey: {
+                    if let provider = group.provider { SettingsReveal.shared.revealKey(of: provider) }
                 }
-            } else {
-                HStack(spacing: Space.s4) {
-                    if let reason = ProviderKeyNeed.current(for: provider, registry: registry).statusText {
-                        StatusLabel(level: .warning, text: reason)
-                    }
-                    AddAPIKeyButton(
-                        provider: provider,
-                        isPresented: $isShowingKeyEntry,
-                        onShowCloudSettings: onShowCloudSettings
-                    )
-                }
-            }
-        } else if registry.totalDiskUsageBytes > 0 {
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var diskUsage: some View {
+        if registry.totalDiskUsageBytes > 0 {
             Text("\(registry.totalDiskUsageBytes.formattedDiskSize) on disk")
                 .typo(.caption)
                 .monospacedDigit()
                 .foregroundStyle(Palette.inkMuted)
                 .fixedSize()
         }
-    }
-
-    /// "Connected · …abcd": the suffix says which key.
-    private func keyStatusText(_ provider: CloudProvider, _ status: String) -> String {
-        guard let suffix = provider.apiKeySuffix else { return status }
-        return "\(status) · …\(suffix)"
     }
 }
 
@@ -478,13 +478,12 @@ private struct SwitchedFromCloudBanner: View {
 /// missing.
 private struct InUseGroup: View {
     @Bindable var registry: ModelRegistry
-    let onShowCloudSettings: () -> Void
     @Bindable private var hotkeys = HotkeyStore.shared
 
     var body: some View {
         SettingsGroup("In Use") {
             if let model = registry.activeModel {
-                InUseRow(title: "Dictation", model: model, registry: registry, onShowCloudSettings: onShowCloudSettings) {
+                InUseRow(title: "Dictation", model: model, registry: registry) {
                     MinimalDropdown(
                         selection: Binding(
                             get: { registry.activeModelId },
@@ -504,8 +503,7 @@ private struct InUseGroup: View {
                     title: "Conversations",
                     lead: followsDictation ? followCaption(for: model) : nil,
                     model: model,
-                    registry: registry,
-                    onShowCloudSettings: onShowCloudSettings
+                    registry: registry
                 ) {
                     MinimalDropdown(
                         selection: Binding(
@@ -532,8 +530,7 @@ private struct InUseGroup: View {
                     title: "Second shortcut",
                     keys: binding.displayKeys,
                     model: model,
-                    registry: registry,
-                    onShowCloudSettings: onShowCloudSettings
+                    registry: registry
                 ) {
                     MinimalDropdown(
                         selection: Binding(
@@ -593,9 +590,7 @@ private struct InUseRow<Control: View>: View {
     /// Nil when the role has no model yet (the picker says "Choose a model").
     let model: ModelDescriptor?
     let registry: ModelRegistry
-    let onShowCloudSettings: () -> Void
     @ViewBuilder var picker: Control
-    @State private var isShowingKeyEntry = false
 
     init(
         title: String,
@@ -603,7 +598,6 @@ private struct InUseRow<Control: View>: View {
         lead: String? = nil,
         model: ModelDescriptor?,
         registry: ModelRegistry,
-        onShowCloudSettings: @escaping () -> Void,
         @ViewBuilder picker: () -> Control
     ) {
         self.title = title
@@ -611,7 +605,6 @@ private struct InUseRow<Control: View>: View {
         self.lead = lead
         self.model = model
         self.registry = registry
-        self.onShowCloudSettings = onShowCloudSettings
         self.picker = picker()
     }
 
@@ -659,12 +652,11 @@ private struct InUseRow<Control: View>: View {
     private var fix: some View {
         switch availability {
         case .needsKey(let provider):
-            AddAPIKeyButton(
-                provider: provider,
-                isPresented: $isShowingKeyEntry,
-                purpose: title.lowercased(),
-                onShowCloudSettings: onShowCloudSettings
-            )
+            Button("Add API Key…") { SettingsReveal.shared.revealKey(of: provider) }
+                .buttonTier(.secondary)
+                .controlSize(.small)
+                .help("Go to the \(provider.displayName) API key in this list")
+                .accessibilityLabel("Add \(provider.displayName) API key for \(title.lowercased())")
         case .notDownloaded, .failed:
             if let model {
                 let verb = availability == .failed ? "Retry" : "Download"
@@ -807,7 +799,7 @@ private struct ModelRow: View {
     private var isRecommended: Bool { model.id == ModelBadges.recommendedId }
 
     /// Local models say whether they're on this Mac: "✓ Installed", or the
-    /// Download button. Cloud rows leave it empty; their header has the key.
+    /// Download button. Cloud rows leave it empty; their group starts with the key.
     @ViewBuilder
     private var statusCell: some View {
         if !model.isCloud {
@@ -990,45 +982,6 @@ private struct LocalDownloadControl: View {
 
         case .installed, .notInstalled:
             EmptyView()
-        }
-    }
-}
-
-/// "Add API Key…" and the key field it opens, in place. The presentation flag
-/// is the caller's, so a row's menu can open the same popover.
-private struct AddAPIKeyButton: View {
-    let provider: CloudProvider
-    @Binding var isPresented: Bool
-    /// What the key is for ("dictation"), so several of these read apart.
-    var purpose: String?
-    let onShowCloudSettings: () -> Void
-
-    var body: some View {
-        Button("Add API Key…") {
-            isPresented = true
-        }
-        .buttonTier(.secondary)
-        .controlSize(.small)
-        .help("Add your \(provider.displayName) API key without leaving this list")
-        .accessibilityLabel(purpose.map { "Add \(provider.displayName) API key for \($0)" } ?? "Add \(provider.displayName) API key")
-        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: Space.s5) {
-                Text("\(provider.displayName) API Key")
-                    .typo(.title)
-                    .foregroundStyle(Palette.ink)
-
-                APIKeyEntryView(config: .forProvider(provider), onConnected: {
-                    isPresented = false
-                })
-
-                Button("All cloud settings…") {
-                    isPresented = false
-                    onShowCloudSettings()
-                }
-                .buttonStyle(TextLinkButtonStyle(font: Typo.caption))
-            }
-            .padding(Space.s6)
-            .frame(width: 380)
         }
     }
 }

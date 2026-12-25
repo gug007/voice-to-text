@@ -3,10 +3,11 @@ import SwiftUI
 // MARK: - Compact row
 //
 // Small and Medium draw a live take as ONE row where Large stacks a meter over
-// a control row: dot, meter, readout, then the controls. It is the same row
-// from preparing through recording to transcribing — only the leading content
-// and the finish slot change — so nothing to the left of that slot ever moves
-// while the take is live.
+// a control row: Cancel, dot, meter, readout, Finish. The two ends of the row
+// are the two ends of a take, with the meter between them, so a slip on one
+// button can't land on the other. It is the same row from preparing through
+// recording to transcribing — only the middle and the finish slot change — so
+// neither button ever moves while the take is live.
 //
 // The row takes plain values, never a HUD's state object, which is what lets
 // both cards share it — the dictation HUD (Cancel + Finish) and the
@@ -47,7 +48,8 @@ struct HUDCompactRow: View {
         var spoken: String { detail ?? title }
     }
 
-    /// One trailing control. A circle on the pill, a named capsule on the bar.
+    /// One control at either end. A circle on the pill, a named capsule on the
+    /// bar.
     struct Control {
         let title: String
         let systemImage: String
@@ -89,9 +91,11 @@ struct HUDCompactRow: View {
     var warning: (title: String, detail: String)?
     /// Recording: what the take captures, and who is listening in.
     var readoutBadges: [Badge] = []
-    /// Before the finish slot in every phase, in the same spot: the dictation
-    /// card's Cancel. Nil on the conversation card, which has no Cancel on
-    /// purpose — one stray click must not throw away an hour of meeting.
+    /// The row's leading end in every phase, in the same spot: the dictation
+    /// card's Cancel. The card's leading inset has to match
+    /// (`HUDLayout.leadsWithControl`). Nil on the conversation card, which has
+    /// no Cancel on purpose — one stray click must not throw away an hour of
+    /// meeting.
     var persistentControl: Control?
     /// Before the finish slot, while recording only: the conversation card's
     /// Stop & Save. It leaves with the recording — there is nothing left to
@@ -105,9 +109,14 @@ struct HUDCompactRow: View {
 
     var body: some View {
         HStack(spacing: Space.s4) {
+            if let persistentControl {
+                control(persistentControl)
+                    .fixedSize()
+            }
             switch phase {
             case .preparing(let percent):
                 preparingLabel(percent: percent)
+                    .accessibilitySortPriority(1)
             case .recording, .transcribing:
                 HStack(spacing: Space.s4) {
                     RecordingPulse(isLive: phase == .recording, isWarning: phase == .recording && warning != nil)
@@ -157,12 +166,12 @@ struct HUDCompactRow: View {
                 .animation(motion.hover, value: shownWarningTitle)
                 // The finish slot already says what a titled transcribing row does.
                 .accessibilityHidden(phase == .transcribing && transcribingTitle != nil)
+                // VoiceOver hears what the card is doing before its buttons,
+                // though Cancel is drawn first.
+                .accessibilitySortPriority(1)
             }
 
             HStack(spacing: metrics.controlSpacing) {
-                if let persistentControl {
-                    control(persistentControl)
-                }
                 if phase == .recording, let recordingControl {
                     control(recordingControl)
                         .transition(.opacity)
@@ -171,7 +180,7 @@ struct HUDCompactRow: View {
             }
             // Same rule as the readout: the buttons keep their natural width.
             // Left flexible, the bar's capsules split the meter's share and
-            // "Cancel" truncated to "Can…".
+            // their names truncated.
             .fixedSize()
         }
     }

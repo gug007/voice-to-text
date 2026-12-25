@@ -33,6 +33,7 @@ struct SettingsIndexHarness {
         try everyTermOfAQueryMustMatch()
         try synonymsFindTheirSettings()
         try breadcrumbsReadPaneThenPath()
+        try everyProviderHasItsKeyRow()
         try emptyQueriesFindNothing()
         print("Settings index harness passed")
     }
@@ -55,8 +56,16 @@ struct SettingsIndexHarness {
         let hidden = entries.filter { $0.disclosure == SettingsIndex.Disclosure.recordingOptions }
         try expect(hidden.count == 6, "Recording Options hides six settings")
         try expect(hidden.allSatisfy { $0.breadcrumb == "Conversations › Recording Options" }, "each says it is under Recording Options")
+        let callApps = entries.first { $0.id == "conversations.callPromptApps" }
+        try expect(callApps?.breadcrumb == "Conversations › Recording Options", "the call apps are under Recording Options too")
+        try expect(
+            callApps?.anchors == ["Suggest recording for", "Suggest recording when a call starts"],
+            "the call apps land on the switch above them while it is off"
+        )
         let keepOriginal = entries.first { $0.id == "conversations.keepOriginal" }
         try expect(keepOriginal?.anchors == ["Keep original", "Remove silence"], "Keep original lands on Remove silence when it isn't shown")
+        let longTakes = entries.first { $0.id == "general.longTakes" }
+        try expect(longTakes?.anchors == ["Long means over", "Review before pasting"], "the long-take threshold lands on the review row when it isn't shown")
         let showInFinder = entries.first { $0.id == "history.showInFinder" }
         try expect(showInFinder?.anchors.isEmpty == true, "a menu item has no row to land on")
     }
@@ -137,7 +146,7 @@ struct SettingsIndexHarness {
         // On the real index.
         try expect(titles("remove silence").first == "Remove silence", "Remove silence by its title")
         try expect(titles("appearance").first == "Appearance", "Appearance by its title")
-        try expect(ids("openai").first == "cloud.openAI", "OpenAI's own row before anything that mentions it")
+        try expect(ids("openai").first == "models.key.openAI", "OpenAI's own row before anything that mentions it")
     }
 
     private static func matchingIgnoresCaseAndDiacritics() throws {
@@ -158,8 +167,8 @@ struct SettingsIndexHarness {
         try expect(titles("login launch").first == "Launch at login", "in either order")
         let underOptions = SettingsIndex.search("recording options").prefix(5)
         try expect(
-            underOptions.allSatisfy { $0.disclosure == SettingsIndex.Disclosure.recordingOptions },
-            "a breadcrumb finds the five settings under it first: \(underOptions.map(\.title))"
+            underOptions.allSatisfy { $0.path == ["Recording Options"] },
+            "a breadcrumb finds the settings under it first: \(underOptions.map(\.title))"
         )
         try expect(titles("conversation silence") == ["Remove silence"], "one term from the pane, one from the title")
         try expect(titles("dock menu") == ["Show in Dock"], "every term must match: \(titles("dock menu"))")
@@ -179,13 +188,20 @@ struct SettingsIndexHarness {
         }
         for query in ["api key", "API KEY", "openai"] {
             let found = SettingsIndex.search(query)
-            try expect(found.first?.pane == .cloud, "\"\(query)\" finds Cloud first")
+            try expect(found.first?.id == "models.key.openAI", "\"\(query)\" finds the OpenAI key first")
         }
-        try expect(ids("api key").prefix(3) == ["cloud.openAI", "cloud.elevenLabs", "cloud.groq"], "\"api key\" finds every provider")
+        try expect(ids("api key").prefix(3) == ["models.key.openAI", "models.key.elevenLabs", "models.key.groq"], "\"api key\" finds every provider")
+        try expect(ids("cloud").prefix(3) == ["models.key.openAI", "models.key.elevenLabs", "models.key.groq"], "\"cloud\" finds the providers: \(ids("cloud"))")
         try expect(ids("phone").first == "iphone.app", "\"phone\" finds iPhone before Microphone")
         try expect(ids("phone").contains("general.microphone"), "\"phone\" still finds Microphone, mid-word")
         try expect(ids("dark").first == "general.appearance", "\"dark\" finds Appearance")
         try expect(ids("screen").first == "conversations.capture", "\"screen\" finds Screen + Audio")
+        for query in ["slack", "never for", "Never for Slack", "zoom"] {
+            try expect(ids(query).first == "conversations.callPromptApps", "\"\(query)\" finds the call apps first: \(ids(query))")
+        }
+        try expect(ids("threshold").first == "general.longTakes", "\"threshold\" finds the long-take row")
+        try expect(ids("long takes").contains("general.longTakes"), "\"long takes\" finds the row, shown or not")
+        try expect(ids("long takes").contains("general.review"), "\"long takes\" still finds the review setting")
     }
 
     private static func breadcrumbsReadPaneThenPath() throws {
@@ -195,6 +211,18 @@ struct SettingsIndexHarness {
         try expect(openSource?.breadcrumb == "Updates", "a row in an untitled group names only its pane")
         try expect(SettingsIndex.Pane.meetings.title == "Conversations", "the meetings pane is titled Conversations")
         try expect(SettingsIndex.Pane.hotkey.title == "Shortcut", "the hotkey pane is titled Shortcut")
+    }
+
+    /// `SettingsReveal.revealKey(of:)` finds a provider's row by this id, and
+    /// the row anchors itself by the provider's name.
+    private static func everyProviderHasItsKeyRow() throws {
+        for provider in CloudProvider.allCases {
+            let entry = SettingsIndex.keyEntry(provider: provider.rawValue)
+            try expect(entry?.pane == .models, "\(provider.displayName)'s key is in Models")
+            try expect(entry?.anchors == [provider.displayName], "\(provider.displayName)'s key lands on its row")
+            try expect(entry?.disclosure == SettingsIndex.Disclosure.cloudModels, "\(provider.displayName)'s row can be hidden by the Show menu")
+        }
+        try expect(SettingsIndex.keyEntry(provider: "nobody") == nil, "an unknown provider has no row")
     }
 
     private static func emptyQueriesFindNothing() throws {

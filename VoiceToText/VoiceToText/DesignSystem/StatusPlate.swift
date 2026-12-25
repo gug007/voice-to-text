@@ -4,7 +4,7 @@ import SwiftUI
 //
 // The General pane used to carry three near-identical hand-built permission
 // cards (glyph + title + subtitle + optional button, each in its own card), and
-// the Cloud / Conversations / Actions / Updates panes each invented their own
+// the Conversations / Actions / Updates panes each invented their own
 // variant of the same block. `StatusItem` makes it data and `StatusPlate`
 // renders N of them inside ONE `Plate`, so diagnostics read as one group rather
 // than as three settings.

@@ -81,6 +81,28 @@ struct ReviewPolicyHarness {
         defaults.set(30, forKey: ReviewPolicy.longTakeSecondsKey)
         try expect(ReviewPolicy.longTakeSeconds(in: defaults) == 30, "an integer override reads too")
 
+        // What Settings lists: the four choices, and a hand-set value in place.
+        try expect(ReviewPolicy.longTakeChoices == [10, 15, 30, 60], "the four choices")
+        try expect(ReviewPolicy.longTakeChoices.contains(long), "the default is one of them")
+        try expect(ReviewPolicy.longTakeOptions(current: 30) == [10, 15, 30, 60], "a choice in force adds nothing")
+        try expect(ReviewPolicy.longTakeOptions(current: 20) == [10, 15, 20, 30, 60], "a value set by hand is listed, in order")
+        try expect(ReviewPolicy.longTakeOptions(current: 90) == [10, 15, 30, 60, 90], "past the last choice too")
+        try expect(ReviewPolicy.longTakeTitle(30) == "30 seconds", "a choice's title")
+        try expect(ReviewPolicy.longTakeTitle(1) == "1 second", "one is singular")
+        try expect(ReviewPolicy.longTakeTitle(1200) == "1200 seconds", "no grouping")
+        for seconds in ReviewPolicy.longTakeChoices {
+            defaults.set(seconds, forKey: ReviewPolicy.longTakeSecondsKey)
+            try expect(ReviewPolicy.longTakeSeconds(in: defaults) == seconds, "\(seconds) round-trips through defaults")
+            try expect(!ReviewPolicy.opensReview(takeSeconds: seconds, in: defaults), "a take of exactly \(seconds) s pastes")
+            try expect(ReviewPolicy.opensReview(takeSeconds: seconds + 0.1, in: defaults), "one past \(seconds) s is reviewed")
+        }
+        defaults.set(20, forKey: ReviewPolicy.longTakeSecondsKey)
+        try expect(!ReviewPolicy.opensReview(takeSeconds: 18, in: defaults), "a hand-set 20 stays in force")
+        try expect(ReviewPolicy.opensReview(takeSeconds: 21, in: defaults), "a hand-set 20 stays in force")
+
+        // Each mode's caption is its own.
+        try expect(Set(ReviewMode.allCases.map(ReviewPolicy.caption(for:))).count == 3, "every mode has its own caption")
+
         print("Review policy harness passed")
     }
 }

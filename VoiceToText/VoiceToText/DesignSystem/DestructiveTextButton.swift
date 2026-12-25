@@ -4,7 +4,7 @@ import SwiftUI
 /// `inkMuted` text that turns `signalLive` on hover, so the colour that means
 /// "recording" is not spent on a button the user is only reading.
 ///
-/// Used by Cloud's "Remove" (forget the API key) and History's "Clear All".
+/// Used by Models' "Remove" (forget the API key) and History's "Clear All".
 struct DestructiveTextButtonStyle: ButtonStyle {
     @Environment(\.motion) private var motion
     @State private var isHovering = false

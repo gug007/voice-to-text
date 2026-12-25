@@ -22,6 +22,8 @@ How to keep this file:
 
 ## Unreleased
 
+## 0.3.25 — 2026-12-25
+
 ### New
 - History shows which app each dictation was pasted into. Click it to see only takes from that app, or choose Pasted Into in the Show menu. The app's name stays on this Mac.
 - Searching History now shows how many matches an open transcript has. Step through them with the arrows, ⌘G or ⇧⌘G.

@@ -2,8 +2,8 @@
 
 What changed in each version of VoiceToText for Mac, newest first. When a
 version is released, the release workflow publishes its section here as the
-GitHub release notes, which the app shows in Settings → Updates, and
-`scripts/release.sh` won't tag a version that has no section.
+GitHub release notes, which the app shows in Settings → Updates.
+`scripts/release.sh` makes that section out of the notes under Unreleased.
 
 <!--
 How to keep this file:
@@ -11,8 +11,9 @@ How to keep this file:
   "### Improved" and "### Fixed" (leave out empty groups). Write for people who
   use the app: what they can do now, or what no longer goes wrong. Leave out
   CI, refactors and dev scripts.
-- To release, rename "## Unreleased" to "## <version> — <YYYY-MM-DD>", add an
-  empty "## Unreleased" above it, commit and push, then run scripts/release.sh.
+- To release, run scripts/release.sh, or press Release in lpm. It puts the
+  version and the date over the notes under "## Unreleased", commits that to
+  main and pushes it with the tag. With nothing under it, it stops.
 - scripts/changelog-section.sh <version> prints what will be published. HTML
   comments like this one are left out.
 - 0.3.11 and 0.3.12 were tagged but never published; their changes are under

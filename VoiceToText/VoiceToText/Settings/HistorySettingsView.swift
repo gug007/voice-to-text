@@ -21,14 +21,14 @@ private struct FollowsKeyboardCursor: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // ⌘C through the system Copy command rather than a key handler, so
-            // selected transcript text still copies itself.
-            .onCopyCommand(perform: copy())
-            // The least scrolling that shows the whole row (a nil anchor).
-            .onChange(of: cursor.id) { _, id in
-                guard let id, isFocused.wrappedValue else { return }
-                withAnimation(scrollAnimation) { proxy.scrollTo(id) }
-            }
+                // ⌘C through the system Copy command rather than a key handler, so
+                // selected transcript text still copies itself.
+                .onCopyCommand(perform: copy())
+                // The least scrolling that shows the whole row (a nil anchor).
+                .onChange(of: cursor.id) { _, id in
+                    guard let id, isFocused.wrappedValue else { return }
+                    withAnimation(scrollAnimation) { proxy.scrollTo(id) }
+                }
     }
 }
 
@@ -138,7 +138,38 @@ struct HistoryPane: View {
         let visibleIDs = Self.ids(in: sections)
         let modelNames = modelNames
         let apps = pastedIntoApps
-        return PaneScaffold {
+        // In three steps: as one expression it is more than Xcode 26 can
+        // type-check, and that is what releases are built with.
+        let searchable = pane(sections: sections, visibleIDs: visibleIDs)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { isToolbarTight = $0 }
+            .animation(motion.layout, value: store.entries)
+            .animation(motion.layout, value: filter)
+            .searchable(text: $searchQuery, prompt: "Search transcripts")
+            .searchFocused($isSearchFocused)
+            // Return in the search field hands the results to the keys.
+            .onSubmit(of: .search) {
+                guard let first = visibleIDs.first else { return }
+                keyboardCursor.id = first
+                isListFocused = true
+            }
+            // ⌘F has no control of its own to sit on — the search field is the
+            // toolbar's — so an invisible button carries it, for as long as
+            // History is the pane on screen.
+            .background {
+                HiddenShortcutButton("Search Transcripts", key: "f") { isSearchFocused = true }
+                TranscriptMatchShortcuts { stepMatch(by: $0) }
+            }
+            .toolbar { toolbarContent(modelNames: modelNames, apps: apps, listIsEmpty: visibleIDs.isEmpty) }
+        return withDialogsAndBars(
+            keepingChoicesValid(searchable, visibleIDs: visibleIDs, modelNames: modelNames, apps: apps),
+            visibleIDs: visibleIDs
+        )
+    }
+
+    /// The filter's tokens, the list or what stands in for it, and the room
+    /// the selection bar needs.
+    private func pane(sections: [HistorySection], visibleIDs: [UUID]) -> some View {
+        PaneScaffold {
             if !filter.tokens.isEmpty, !store.entries.isEmpty {
                 HistoryFilterTokens(filter: $filter)
             }
@@ -190,97 +221,93 @@ struct HistoryPane: View {
                     .accessibilityHidden(true)
             }
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { isToolbarTight = $0 }
-        .animation(motion.layout, value: store.entries)
-        .animation(motion.layout, value: filter)
-        .searchable(text: $searchQuery, prompt: "Search transcripts")
-        .searchFocused($isSearchFocused)
-        // Return in the search field hands the results to the keys.
-        .onSubmit(of: .search) {
-            guard let first = visibleIDs.first else { return }
-            keyboardCursor.id = first
-            isListFocused = true
-        }
-        // ⌘F has no control of its own to sit on — the search field is the
-        // toolbar's — so an invisible button carries it, for as long as
-        // History is the pane on screen.
-        .background {
-            HiddenShortcutButton("Search Transcripts", key: "f") { isSearchFocused = true }
-            TranscriptMatchShortcuts { stepMatch(by: $0) }
-        }
-        .toolbar { toolbarContent(modelNames: modelNames, apps: apps, listIsEmpty: visibleIDs.isEmpty) }
-        .onAppear {
-            store.refreshDiskUsage()
-            if let requested = Self.pendingFilter {
-                filter = HistoryFilter(kind: requested)
-                Self.pendingFilter = nil
+    }
+
+    /// Refreshes what the pane shows as it appears, and lets go of a filter,
+    /// a selection or a cursor whose recordings are gone.
+    private func keepingChoicesValid(
+        _ content: some View,
+        visibleIDs: [UUID],
+        modelNames: [String],
+        apps: [RecordingHistoryEntry.PasteDestination]
+    ) -> some View {
+        content
+            .onAppear {
+                store.refreshDiskUsage()
+                if let requested = Self.pendingFilter {
+                    filter = HistoryFilter(kind: requested)
+                    Self.pendingFilter = nil
+                }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            store.refreshDiskUsage()
-        }
-        // Leave Favorites Only once nothing is favorited, and a model once
-        // none of its recordings is left, rather than strand an empty list
-        // behind a choice the menu no longer offers.
-        .onChange(of: hasFavorites) { _, has in
-            if !has { filter.favoritesOnly = false }
-        }
-        .onChange(of: modelNames) { _, names in
-            if let model = filter.model, !names.contains(model) { filter.model = nil }
-        }
-        // The same for an app, which also follows a rename.
-        .onChange(of: apps) { _, apps in
-            if let app = filter.app { filter.app = apps.first { $0.bundleID == app.bundleID } }
-        }
-        .onChange(of: visibleIDs) { old, new in
-            rowSelection.prune(toVisible: new)
-            keyboardCursor.id = HistoryKeyboardSelection.reconciling(keyboardCursor.id, from: old, to: new)
-        }
-        .onChange(of: store.entries.isEmpty) { _, isEmpty in
-            if isEmpty { endSelecting() }
-        }
-        .onChange(of: rowSelection.selected) { selectionExport.dismiss() }
-        .onChange(of: rowSelection.count) { _, count in
-            if isSelecting { announce(HistorySelection.countLabel(count)) }
-        }
-        // Leaving History (or closing Settings) shouldn't leave a clip playing
-        // with no visible control.
-        .onDisappear { player.stop() }
-        .confirmationDialog(
-            "Delete all recordings?",
-            isPresented: $confirmingClear,
-            titleVisibility: .visible
-        ) {
-            Button("Delete All", role: .destructive) {
-                player.stop()
-                store.clearAll()
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                store.refreshDiskUsage()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            // Clear All leaves a recording that is still being transcribed.
-            Text(store.inFlightIDs.isEmpty
-                ? "This permanently removes every saved recording and its transcript from this Mac."
-                : "This permanently removes every saved recording and its transcript from this Mac, except one still being transcribed.")
-        }
-        .sheet(isPresented: $showsAsk) {
-            HistoryAskSheet(ask: ask, entries: { store.entries }) { id in
-                showsAsk = false
-                reveal(id)
+            // Leave Favorites Only once nothing is favorited, and a model once
+            // none of its recordings is left, rather than strand an empty list
+            // behind a choice the menu no longer offers.
+            .onChange(of: hasFavorites) { _, has in
+                if !has { filter.favoritesOnly = false }
             }
-        }
-        .overlay {
-            // An export outlives the selection, so it can still say how it went.
-            FloatingBottomBar(isPresented: showsSelectionBar, animationValue: showsSelectionBar) {
-                selectionBar(visibleIDs: visibleIDs)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                        selectionBarHeight = $0
-                    }
+            .onChange(of: modelNames) { _, names in
+                if let model = filter.model, !names.contains(model) { filter.model = nil }
             }
-        }
-        .overlay {
-            UndoDeletionBar(store: store, insightTabs: $insightTabs, expandedID: $expandedID)
-                .padding(.bottom, showsSelectionBar ? selectionBarHeight + Space.s4 : 0)
-        }
+            // The same for an app, which also follows a rename.
+            .onChange(of: apps) { _, apps in
+                if let app = filter.app { filter.app = apps.first { $0.bundleID == app.bundleID } }
+            }
+            .onChange(of: visibleIDs) { old, new in
+                rowSelection.prune(toVisible: new)
+                keyboardCursor.id = HistoryKeyboardSelection.reconciling(keyboardCursor.id, from: old, to: new)
+            }
+            .onChange(of: store.entries.isEmpty) { _, isEmpty in
+                if isEmpty { endSelecting() }
+            }
+            .onChange(of: rowSelection.selected) { selectionExport.dismiss() }
+            .onChange(of: rowSelection.count) { _, count in
+                if isSelecting { announce(HistorySelection.countLabel(count)) }
+            }
+            // Leaving History (or closing Settings) shouldn't leave a clip playing
+            // with no visible control.
+            .onDisappear { player.stop() }
+    }
+
+    private func withDialogsAndBars(_ content: some View, visibleIDs: [UUID]) -> some View {
+        content
+            .confirmationDialog(
+                "Delete all recordings?",
+                isPresented: $confirmingClear,
+                titleVisibility: .visible
+            ) {
+                Button("Delete All", role: .destructive) {
+                    player.stop()
+                    store.clearAll()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                // Clear All leaves a recording that is still being transcribed.
+                Text(store.inFlightIDs.isEmpty
+                    ? "This permanently removes every saved recording and its transcript from this Mac."
+                    : "This permanently removes every saved recording and its transcript from this Mac, except one still being transcribed.")
+            }
+            .sheet(isPresented: $showsAsk) {
+                HistoryAskSheet(ask: ask, entries: { store.entries }) { id in
+                    showsAsk = false
+                    reveal(id)
+                }
+            }
+            .overlay {
+                // An export outlives the selection, so it can still say how it went.
+                FloatingBottomBar(isPresented: showsSelectionBar, animationValue: showsSelectionBar) {
+                    selectionBar(visibleIDs: visibleIDs)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            selectionBarHeight = $0
+                        }
+                }
+            }
+            .overlay {
+                UndoDeletionBar(store: store, insightTabs: $insightTabs, expandedID: $expandedID)
+                    .padding(.bottom, showsSelectionBar ? selectionBarHeight + Space.s4 : 0)
+            }
     }
 
     /// "12 recordings · 3 MB, saved on this Mac. Audio is kept for the latest

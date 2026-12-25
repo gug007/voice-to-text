@@ -101,6 +101,9 @@ struct DictationRescueHarness {
             banner(.unauthorized, nil) == .init(retry: .retry, action: .checkAPIKey),
             "a refused key keeps Check API Key beside Retry"
         )
+        let replacement = Policy.CardAction.useReplacement(id: "openai-gpt-transcribe", name: "GPT Transcribe")
+        let closed = Rescue.resumeBanner(failure: .modelUnavailable, actions: (replacement, .chooseModel))
+        try expect(closed == .init(retry: nil, action: replacement), "a closed model's Retry gives way to its replacement: \(closed)")
         for failure in [TranscriptionFailure.server, .other] {
             try expect(banner(failure, ready) == .init(retry: .retry, action: nil), "\(failure): Retry alone")
         }

@@ -81,6 +81,8 @@ struct HistoryIndexCodecHarness {
         try emptyArrayIsClean()
         try quarantineBlocksReaping()
         try onlyWAVsOlderThanTheIndexAreReaped()
+        try aCrashBeforeTheFilesGoLeavesOrphans()
+        try everyRecordingTheIndexListsIsKnown()
         print("History index codec harness passed")
     }
 
@@ -263,6 +265,41 @@ struct HistoryIndexCodecHarness {
         try expect(
             !HistoryIndexCodec.mayReapOrphans(loadWasClean: true, directoryFileNames: clean + [name]),
             "a quarantined index blocks reaping on later launches"
+        )
+    }
+
+    /// The index is written before the files it lets go of are deleted. A crash
+    /// in between must leave files the next launch reaps, and only those.
+    private static func aCrashBeforeTheFilesGoLeavesOrphans() throws {
+        let landed = Date(timeIntervalSinceReferenceDate: 1_000)
+        let indexWritten = landed.addingTimeInterval(60)
+        func reaped(_ name: String, listing entries: [RecordingHistoryEntry]) throws -> Bool {
+            let decoded = try HistoryIndexCodec.decode(HistoryIndexCodec.encode(entries: entries, passthrough: []))
+            let referenced = HistoryIndexCodec.referencedAudio(entries: decoded.entries, passthrough: decoded.passthrough)
+            return !referenced.contains(name)
+                && HistoryIndexCodec.mayReapOrphanWAV(modified: landed, indexModified: indexWritten)
+        }
+        let deleted = makeEntry(offset: 1)
+        let expired = makeEntry(offset: 2)
+        let kept = makeEntry(offset: 3)
+        let index = [kept, expired.removingAudio()]
+        try expect(try reaped(deleted.audioFileName, listing: index), "a deleted recording's audio goes, and its row is already gone")
+        try expect(try reaped(expired.audioFileName, listing: index), "so does the audio of a row that keeps its text only")
+        try expect(try !reaped(kept.audioFileName, listing: index), "a listed row's audio stays")
+
+        let decoded = try HistoryIndexCodec.decode(HistoryIndexCodec.encode(entries: index, passthrough: []))
+        try expect(decoded.entries.map(\.isTextOnly) == [false, true], "text-only rows are told apart after a relaunch")
+        let plain = String(decoding: try HistoryIndexCodec.encode(entries: [kept], passthrough: []), as: UTF8.self)
+        try expect(!plain.contains("audioRemoved"), "a row with its audio writes no key")
+    }
+
+    private static func everyRecordingTheIndexListsIsKnown() throws {
+        let entry = makeEntry(offset: 1)
+        let decoded = try HistoryIndexCodec.decode(index(entries: [entry], rawRows: [futureRow, "42"]))
+        try expect(
+            HistoryIndexCodec.listedIDs(entries: decoded.entries, passthrough: decoded.passthrough)
+                == [entry.id, UUID(uuidString: "6B0F4C1E-7A4D-4F7E-9D55-2B1C8E3A9F10")!],
+            "a newer build's row counts too, so its iPhone copy isn't taken for a leftover"
         )
     }
 

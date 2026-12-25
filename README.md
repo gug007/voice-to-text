@@ -22,7 +22,7 @@ If VoiceToText is useful to you, a ⭐ on this repo helps other people find it.
 - **Built for prompting AI agents** — review the transcript, record another take at the cursor, or run an AI action before anything is pasted into Claude Code, Codex, Cursor, or any other app
 - **Learns your terms** — fix a misheard name once, click Remember, and the same fix is made in every later transcript
 - **Meeting recorder without a bot** — Conversations records your microphone and the call's system audio together, or takes an audio or video file
-- **17 speech models** — 6 local and 11 cloud (OpenAI, ElevenLabs, and Groq) on your own API key, including four live models
+- **12 speech models** — 6 local and 6 cloud (OpenAI, ElevenLabs, and Groq) on your own API key, including three live models
 - **Free, MIT licensed, native** — no paid tier, no account, no analytics or telemetry in the app; SwiftUI/AppKit, not Electron
 
 <details>
@@ -32,9 +32,9 @@ If VoiceToText is useful to you, a ⭐ on this repo helps other people find it.
 - **Review before pasting** — on by default; turn it off for instant paste
 - **Corrections list** — every remembered fix is in Settings → Corrections
 - **Pastes into any app** — the text goes in with ⌘V and your previous clipboard is restored afterwards, so it works anywhere you can paste text
-- **Speaker labels** — optional, through OpenAI's GPT-4o Transcribe Diarize; rename "Speaker 1" to real names
+- **Speaker labels** — optional, through OpenAI's GPT-4o Transcribe Diarize until OpenAI closes it on 26 February 2027; rename "Speaker 1" to real names
 - **AI insights** — Summary, Action Items, and your own prompts on any recording, with your OpenAI key
-- **Searchable History** — every conversation and your latest 200 dictations stay on your Mac with their audio; search, favorite, replay, copy, and re-transcribe with another model
+- **Searchable History** — every conversation and your latest 200 dictations stay on your Mac with their audio, and up to 1,000 older dictations as text; search, favorite, replay, copy, and re-transcribe with another model
 - **iPhone app** — [free on the App Store](https://apps.apple.com/us/app/voice-to-text-offline-ai/id6835456541): record or import audio and transcribe it on the phone, and start, stop, read, and listen in on your Mac's conversations
 - **Scriptable** — a `voicetotext://` URL scheme for Raycast, Shortcuts, Stream Deck, and scripts, and a local app API so other apps can show their own recorder
 
@@ -50,7 +50,7 @@ The app is signed and notarized. Every release is on [GitHub Releases](https://g
 
 ## Install
 
-1. Open the DMG and drag **VoiceToText** to `/Applications`.
+1. Open the DMG and drag **VoiceToText** to `/Applications`, or open it from there and choose **Move to Applications**.
 2. Launch it. The default Parakeet model starts downloading in the background.
 3. Grant Microphone and Accessibility permissions when prompted.
 4. Put the cursor in any text field and press `⌥ Space`, speak, then press `⌥ Space` again.
@@ -104,7 +104,7 @@ Conversations is VoiceToText's meeting recorder.
 - **Or stop without transcribing.** **Stop & Save** — in the pane, on the floating HUD, and in the menu bar — keeps the audio and skips the transcript. The recording waits in History marked "Not transcribed yet"; transcribe it there whenever you like, with any model. The shortcut always stops and transcribes.
 - **Its own model.** Conversations and uploads have a separate Transcription model setting (default: same as dictation). Live models aren't offered here.
 - **Upload a file.** Choose **Transcribe File…** or drag one audio or video file onto the pane — anything macOS can read, such as MP3, M4A, WAV, AIFF, FLAC, MP4, or MOV. With the default local model it's transcribed on your Mac. History keeps the extracted audio, not the original video.
-- **Speaker labels.** Only with the cloud model GPT-4o Transcribe Diarize (OpenAI key, $0.36/hr). Turns are labeled Speaker 1, Speaker 2…; use **Name speakers** to rename them, and the names carry into copies, AI insights, and search. Local models produce one unlabeled transcript.
+- **Speaker labels.** Only with the cloud model GPT-4o Transcribe Diarize (OpenAI key, $0.36/hr), which OpenAI closes on 26 February 2027. Until then, get them for a recording with **Transcribe Again With…** in History. Turns are labeled Speaker 1, Speaker 2…; use **Name speakers** to rename them, and the names carry into copies, AI insights, and search. Local models produce one unlabeled transcript.
 - **Crash-safe.** Audio is written to disk as it records. If the app quits unexpectedly, the recording appears in History on the next launch; use Regenerate to transcribe it.
 - Needs **Screen Recording** permission, because that's how macOS provides system audio. The screen itself is recorded only when you choose Screen + Audio.
 
@@ -114,8 +114,8 @@ Conversations is VoiceToText's meeting recorder.
 - Dictations are saved by default. Turn off **Save New Dictations** in History to stop saving them; takes you cancel in review are removed once the few-second Undo passes. Conversations and uploads are always saved.
 - **Search transcripts** finds text across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, date, and the app a dictation was pasted into.
 - Favorite, play, copy, or delete with a 5-second Undo (`⌘Z`). **Clear All** is undoable too.
-- **Regenerate** any recording with any of the 17 models and keep each version side by side.
-- History keeps your newest 200 dictations, removing older ones with their audio. Favorites, conversations, uploads, and recordings with AI insights or speaker names are never removed automatically.
+- **Transcribe Again With…** runs any recording through another model and keeps each version side by side.
+- History keeps the audio of your newest 200 dictations and the text of up to 1,000 older ones. Favorites, conversations, uploads, and recordings with AI insights or speaker names are never removed automatically.
 - **Export** a recording as Markdown, plain text, audio, or its screen video, or several at once with **Select…**. There's no sharing, sync, or transcript editing.
 
 ### AI insights
@@ -130,7 +130,7 @@ Insights use your OpenAI key and `gpt-5.5`, and send the transcript text (with s
 
 ## Models
 
-17 models: 6 that run on your Mac and 11 in the cloud. Pick one in Settings → Models, which shows a 1–10 quality score (derived from published third-party word error rates; not VoiceToText's own tests) and the provider's price per hour.
+12 models: 6 that run on your Mac and 6 in the cloud. Pick one in Settings → Models, which shows a 1–10 quality score (derived from published third-party word error rates; not VoiceToText's own tests) and the provider's price per hour.
 
 **On your Mac** — free, downloaded once from Hugging Face. Audio never leaves the Mac.
 
@@ -154,14 +154,11 @@ Models take from under 100 MB to about 1.6 GB on disk, depending on which one yo
 | Scribe v2 Realtime | ElevenLabs | $0.39/hr | LIVE — text appears word by word as you speak. 90+ languages. |
 | GPT Live Transcribe | OpenAI | $1.02/hr | LIVE — text appears phrase by phrase, after each short pause. |
 | GPT Realtime Whisper | OpenAI | $1.02/hr | LIVE — text appears only when you stop. |
-| GPT-4o Transcribe Realtime | OpenAI | $0.36/hr | LIVE — text appears phrase by phrase, after each short pause. |
 | GPT Transcribe | OpenAI | $0.27/hr | Highest quality score in the catalog. |
-| GPT-4o Transcribe | OpenAI | $0.36/hr | |
-| GPT-4o Transcribe Diarize | OpenAI | $0.36/hr | Labels speakers (Conversations and uploads). |
-| GPT-4o Mini Transcribe | OpenAI | $0.18/hr | Lowest OpenAI price. |
-| Whisper-1 | OpenAI | $0.36/hr | |
 | Whisper Large v3 Turbo | Groq | $0.04/hr | Lowest price. Very fast. |
 | Whisper Large v3 | Groq | $0.111/hr | |
+
+OpenAI closes GPT-4o Transcribe, GPT-4o Transcribe Realtime, GPT-4o Transcribe Diarize, GPT-4o Mini Transcribe, and Whisper-1 on 26 February 2027. If you already use one, it works until that day, Models shows the date, and VoiceToText then moves you to GPT Transcribe.
 
 LIVE models are for dictation only. Prices are the providers' list prices as of September 2026 (Groq: October 2026). Groq bills each request as at least 10 seconds of audio.
 
@@ -183,7 +180,7 @@ For a language outside Parakeet's 25, choose a Whisper model or a cloud model. O
 - **URL scheme.** `voicetotext://toggle`, `start`, `stop`, and `cancel` control dictation from other apps and scripts, for example `open -g voicetotext://toggle`. See [INTEGRATION.md](INTEGRATION.md).
 - **App API.** Other apps on your Mac can record and transcribe through VoiceToText while drawing their own recorder — lpm's composer does. A local socket only apps running as you can reach; turn it off with **Allow other apps to dictate** in Settings → General. See [INTEGRATION.md](INTEGRATION.md#app-api).
 - **Control from iPhone.** Optional and off until you turn it on in Settings → iPhone and sign in to Tailscale, which is built into the app. The [iPhone app](https://apps.apple.com/us/app/voice-to-text-offline-ai/id6835456541), signed in to the same Tailscale account, can then start and stop a conversation, read and play this Mac's conversations, and, with **Let iPhone listen live** on, hear a recording as it happens. Traffic goes between your own devices.
-- **Updates.** The app checks GitHub Releases at launch and once a day. Nothing installs without you: choose Install Update, Later, or Skip This Version. The Updates pane has Check Now and release notes.
+- **Updates.** The app checks GitHub Releases at launch and once a day. Nothing installs without you: choose Install, Later, or Skip This Version on a small card that leaves your typing alone. The Updates pane has Check Now and release notes.
 
 ## Permissions
 
@@ -200,7 +197,7 @@ For a language outside Parakeet's 25, choose a Whisper model or a cloud model. O
 - **Cloud transcription models** send your audio directly to OpenAI, ElevenLabs, or Groq under your API key. Provider charges apply.
 - **AI actions and AI insights** send transcript text to OpenAI under your key when you run them.
 - **Adding an API key** sends one request to that provider to check the key. Keys are stored in the macOS login Keychain on this Mac (older versions kept them in the app's preferences and move them to the Keychain on first launch).
-- **No VoiceToText servers,** no account, and no analytics or telemetry in the app. (The website, voicetotext.cc, uses Google Analytics.)
+- **No VoiceToText servers,** no account, and no analytics or telemetry in the app. Control from iPhone uses Tailscale's servers to sign in and connect your devices, with Tailscale's log uploads turned off. (The website, voicetotext.cc, uses Google Analytics.)
 - **History is saved locally,** including dictation audio by default — see [History](#history).
 
 ## Build from source

@@ -48,6 +48,7 @@ struct MeetingsPane: View {
     /// inputs line. Re-read when the preference announces a change.
     @State private var micPreference = MicrophonePreference.stored(in: .standard)
     private let inputMonitor = InputDeviceMonitor.shared
+    private let transcripts = TranscriptRegenerator.shared
     @Environment(\.motion) private var motion
 
     /// Types the drop is registered for. A Finder drag arrives as a plain
@@ -59,10 +60,10 @@ struct MeetingsPane: View {
 
     /// Show the "drop to transcribe" overlay only when a drag is hovering *and*
     /// we're free to take it.
-    private var isDropActive: Bool { isDropTargeted && !controller.isBusy }
+    private var isDropActive: Bool { isDropTargeted && !controller.isRecorderBusy }
 
     /// Hovering, but the pane is mid-job — the drop will bounce, so say why.
-    private var isDropBlocked: Bool { isDropTargeted && controller.isBusy }
+    private var isDropBlocked: Bool { isDropTargeted && controller.isRecorderBusy }
 
     /// Saved conversation recordings, newest first.
     private var conversations: [RecordingHistoryEntry] {
@@ -75,14 +76,18 @@ struct MeetingsPane: View {
 
     var body: some View {
         PaneScaffold {
-            if !screenGranted && !controller.isBusy {
+            if !screenGranted && !controller.isRecorderBusy {
                 permissionCard
             }
+
+            ClosedModelsBanner(registry: registry, role: .conversations)
 
             VStack(alignment: .leading, spacing: FormMetrics.groupLabelGap) {
                 stateCard
                 SettingsGroupFooter(captureFooter)
             }
+
+            transcriptProgress
 
             recordingOptionsGroup
 
@@ -94,6 +99,8 @@ struct MeetingsPane: View {
         }
         .animation(motion.layout, value: controller.state)
         .animation(motion.layout, value: controller.discarded)
+        .animation(motion.layout, value: transcripts.queue)
+        .animation(motion.layout, value: transcripts.failedConversation)
         .animation(motion.layout, value: conversations)
         .animation(motion.layout, value: controller.capture)
         .animation(motion.layout, value: recordsScreen)
@@ -107,15 +114,19 @@ struct MeetingsPane: View {
             dropOverlay
                 .animation(motion.layout, value: isDropTargeted)
         }
-        .onAppear { screenGranted = ScreenCapturePermission.isGranted }
+        .onAppear {
+            screenGranted = ScreenCapturePermission.isGranted
+            store.refreshDiskUsage()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             screenGranted = ScreenCapturePermission.isGranted
+            store.refreshDiskUsage()
         }
         // Device listeners only while idle: during a recording they would
         // contend with the capture's audio graph, and the line shows the
         // last known name anyway.
-        .task(id: controller.isBusy) {
-            guard !controller.isBusy else { return }
+        .task(id: controller.isRecorderBusy) {
+            guard !controller.isRecorderBusy else { return }
             await inputMonitor.observe()
         }
         .onReceive(NotificationCenter.default.publisher(for: MicrophonePreference.didChangeNotification)) { _ in
@@ -125,24 +136,33 @@ struct MeetingsPane: View {
         // user navigates away (dismissError is a no-op while busy).
         .onDisappear {
             controller.dismissError()
+            transcripts.dismissFailedConversation()
             player.stop()
         }
-        .overlay { UndoDeletionBar(store: store, takesCommandZ: !discardTakesCommandZ) }
+        .overlay {
+            UndoDeletionBar(
+                store: store,
+                insightTabs: $insightTabs,
+                expandedID: $expandedID,
+                takesCommandZ: !discardTakesCommandZ
+            )
+        }
     }
 
-    /// Whether the discard notice's Undo holds ⌘Z: it's up, and no deletion
+    /// Whether the discard notice's Undo holds ⌘Z: it's up, and no Undo
     /// toast newer than it is. With both up, the newer one takes the key.
     private var discardTakesCommandZ: Bool {
         guard let discarded = controller.discarded else { return false }
-        // `pendingDeletionCountdown` isn't observed; `pendingDeletion`, which
+        // `undoCountdown` isn't observed; what `hasOpenUndo` reads, which
         // changes with it, is.
-        guard store.pendingDeletion != nil, let deletion = store.pendingDeletionCountdown else { return true }
-        return discarded.countdown.startedAt > deletion.startedAt
+        guard store.hasOpenUndo,
+              let toast = store.undoCountdown else { return true }
+        return discarded.countdown.startedAt > toast.startedAt
     }
 
     /// What the choice on the card means, or what is being recorded now.
     private var captureFooter: String {
-        if isTranscriptionUnderWay {
+        if controller.state == .importing {
             return "You can close this window. VoiceToText keeps working, and the transcript will be in History."
         }
         guard isRecording ? controller.capture.recordsScreen : recordsScreen else {
@@ -166,9 +186,9 @@ struct MeetingsPane: View {
         // while recording.
         let conversations = conversations
         if conversations.isEmpty {
-            // While the first one records or transcribes, the session card's
+            // While the first one records or is saved, the session card's
             // progress is the state; "nothing yet" would contradict it.
-            if !controller.isBusy {
+            if !controller.isRecorderBusy {
                 LibraryEmptyState(
                     systemImage: "person.2.wave.2",
                     title: "No conversations yet",
@@ -218,7 +238,7 @@ struct MeetingsPane: View {
     @ViewBuilder
     private var stateCard: some View {
         switch controller.state {
-        case .idle, .error, .recording, .transcribing:
+        case .idle, .error, .recording, .saving:
             sessionCard
         case .importing:
             importingCard
@@ -236,7 +256,7 @@ struct MeetingsPane: View {
             recordingOptionsDisclosure
 
             if optionsExpanded {
-                if !controller.isBusy {
+                if !controller.isRecorderBusy {
                     transcriptionModelRow
                 }
                 SettingsRow(
@@ -270,7 +290,7 @@ struct MeetingsPane: View {
             }
         }
         .animation(motion.layout, value: optionsExpanded)
-        .animation(motion.layout, value: controller.isBusy)
+        .animation(motion.layout, value: controller.isRecorderBusy)
         .animation(motion.layout, value: removeSilence)
         .animation(motion.layout, value: suggestsOnCalls)
         .onChange(of: suggestsOnCalls) { _, _ in CallPromptController.shared.applySetting() }
@@ -384,9 +404,9 @@ struct MeetingsPane: View {
     }
 
     /// The catalog minus streaming/realtime engines, which don't apply to
-    /// buffered file transcription.
+    /// buffered file transcription, and the ones closing soon.
     private var selectableConversationModels: [ModelDescriptor] {
-        ModelCatalog.all.filter { !$0.isRealtime }
+        ModelCatalog.choices(keeping: registry.conversationModelId).filter { !$0.isRealtime }
     }
 
     /// A lead "Same as dictation" option (the model it actually transcribes
@@ -430,21 +450,22 @@ struct MeetingsPane: View {
 
     // MARK: - Session card
     //
-    // One plate for the whole record → transcribe cycle. At rest it is two
+    // One plate for the whole record → save cycle. At rest it is two
     // lines: what will be captured, and the two ways to start, with the choice
     // of audio or screen + audio between them. Recording adds the clock and the
-    // live meter in place, and names what it captures; stopping freezes the meter and
-    // hands the row to the transcription progress.
+    // live meter in place, and names what it captures; stopping freezes the meter
+    // until the recording is in History, and then the card is ready for the next
+    // one while the transcript's progress has a line of its own.
 
     private var isRecording: Bool { controller.state == .recording }
-    private var isTranscribing: Bool { controller.state == .transcribing }
+    private var isSaving: Bool { controller.state == .saving }
 
     private var sessionCard: some View {
         Plate {
             VStack(alignment: .leading, spacing: Space.s5) {
                 sessionHeader
 
-                if isRecording || isTranscribing {
+                if isRecording || isSaving {
                     LevelBars(
                         samples: controller.levelHistory,
                         tint: Palette.ink,
@@ -459,6 +480,10 @@ struct MeetingsPane: View {
                     captureWarning(warning)
                 }
 
+                if let loss = isRecording ? controller.microphoneLoss : nil {
+                    captureWarning(loss.message)
+                }
+
                 if canChooseCapture {
                     capturePicker
                     if recordsScreen {
@@ -470,7 +495,11 @@ struct MeetingsPane: View {
                 sessionActions
 
                 if case .error(let message) = controller.state {
-                    sessionError(message)
+                    // Only when the recording reached History: after a failed
+                    // start or a too-short stop there is nothing there to show.
+                    sessionError(message, isInHistory: controller.erroredRecording != nil) {
+                        controller.dismissError()
+                    }
                 }
             }
         }
@@ -499,7 +528,7 @@ struct MeetingsPane: View {
         HStack(alignment: .top, spacing: Space.s4) {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(alignment: .center, spacing: Space.s3) {
-                    if isTranscribing {
+                    if isSaving {
                         ProgressView()
                             .controlSize(.mini)
                     } else {
@@ -518,9 +547,8 @@ struct MeetingsPane: View {
 
             Spacer(minLength: Space.s4)
 
-            // Counts while recording and holds the length while it is saved;
-            // once it is transcribed, the title says the length in words.
-            if isRecording || controller.isSavingWithoutTranscript {
+            // Counts while recording and holds the length while it is saved.
+            if isRecording || isSaving {
                 Text(controller.elapsed.formattedClock)
                     .font(Typo.clockLarge)
                     .foregroundStyle(isRecording ? Palette.ink : Palette.inkMuted)
@@ -540,19 +568,19 @@ struct MeetingsPane: View {
     private var sessionTitle: String {
         switch controller.state {
         case .recording: return "Recording \(controller.capture.phrase)"
-        case .transcribing:
-            if controller.isRemovingSilence { return "Removing silence…" }
-            return controller.isSavingWithoutTranscript ? "Saving…" : transcribingTitle
+        case .saving: return controller.isRemovingSilence ? "Removing silence…" : "Saving…"
         case .idle, .error, .importing: return "Ready"
         }
     }
 
     /// What will be captured: "MacBook Pro Microphone + system audio", and
-    /// "+ screen" when that is too. The model is named once, in Recording Options. While transcribing, what is
+    /// "+ screen" when that is too. The model is named once, in Recording Options. While saving, what is
     /// happening instead.
     private var sessionDetail: Text {
-        if isTranscribing { return Text(transcribingDetail) }
-        let mic = microphoneName ?? "Microphone"
+        if isSaving {
+            return Text(controller.isRemovingSilence ? Self.removingSilenceDetail : "Filing the recording in History.")
+        }
+        let mic = (isRecording ? controller.recordedMicrophoneName : microphoneName) ?? "Microphone"
         let filmsScreen = isRecording ? controller.capture.recordsScreen : recordsScreen
         return Text(screenGranted
             ? "\(mic) + system audio\(filmsScreen ? " + screen" : "")"
@@ -579,7 +607,7 @@ struct MeetingsPane: View {
     private var canChooseCapture: Bool {
         switch controller.state {
         case .idle, .error: return true
-        case .recording, .transcribing, .importing: return false
+        case .recording, .saving, .importing: return false
         }
     }
 
@@ -598,8 +626,8 @@ struct MeetingsPane: View {
         .settingsAnchor(SettingsIndex.Anchor.capture, style: .control)
     }
 
-    /// The screen video failed and the audio didn't: say so where the clock is
-    /// still counting.
+    /// The screen video or the microphone failed and the rest didn't: say so
+    /// where the clock is still counting.
     private func captureWarning(_ message: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -672,7 +700,7 @@ struct MeetingsPane: View {
                 .buttonTier(.destructive)
                 .help("Stop and throw this recording away. You can undo for \(Int(ConversationDiscardPolicy.undoSeconds)) seconds.")
             }
-        case .transcribing, .importing:
+        case .saving, .importing:
             EmptyView()
         }
     }
@@ -728,7 +756,7 @@ struct MeetingsPane: View {
         }
     }
 
-    private func sessionError(_ message: String) -> some View {
+    private func sessionError(_ message: String, isInHistory: Bool, onDismiss: @escaping () -> Void) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(Typo.caption)
@@ -738,14 +766,12 @@ struct MeetingsPane: View {
                 .typo(.caption)
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            // Only when the recording reached History: after a failed start or
-            // a too-short stop there is nothing there to show.
-            if controller.erroredRecording != nil {
+            if isInHistory {
                 Button("Show in History") { WindowOpener.shared.showMain(section: .history) }
                     .buttonStyle(TextLinkButtonStyle(font: Typo.captionMedium))
                     .fixedSize()
             }
-            Button("Dismiss") { controller.dismissError() }
+            Button("Dismiss", action: onDismiss)
                 .buttonTier(.secondary)
                 .controlSize(.small)
                 .fixedSize()
@@ -848,7 +874,7 @@ struct MeetingsPane: View {
     private var busyDropDetail: String {
         switch controller.state {
         case .recording: return "Stop the current recording first"
-        case .transcribing: return "Wait for this transcript to finish"
+        case .saving: return "Wait for the recording to be saved"
         case .importing: return "A file is already being transcribed"
         case .idle, .error: return "Try again in a moment"
         }
@@ -874,7 +900,7 @@ struct MeetingsPane: View {
     /// case — the drag visibly bounces, and `rejectImport` deliberately won't
     /// disturb a recording in flight.
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard !controller.isBusy else { return false }
+        guard !controller.isRecorderBusy else { return false }
         guard let provider = providers.first else { return false }
         guard providers.count == 1 else {
             controller.rejectImport("Drop one audio or video file at a time.")
@@ -882,7 +908,8 @@ struct MeetingsPane: View {
         }
         // Captured up front: the completion closures below are @Sendable and
         // must not hold the provider itself.
-        let name = provider.suggestedName ?? "That file"
+        let suggestedName = provider.suggestedName
+        let name = suggestedName ?? "That file"
 
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -907,7 +934,7 @@ struct MeetingsPane: View {
             Task { @MainActor in
                 if let url {
                     await Self.importDropped(url: url, stagedCopy: false)
-                } else if let data, let staged = Self.stage(data, typeID: typeID, name: name) {
+                } else if let data, let staged = Self.stage(data, typeID: typeID, name: suggestedName) {
                     await Self.importDropped(url: staged, stagedCopy: true)
                 } else {
                     MeetingController.shared.rejectImport("Couldn't read “\(name)”.")
@@ -918,11 +945,12 @@ struct MeetingsPane: View {
     }
 
     /// Revalidates on the main actor — state may have changed since the drop
-    /// landed — then runs the import. A staged temp copy is removed afterwards.
+    /// landed — then runs the import. A staged temp copy is removed afterwards,
+    /// with the folder it was staged in.
     private static func importDropped(url: URL, stagedCopy: Bool) async {
-        defer { if stagedCopy { try? FileManager.default.removeItem(at: url) } }
+        defer { if stagedCopy { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
         let controller = MeetingController.shared
-        guard !controller.isBusy else { return }
+        guard !controller.isRecorderBusy else { return }
         guard MediaFileImport.isSupportedMedia(url) else {
             controller.rejectImport("“\(url.lastPathComponent)” isn't an audio or video file.")
             return
@@ -931,44 +959,80 @@ struct MeetingsPane: View {
     }
 
     /// Writes dragged content that arrived as bytes to a temp file the extractor
-    /// can open, named with the type's extension so AVFoundation can sniff it.
-    private static func stage(_ data: Data, typeID: String, name: String) -> URL? {
-        let ext = UTType(typeID)?.preferredFilenameExtension
-            ?? (name.contains(".") ? URL(fileURLWithPath: name).pathExtension : "bin")
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VoiceToText-drop-\(UUID().uuidString)")
-            .appendingPathExtension(ext)
+    /// can open, in a folder of its own: the file keeps the name the drag gave
+    /// it, as History goes on to show it, with the type's extension if it
+    /// lacks one AVFoundation can sniff.
+    private static func stage(_ data: Data, typeID: String, name: String?) -> URL? {
+        var fileName = name.flatMap(ImportedFileName.sanitized) ?? "Dropped file"
+        let hasMediaExtension = UTType(filenameExtension: (fileName as NSString).pathExtension).map(MediaFileImport.isMedia) ?? false
+        if !hasMediaExtension {
+            fileName += ".\(UTType(typeID)?.preferredFilenameExtension ?? "bin")"
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoiceToText-drop-\(UUID().uuidString)", isDirectory: true)
+        let url = folder.appendingPathComponent(fileName)
         do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
             return url
         } catch {
+            try? FileManager.default.removeItem(at: folder)
             return nil
         }
     }
 
-    private var transcribingDetail: String {
-        if controller.isRemovingSilence {
-            return "Cutting the stretches with no speech out of the recording."
+    private static let removingSilenceDetail = "Cutting the stretches with no speech out of the recording."
+
+    // MARK: - Transcript in the background
+
+    /// The conversation turning into text in History, on a line of its own so
+    /// the recorder above it stays free, or the one that couldn't.
+    @ViewBuilder
+    private var transcriptProgress: some View {
+        if let job = transcripts.queue.active, let phase = transcripts.queue.phase(of: job.id),
+           let entry = store.entry(job.id), entry.source == .meeting {
+            Plate {
+                HStack(spacing: Space.s4) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Space.s1) {
+                        Text("Transcribing \(entry.sourceFileName.map { "“\($0)”" } ?? RecordingRow.durationLabel(entry.durationSeconds))")
+                            .typo(.body)
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(transcriptDetail(phase))
+                            .typo(.caption)
+                            .foregroundStyle(Palette.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: Space.s4)
+                    Button("Stop Transcribing") { transcripts.stop(job.id) }
+                        .buttonTier(.secondary)
+                        .controlSize(.small)
+                        .fixedSize()
+                        .disabled(phase == .stopping)
+                        .help("Stop and keep the recording. You can transcribe it later from this list or from History.")
+                }
+            }
+            .transition(.opacity)
         }
-        if controller.isSavingWithoutTranscript {
-            return "Filing the recording in History, without a transcript."
+        if let failed = transcripts.failedConversation {
+            Plate {
+                sessionError(failed.message, isInHistory: true) { transcripts.dismissFailedConversation() }
+            }
+            .transition(.opacity)
         }
-        return controller.progress.detail ?? "Turning the recording into text."
     }
 
-    /// "Transcribing 1 h 12 min".
-    private var transcribingTitle: String {
-        "Transcribing \(RecordingRow.durationLabel(controller.transcribingSeconds))"
-    }
-
-    /// Whether the card is on a transcription, which can take a while and
-    /// needs nobody watching.
-    private var isTranscriptionUnderWay: Bool {
-        switch controller.state {
-        case .transcribing: return !controller.isSavingWithoutTranscript
-        case .importing: return true
-        case .idle, .recording, .error: return false
-        }
+    private func transcriptDetail(_ phase: TranscriptQueue.Phase) -> String {
+        guard phase != .stopping else { return TranscriptQueue.title(for: phase) }
+        let now = transcripts.downloadingModelID != nil
+            ? "Downloading the model first."
+            : transcripts.progress.detail ?? "You can close this window. The transcript will be in History."
+        return [now, transcripts.queue.waitingNote].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: - Importing an uploaded file
@@ -1008,34 +1072,46 @@ struct MeetingsPane: View {
                 }
                 Spacer()
                 importTrailingLabel
+                Button("Cancel") { controller.cancelImport() }
+                    .buttonTier(.secondary)
+                    .fixedSize()
+                    .disabled(controller.importStage == .stopping)
+                    .help("Stop and drop this file. Nothing is saved to History.")
+                    .accessibilityLabel("Cancel this file")
             }
         }
     }
 
     private var importTitle: String {
         switch controller.importStage {
+        case .stopping: return TranscriptQueue.title(for: .stopping)
+        case .waiting: return TranscriptQueue.title(for: .waiting)
         case .extracting: return "Extracting audio…"
-        case .transcribing: return controller.isRemovingSilence ? "Removing silence…" : transcribingTitle
+        // "Transcribing 1 h 12 min".
+        case .transcribing: return controller.isRemovingSilence
+            ? "Removing silence…"
+            : "Transcribing \(RecordingRow.durationLabel(controller.importingSeconds))"
         }
     }
 
     private var importDetail: String {
         switch controller.importStage {
+        case .stopping: return "Nothing from this file will be saved."
+        case .waiting: return "Starts when the transcript before it is done."
         case .extracting: return "Reading the audio from your file."
-        case .transcribing: return transcribingDetail
+        case .transcribing: return controller.isRemovingSilence
+            ? Self.removingSilenceDetail
+            : controller.progress.detail ?? "Turning the recording into text."
         }
     }
 
     @ViewBuilder
     private var importTrailingLabel: some View {
-        switch controller.importStage {
-        case .extracting(let fraction):
+        if case .extracting(let fraction) = controller.importStage {
             Text("\(Int((fraction * 100).rounded()))%")
                 .typo(.mono)
                 .foregroundStyle(Palette.inkFaint)
                 .contentTransition(.numericText())
-        case .transcribing:
-            EmptyView()
         }
     }
 

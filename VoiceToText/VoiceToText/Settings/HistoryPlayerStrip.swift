@@ -4,9 +4,10 @@ import SwiftUI
 /// waveform to click or drag, the time left at this speed, and the speed.
 ///
 /// There is one player (`HistoryAudioPlayer`). The strip of the row it has
-/// loaded follows it; any other row's strip rests at the start, and loads its
-/// own recording the moment one of its controls is used — replacing whatever
-/// was loaded, as the row's play button always has.
+/// loaded follows it; any other row's strip rests where its recording was left
+/// (the start, unless it is a long one), and loads that recording the moment
+/// one of its controls is used — replacing whatever was loaded, as the row's
+/// play button always has.
 struct HistoryPlayerStrip: View {
     let entry: RecordingHistoryEntry
     /// The row's recording (not a kept original).
@@ -34,6 +35,8 @@ struct HistoryPlayerStrip: View {
         let duration = isLoaded && player.duration > 0 ? player.duration : entry.durationSeconds
         let isPlaying = isLoaded && player.isPlaying
         let rate = player.rate
+        let savedPlace = isLoaded ? nil : player.savedPlace(for: entry)
+        let restingPlace: Double? = isLoaded ? nil : savedPlace ?? 0
         ConcentricRectangle(inset: Space.s3) { shape in
             HStack(spacing: Space.s2) {
                 HStack(spacing: 0) {
@@ -42,7 +45,7 @@ struct HistoryPlayerStrip: View {
                     }
                     IconButton(
                         isPlaying ? "pause.fill" : "play.fill",
-                        label: isPlaying ? "Pause" : "Play",
+                        label: isPlaying ? "Pause" : savedPlace.map(HistoryPlayback.resumeLabel) ?? "Play",
                         tint: Palette.ink,
                         action: playPause
                     )
@@ -51,11 +54,11 @@ struct HistoryPlayerStrip: View {
                     }
                 }
 
-                PlaybackClock(reading: .elapsed, isLoaded: isLoaded, duration: duration, rate: rate, color: faintInk)
+                PlaybackClock(reading: .elapsed, restingPlace: restingPlace, duration: duration, rate: rate, color: faintInk)
 
                 HistoryWaveformScrubber(
                     peaks: peaks,
-                    isLoaded: isLoaded,
+                    restingPlace: restingPlace,
                     duration: duration,
                     unplayed: faintInk.opacity(increaseContrast ? 0.6 : 0.45),
                     onScrub: scrub,
@@ -63,7 +66,7 @@ struct HistoryPlayerStrip: View {
                 )
                 .frame(maxWidth: .infinity)
 
-                PlaybackClock(reading: .remaining, isLoaded: isLoaded, duration: duration, rate: rate, color: faintInk)
+                PlaybackClock(reading: .remaining, restingPlace: restingPlace, duration: duration, rate: rate, color: faintInk)
 
                 speedMenu(rate: rate)
             }
@@ -108,7 +111,7 @@ struct HistoryPlayerStrip: View {
         if isLoaded {
             player.togglePlayPause()
         } else {
-            player.play(url: audioURL, id: entry.id, expectedDuration: entry.durationSeconds)
+            player.play(.init(id: entry.id, url: audioURL), expectedDuration: entry.durationSeconds)
         }
     }
 
@@ -152,11 +155,12 @@ struct HistoryPlayerStrip: View {
 
 // MARK: - Clocks
 
-/// Seconds into the strip's recording: the player's while it is loaded, else
-/// the start. Read only by the small views below, which are all a tick redraws.
+/// Seconds into the strip's recording: `restingPlace` on a strip that isn't
+/// loaded, else (nil) the player's own. Read only by the small views below,
+/// which are all a tick redraws.
 @MainActor
-private func stripPosition(isLoaded: Bool) -> Double {
-    isLoaded ? HistoryAudioPlayer.shared.position : 0
+private func stripPosition(restingPlace: Double?) -> Double {
+    restingPlace ?? HistoryAudioPlayer.shared.position
 }
 
 /// The elapsed clock or the time left at this speed. Keeps the width of its
@@ -165,13 +169,13 @@ private struct PlaybackClock: View {
     enum Reading { case elapsed, remaining }
 
     let reading: Reading
-    let isLoaded: Bool
+    let restingPlace: Double?
     let duration: Double
     let rate: Double
     let color: Color
 
     var body: some View {
-        let position = stripPosition(isLoaded: isLoaded)
+        let position = stripPosition(restingPlace: restingPlace)
         ZStack(alignment: reading == .elapsed ? .trailing : .leading) {
             Text(widest).hidden()
             Text(text(position))
@@ -215,9 +219,9 @@ struct HistoryWaveformScrubber: View {
     enum Phase { case began, moved, ended }
 
     let peaks: [Float]?
-    /// The playhead is drawn only on the row that is loaded; a resting strip
-    /// has no position.
-    let isLoaded: Bool
+    /// Where a strip that isn't loaded rests; nil while it is. The playhead is
+    /// drawn on a loaded strip, and on one resting part way through.
+    let restingPlace: Double?
     let duration: Double
     let unplayed: Color
     let onScrub: (Phase, Double) -> Void
@@ -230,7 +234,7 @@ struct HistoryWaveformScrubber: View {
             let width = geo.size.width
             WaveformBars(peaks: peaks, color: unplayed)
                 .overlay(alignment: .leading) {
-                    WaveformProgress(peaks: peaks, isLoaded: isLoaded, duration: duration, width: width)
+                    WaveformProgress(peaks: peaks, restingPlace: restingPlace, duration: duration, width: width)
                 }
                 .contentShape(Rectangle())
                 .gesture(
@@ -254,7 +258,7 @@ struct HistoryWaveformScrubber: View {
         .help("Click or drag to play from there")
         .accessibilityElement()
         .accessibilityLabel("Playback position")
-        .modifier(PositionValue(isLoaded: isLoaded, duration: duration))
+        .modifier(PositionValue(restingPlace: restingPlace, duration: duration))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: onSkip(HistoryPlayback.skipInterval)
@@ -268,11 +272,11 @@ struct HistoryWaveformScrubber: View {
 /// "0:42 of 12:50" on the scrubber's one accessibility element; a modifier, so
 /// a tick re-reads only this and not the bars under it.
 private struct PositionValue: ViewModifier {
-    let isLoaded: Bool
+    let restingPlace: Double?
     let duration: Double
 
     func body(content: Content) -> some View {
-        let position = stripPosition(isLoaded: isLoaded)
+        let position = stripPosition(restingPlace: restingPlace)
         content.accessibilityValue("\(HistoryPlayback.clock(position)) of \(HistoryPlayback.clock(duration))")
     }
 }
@@ -281,20 +285,20 @@ private struct PositionValue: ViewModifier {
 /// playhead moved along by an offset. Neither set of bars is redrawn.
 private struct WaveformProgress: View {
     let peaks: [Float]?
-    let isLoaded: Bool
+    let restingPlace: Double?
     let duration: Double
     let width: CGFloat
 
     private static let playheadWidth: CGFloat = 2
 
     var body: some View {
-        let progress = HistoryPlayback.progress(position: stripPosition(isLoaded: isLoaded), duration: duration)
+        let progress = HistoryPlayback.progress(position: stripPosition(restingPlace: restingPlace), duration: duration)
         ZStack(alignment: .leading) {
             WaveformBars(peaks: peaks, color: Palette.ink)
                 .mask(alignment: .leading) {
                     Rectangle().frame(width: width * progress)
                 }
-            if isLoaded {
+            if restingPlace != 0 {
                 RoundedRectangle(cornerRadius: Self.playheadWidth / 2)
                     .fill(Palette.ink)
                     .frame(width: Self.playheadWidth)

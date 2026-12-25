@@ -58,23 +58,44 @@ actor FluidAudioEngine: TranscriptionEngine {
         }
     }
 
-    /// Parakeet has no prompt input; `contextPrompt` is ignored.
+    /// Parakeet has no prompt input; `contextPrompt` is ignored, and the
+    /// vocabulary only corrects how its words are spelled afterwards.
     nonisolated var usesContextPrompt: Bool { false }
 
     // Parakeet streams natively over long audio via its TDT decoder state,
     // so the external chunker — and `progress` — are unused.
     func transcribe(
         samples: [Float],
+        contextPrompt: String?,
+        progress: TranscribeProgress?
+    ) async throws -> String {
+        try await transcribeTimed(samples: samples, contextPrompt: contextPrompt, progress: progress).text
+    }
+
+    func transcribeTimed(
+        samples: [Float],
         contextPrompt _: String?,
         progress _: TranscribeProgress?
-    ) async throws -> String {
+    ) async throws -> TimedTranscript {
         guard let manager else {
             throw TranscriptionEngineError.notReady
         }
         do {
             var decoderState = try TdtDecoderState()
             let result = try await manager.transcribe(ParakeetInput.padded(samples), decoderState: &decoderState)
-            return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pieces = result.tokenTimings?.map {
+                TranscriptParagraphs.TimedPiece(text: $0.token, start: $0.startTime, end: $0.endTime)
+            }
+            let transcript = TimedTranscript(
+                text: result.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                pauses: pieces.map(TranscriptParagraphs.pauses)
+            )
+            #if os(macOS)
+            return await VocabularySpelling.applied(TranscriptionDecoderOptions.current.vocabulary, to: transcript)
+            #else
+            // The iPhone app has no vocabulary.
+            return transcript
+            #endif
         } catch {
             throw TranscriptionEngineError.transcriptionFailed(error.localizedDescription)
         }

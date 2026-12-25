@@ -31,6 +31,7 @@ struct HistoryPlaybackHarness {
         try skipsStopAtTheEnds()
         try clicksLandProportionally()
         try progressAndEndAreBounded()
+        try onlyLongRecordingsKeepTheirPlace()
         try storedSpeedsSnapToTheMenu()
         try speedLabelsDropTrailingZeros()
         try barsAverageThePeaks()
@@ -78,6 +79,14 @@ struct HistoryPlaybackHarness {
         try expectClose(HistoryPlayback.time(atX: -20, width: 300, duration: 3600), 0, "left of the waveform is the start")
         try expectClose(HistoryPlayback.time(atX: 400, width: 300, duration: 3600), 3600, "right of it is the end")
         try expectClose(HistoryPlayback.time(atX: 100, width: 0, duration: 3600), 0, "no width, no seek")
+    }
+
+    private static func onlyLongRecordingsKeepTheirPlace() throws {
+        try expect(HistoryPlayback.remembersPlace(duration: 40), false, "a dictation plays from the start")
+        try expect(HistoryPlayback.remembersPlace(duration: 179), false, "so does anything under three minutes")
+        try expect(HistoryPlayback.remembersPlace(duration: 180), true, "three minutes is long enough")
+        try expect(HistoryPlayback.remembersPlace(duration: 0), false, "an unread length isn't")
+        try expect(HistoryPlayback.resumeLabel(2_467.8), "Resume from 41:07", "Play says where it starts")
     }
 
     private static func progressAndEndAreBounded() throws {

@@ -55,7 +55,9 @@ nonisolated enum OpenAICompatibleService: Sendable {
     }
 
     /// What a 404 or `model_not_found` means on this service, worded as the fix.
-    var modelUnavailableMessage: String {
+    var modelUnavailableReason: String { "\(displayName): \(modelUnavailableMessage)" }
+
+    private var modelUnavailableMessage: String {
         switch self {
         case .openAI:
             // Both new July 2026 models ship as unversioned aliases with no
@@ -95,6 +97,8 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
     private var session: URLSession
     private var lastRequestFinishedAt: Date?
     private let sampleRate: Int
+    /// What a refusal for a missing model says, without "Transcription failed: ".
+    private let modelUnavailableReason: String
 
     /// Below this idle gap since the last request, the pooled connection is
     /// assumed alive and reused as-is. Above it, refreshing proactively costs
@@ -109,11 +113,19 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
     /// proper-noun spelling across boundaries.
     private nonisolated static let contextPromptTailLength = 200
 
-    init(modelId: String, service: OpenAICompatibleService = .openAI, sampleRate: Int = 16_000) {
+    /// `closedReason` replaces the service's own words for a missing model
+    /// when the provider is known to be closing this one.
+    init(
+        modelId: String,
+        service: OpenAICompatibleService = .openAI,
+        closedReason: String? = nil,
+        sampleRate: Int = 16_000
+    ) {
         self.modelId = modelId
         self.service = service
         self.capabilities = .forModel(modelId)
         self.sampleRate = sampleRate
+        self.modelUnavailableReason = closedReason ?? service.modelUnavailableReason
         self.session = Self.makeSession()
     }
 
@@ -243,7 +255,9 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
             throw TranscriptionEngineError.transcriptionFailed("Invalid \(service.displayName) response")
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw Self.httpError(http, body: data, service: service)
+            throw Self.httpError(
+                http, body: data, service: service, modelUnavailableReason: modelUnavailableReason
+            )
         }
 
         struct Body: Decodable { let text: String }
@@ -349,7 +363,9 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
             throw TranscriptionEngineError.transcriptionFailed("Invalid \(service.displayName) response")
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw Self.httpError(http, body: data, service: service)
+            throw Self.httpError(
+                http, body: data, service: service, modelUnavailableReason: modelUnavailableReason
+            )
         }
 
         return try DiarizedTranscript.parse(data)
@@ -388,9 +404,27 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
     private nonisolated static func httpError(
         _ http: HTTPURLResponse,
         body: Data,
-        service: OpenAICompatibleService
+        service: OpenAICompatibleService,
+        modelUnavailableReason: String
     ) -> Error {
-        let summary = errorMessage(from: body, status: http.statusCode, service: service)
+        let answer = errorBody(in: body)
+        // A 404 from this endpoint can only be an unknown model: the URL is a
+        // compile-time constant. The raw API string for it ("The model `…`
+        // does not exist…") reads like an app bug, so the reason names the
+        // fix instead.
+        if http.statusCode == 404
+            || CloudTranscriptionError.namesMissingModel(code: answer?.code, message: answer?.message) {
+            return CloudTranscriptionError(
+                cause: .http(
+                    status: http.statusCode,
+                    retryAfter: nil,
+                    apiCode: CloudTranscriptionError.missingModelCode
+                ),
+                reason: modelUnavailableReason
+            )
+        }
+        let summary = answer?.message.flatMap { $0.isEmpty ? nil : $0 }
+            ?? String(data: body, encoding: .utf8)
             ?? "HTTP \(http.statusCode)"
         return CloudTranscriptionError.http(http, body: body, reason: "\(service.displayName): \(summary)")
     }
@@ -478,41 +512,13 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
         return request
     }
 
-    private nonisolated static func errorMessage(
-        from data: Data,
-        status: Int,
-        service: OpenAICompatibleService
-    ) -> String? {
-        struct Envelope: Decodable {
-            struct ErrorBody: Decodable {
-                let message: String?
-                let code: String?
-            }
-            let error: ErrorBody
-        }
-        let envelope = try? JSONDecoder().decode(Envelope.self, from: data)
-        let message = envelope?.error.message
-        if isModelUnavailable(status: status, code: envelope?.error.code, message: message) {
-            return service.modelUnavailableMessage
-        }
-        if let message, !message.isEmpty {
-            return message
-        }
-        return String(data: data, encoding: .utf8)
+    private struct ErrorBody: Decodable {
+        let message: String?
+        let code: String?
     }
 
-    /// "Your key can't see this model" — the raw API string for it ("The model
-    /// `…` does not exist…") reads like an app bug, so the message names the
-    /// fix instead (`OpenAICompatibleService.modelUnavailableMessage`).
-    private nonisolated static func isModelUnavailable(
-        status: Int,
-        code: String?,
-        message: String?
-    ) -> Bool {
-        // A 404 from this endpoint can only be an unknown model — the URL is a
-        // compile-time constant.
-        if status == 404 { return true }
-        let haystack = [code, message].compactMap { $0 }.joined(separator: " ").lowercased()
-        return haystack.contains("model_not_found")
+    private nonisolated static func errorBody(in data: Data) -> ErrorBody? {
+        struct Envelope: Decodable { let error: ErrorBody }
+        return (try? JSONDecoder().decode(Envelope.self, from: data))?.error
     }
 }

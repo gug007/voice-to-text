@@ -15,8 +15,15 @@ struct VoiceToTextApp: App {
         // allowed is how an install that finished setup before the test-take
         // step existed is told from a first run.
         _ = FirstRunSetupStore.shared
+        // Otherwise the app delegate does, once it is settled that the app
+        // stays where it is: a model downloaded now would be for nothing.
+        if !AppRelocation.shared.isPending { Self.startServices() }
+    }
+
+    fileprivate static func startServices() {
         DictationController.shared.installHotkey()
         MeetingController.shared.installHotkey()
+        ModelRegistry.shared.moveOffClosedModels()
         ModelRegistry.shared.bootstrapActiveModelIfNeeded()
         ModelRegistry.shared.warmActiveModelAfterLaunch()
         // Created now so it observes API key changes from launch: a key
@@ -52,7 +59,9 @@ struct MainWindowView: View {
         // Setup in order — the microphone, then whatever of it is left — and
         // the settings once it is over.
         Group {
-            if micStatus != .authorized {
+            if AppRelocation.shared.isPending {
+                relocation
+            } else if micStatus != .authorized {
                 PermissionGateView()
             } else if let plan = setup.plan {
                 FirstRunSetupView(plan: plan)
@@ -86,6 +95,17 @@ struct MainWindowView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             micStatus = MicPermission.status
+        }
+    }
+
+    /// Behind the question whether to move the app, and while it is moved.
+    /// Setup would ask for the microphone as soon as it appeared.
+    private var relocation: some View {
+        ZStack {
+            Palette.canvas
+            if AppRelocation.shared.isMoving {
+                ProgressView("Moving to Applications…")
+            }
         }
     }
 }
@@ -143,6 +163,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.wasLaunchedAtLogin = LaunchContext.shouldHideMainWindowOnLaunch(
+            appleEvent: NSAppleEventManager.shared().currentAppleEvent,
+            launchUserInfo: notification.userInfo
+        )
+        // An app that launches us to use the API (`--background`) wants the
+        // microphone, not the settings window.
+        let isNormalLaunch = !Self.wasLaunchedAtLogin && !LaunchContext.isBackgroundLaunch()
+        guard AppRelocation.shared.isPending else {
+            finishLaunching(isNormalLaunch: isNormalLaunch)
+            return
+        }
+        Task {
+            guard await !AppRelocation.shared.handsOver(isNormalLaunch: isNormalLaunch) else {
+                NSApp.terminate(nil)
+                return
+            }
+            VoiceToTextApp.startServices()
+            finishLaunching(isNormalLaunch: isNormalLaunch)
+        }
+    }
+
+    private func finishLaunching(isNormalLaunch: Bool) {
         launchedAt = Date()
         LoginItemController.shared.applyDefaultIfNeeded()
         AppPresenceController.shared.syncMenuBarItem()
@@ -159,14 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Brings the Tailscale node back up only if "Control from iPhone" was
         // left on; off (the default), nothing Tailscale runs.
         RemoteControlController.shared.applyAtLaunch()
-        Self.wasLaunchedAtLogin = LaunchContext.shouldHideMainWindowOnLaunch(
-            appleEvent: NSAppleEventManager.shared().currentAppleEvent,
-            launchUserInfo: notification.userInfo
-        )
-        // An app that launches us to use the API (`--background`) wants the
-        // microphone, not the settings window.
-        guard Self.wasLaunchedAtLogin || LaunchContext.isBackgroundLaunch() else { return }
-        hideMainWindows()
+        if !isNormalLaunch { hideMainWindows() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -182,7 +217,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // History writes its index on a background queue; drain it so a change made
     // just before quitting (or before the updater relaunches us) reaches disk.
+    // Quitting takes an Undo toast down with it, so its deletion is final.
     func applicationWillTerminate(_ notification: Notification) {
+        RecordingHistoryStore.shared.commitPendingDeletion()
         RecordingHistoryStore.shared.flush()
         ExternalAPIController.shared.stopServing()
         RemoteControlController.shared.stopServing()

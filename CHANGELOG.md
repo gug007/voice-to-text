@@ -32,6 +32,13 @@ How to keep this file:
 - "Never for Slack" on the call prompt stops suggestions for that app. Recording Options lists your call apps so you can change your mind.
 - You can ask for an update during a conversation: it installs and reopens the app once the conversation is saved and transcribed.
 - You can switch microphone from the menu bar, right under Dictation Model.
+- **Record the next call right away.** Stop & Transcribe puts the conversation in History and transcribes it there, so you can start the next recording while it works.
+- **Stop a transcription.** Cancel drops a file you're importing. Stop Transcribing keeps the conversation, marked "Not transcribed yet", so you can transcribe it later.
+- Files you transcribe keep their name in History. Search finds it, and text exports use it.
+- History keeps the text you actually pasted or copied from the review card, with the original transcript under it.
+- Recordings of three minutes or more resume where you stopped listening.
+- Removing a summary, action items, an Ask AI result or a transcript version can be undone for 5 seconds with ⌘Z.
+- If you open VoiceToText from the disk image, it offers to move itself to Applications, or to open the copy already there.
 
 ### Improved
 - Cancel now sits at the left end of the Small and Medium dictation HUD and Finish at the right, so a slip can't throw a take away.
@@ -45,9 +52,20 @@ How to keep this file:
 - The Microphone setting warns when recording from a Bluetooth headset will muffle the sound playing in it, and offers the Mac's own microphone in one click.
 - Choose what counts as a long take for "Review before pasting": 10, 15, 30 or 60 seconds.
 - The Language setting says "Detected automatically" when your model picks the language itself. The picker returns with a model that uses it.
+- New transcripts of conversations and imported files come in short paragraphs, in the app, when you copy and when you export. Use Transcribe Again to get them for an older recording.
+- OpenAI closes five of its older models on 26 February 2027. Models shows the date if you use one, with a one-click switch and the new price. After that day VoiceToText moves you to GPT Transcribe and tells you. Speaker labels end with GPT-4o Transcribe Diarize.
+- An available update now shows on a small card that leaves your typing and shortcut alone. Later is remembered for a few days.
+- If your microphone stops during a conversation, the floating card says "No microphone" within seconds, and Conversations shows which one stopped and when. The other side keeps recording, and the voices stay lined up if your microphone comes back.
+- Dictations past the latest 200 now keep their text, up to 1,000 of them. Only their audio is removed.
+- The built-in Tailscale no longer sends its logs to Tailscale. A network that requires them now says why it can't be used.
+- With Parakeet, words in your Vocabulary now get their capitals, spaces and hyphens right, like "chat GPT" to "ChatGPT". Ordinary words are left alone.
 
 ### Fixed
 - Pressing Esc to close a menu while you dictate no longer cancels the recording.
+- Importing a file with separate microphone and computer sound tracks now transcribes both sides. A film with several languages still uses its first one.
+- Whisper on this Mac no longer drops the end of a dense half minute of speech, most often in languages like Hindi, and the Large models now use your Vocabulary.
+- A recording whose audio file is missing keeps its transcript in History, and plays again if you put the file back.
+- A recording you delete stays deleted if you quit right after, and its iPhone playback copy is deleted too.
 
 ## 0.3.24 — 2026-12-22
 

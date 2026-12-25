@@ -39,6 +39,7 @@ struct DictationTakePolicyHarness {
         try aRefusedKeyStillPointsAtTheKey()
         try aRateLimitLeadsWithAModelOnThisMac()
         try aRateLimitRetriesByItselfOnlyWithinAMinute()
+        try aClosedModelLeadsWithItsReplacement()
         try otherFailuresOfferNothingAndWalkNoFolders()
         try aChosenRetryModelLastsOnlyWhileTheDictationModelDoes()
         print("Dictation take policy harness passed")
@@ -493,6 +494,19 @@ struct DictationTakePolicyHarness {
         try expect(Policy.rateLimitAutoRetryDelay(retryAfter: 60) == 60, "a minute still retries")
         try expect(Policy.rateLimitAutoRetryDelay(retryAfter: 61) == nil, "longer is the user's call")
         try expect(Policy.rateLimitAutoRetryDelay(retryAfter: .infinity) == nil, "an endless wait never fires")
+    }
+
+    private static func aClosedModelLeadsWithItsReplacement() throws {
+        let replacement = (id: "openai-gpt-transcribe", name: "GPT Transcribe")
+        func closed(_ failure: TranscriptionFailure, _ replacement: (id: String, name: String)?) -> (primary: Policy.CardAction, secondary: Policy.CardAction?) {
+            Policy.failureCard(failure: failure, local: { ready }, isRepeatRefusal: false, replacement: replacement)
+        }
+        let card = closed(.modelUnavailable, replacement)
+        try expect(card.primary == .useReplacement(id: "openai-gpt-transcribe", name: "GPT Transcribe"), "Return runs what replaces it")
+        try expect(card.secondary == .chooseModel, "with Choose Model beside it")
+        let unknown = closed(.modelUnavailable, nil)
+        try expect(unknown.primary == .retry && unknown.secondary == .chooseModel, "with none named, Choose Model is the way out")
+        try expect(closed(.server, replacement).primary == .retry, "a closing model that merely failed is retried")
     }
 
     private static func otherFailuresOfferNothingAndWalkNoFolders() throws {

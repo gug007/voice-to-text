@@ -5,7 +5,7 @@ import Foundation
 ///
 /// ```swift
 /// Picker(…).disabled(!ModelSwitchPolicy.canChangeDictationModel)
-/// let choices = ModelCatalog.all.filter(ModelSwitchPolicy.isUsable)
+/// let choices = ModelCatalog.choices(keeping: current).filter(ModelSwitchPolicy.isUsable)
 /// ```
 @MainActor
 enum ModelSwitchPolicy {

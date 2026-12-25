@@ -69,11 +69,16 @@ struct AppStatus: Equatable {
         switch MeetingController.shared.state {
         case .recording:
             return AppStatus(tone: .live, title: "Recording conversation…", detail: MeetingController.shared.capture.title)
-        case .transcribing where MeetingController.shared.isSavingWithoutTranscript:
+        case .saving:
             return AppStatus(tone: .busy, title: "Saving conversation…", detail: nil)
-        case .transcribing, .importing:
+        case .importing:
             return AppStatus(tone: .busy, title: "Transcribing…", detail: registry.conversationModel?.nameWithSource)
         case .idle, .error: break
+        }
+
+        if let job = TranscriptRegenerator.shared.queue.active, job.kind == .conversation {
+            let model = job.modelID.flatMap(ModelCatalog.model(for:))
+            return AppStatus(tone: .busy, title: "Transcribing…", detail: model?.nameWithSource)
         }
 
         guard let model, let name else {

@@ -19,15 +19,16 @@ private func offer(
     _ latest: String,
     running: String = "0.0.53",
     skipped: String? = nil,
-    prompted: Set<String> = [],
+    postponed: Policy.Postponement? = nil,
     first: Bool
 ) -> Policy.Offer {
     Policy.offer(
         latest: latest,
         running: running,
         skippedVersion: skipped,
-        promptedVersions: prompted,
-        isFirstAnsweredCheck: first
+        postponement: postponed,
+        isFirstAnsweredCheck: first,
+        now: now
     )
 }
 
@@ -35,7 +36,7 @@ private func offer(
 struct UpdateCheckPolicyHarness {
     static func main() throws {
         try promptsOnTheFirstAnswerOnly()
-        try neverPromptsTwiceForAVersion()
+        try laterHoldsAcrossLaunches()
         try skippedVersionsStayQuiet()
         try indicatesUntilInstalledOrSkipped()
         try backsOffAfterFailures()
@@ -58,15 +59,17 @@ struct UpdateCheckPolicyHarness {
         try expect(offer("0.0.53", first: false) == .nothing, "nothing to indicate when up to date")
     }
 
-    private static func neverPromptsTwiceForAVersion() throws {
-        try expect(
-            offer("0.0.59", prompted: ["0.0.59"], first: true) == .indicate,
-            "one modal per version per session"
-        )
-        try expect(
-            offer("0.0.60", prompted: ["0.0.59"], first: true) == .prompt,
-            "prompting for one version doesn't silence a newer one on the first answer"
-        )
+    private static func laterHoldsAcrossLaunches() throws {
+        let later = { (age: TimeInterval) in
+            Policy.Postponement(version: "0.0.59", date: now.addingTimeInterval(-age))
+        }
+        try expect(offer("0.0.59", postponed: later(60), first: true) == .indicate, "Later, then a relaunch: only the indicator")
+        try expect(offer("v0.0.59", postponed: later(day), first: true) == .indicate, "the next login doesn't ask either")
+        try expect(offer("0.0.59", postponed: later(3 * day - 1), first: true) == .indicate, "Later holds for three days")
+        try expect(offer("0.0.59", postponed: later(3 * day), first: true) == .prompt, "then the same version asks again")
+        try expect(offer("0.0.60", postponed: later(60), first: true) == .prompt, "a newer version asks afresh")
+        try expect(offer("0.0.59", postponed: later(-day), first: true) == .prompt, "a date in the future holds nothing")
+        try expect(offer("0.0.59", postponed: later(4 * day), first: false) == .indicate, "only the launch check asks")
     }
 
     private static func skippedVersionsStayQuiet() throws {

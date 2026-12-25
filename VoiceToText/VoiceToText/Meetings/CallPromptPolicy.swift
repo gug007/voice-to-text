@@ -26,9 +26,10 @@ nonisolated struct CallPromptPolicy {
         /// already on screen stays — it sits at the other end of the screen
         /// from the dictation card, and leaves on its own.
         case dictating
-        /// A conversation is transcribing, importing a file, or between
+        /// A conversation is being saved, a file imported, or one is between
         /// starting and stopping. Record could not start one, so a prompt on
-        /// screen is withdrawn and new ones wait.
+        /// screen is withdrawn and new ones wait. A transcript running for the
+        /// last call is not this: the next call can be recorded meanwhile.
         case conversationBusy
         /// A conversation is recording, and has the call already.
         case recordingConversation

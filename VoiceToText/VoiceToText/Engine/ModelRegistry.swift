@@ -74,10 +74,41 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
     /// `ModelQualityScore`. Empty when nothing published covers the model, in
     /// which case it has no quality score rather than a guess.
     let benchmarks: [WERMeasurement]
+    /// Set on a model its provider is closing.
+    var retirement: ModelRetirement? = nil
+
+    /// Whether lists offer this model as a new choice. One that is closing
+    /// stays in the catalog, so what already uses it, and History, can name it.
+    var isOffered: Bool { retirement == nil }
+
+    /// Whether History can transcribe a recording again with this model. Of
+    /// the ones closing soon only the one that labels speakers can be picked,
+    /// until its last day: nothing else can do that for a recording.
+    func isOfferedForTranscribingAgain(at date: Date) -> Bool {
+        guard !isRealtime else { return false }
+        return retirement.map { $0.endsSpeakerLabels && !$0.isOver(at: date) } ?? true
+    }
 
     var isCloud: Bool { backend.isCloud }
     var isRealtime: Bool { backend.isStreaming }
     var approxSizeBytes: Int64 { Int64(approxSizeMB) * 1_000_000 }
+
+    /// "$0.27/hr"; nil when the catalog has no price, or for a local model.
+    var hourlyPrice: String? {
+        guard let price = pricePerHourUSD, price > 0 else { return nil }
+        return String(format: "$%.2f/hr", price)
+    }
+
+    /// Display name with a trailing " (Provider)" removed, for showing a model
+    /// where its provider is already said. Local models (no cloud provider)
+    /// are returned unchanged.
+    var sectionedDisplayName: String {
+        guard let provider = backend.cloudProvider else { return displayName }
+        let suffix = " (\(provider.displayName))"
+        return displayName.hasSuffix(suffix)
+            ? String(displayName.dropLast(suffix.count))
+            : displayName
+    }
 
     var resolverCandidate: ConversationModelResolver.Candidate {
         ConversationModelResolver.Candidate(
@@ -293,7 +324,12 @@ enum ModelCatalog {
                     isEstimate: true,
                     note: "Not on the streaming leaderboard; carried over from GPT-4o Transcribe's batch score."
                 ),
-            ]
+            ],
+            retirement: ModelRetirement(
+                day: ModelRetirement.openAITranscriptionDay,
+                replacementID: "openai-gpt-transcribe",
+                liveReplacementID: "openai-gpt-live-transcribe"
+            )
         ),
         ModelDescriptor(
             id: "openai-gpt-transcribe",
@@ -334,7 +370,11 @@ enum ModelCatalog {
             pricePerHourUSD: 0.36, // $0.006/min
             benchmarks: [
                 WERMeasurement(benchmark: .artificialAnalysis, percent: 4.0, isEstimate: false, note: nil),
-            ]
+            ],
+            retirement: ModelRetirement(
+                day: ModelRetirement.openAITranscriptionDay,
+                replacementID: "openai-gpt-transcribe"
+            )
         ),
         ModelDescriptor(
             id: "openai-gpt-4o-transcribe-diarize",
@@ -353,7 +393,12 @@ enum ModelCatalog {
                     isEstimate: true,
                     note: "Not independently benchmarked; OpenAI calls it roughly comparable to GPT-4o Transcribe, whose score this is."
                 ),
-            ]
+            ],
+            retirement: ModelRetirement(
+                day: ModelRetirement.openAITranscriptionDay,
+                replacementID: "openai-gpt-transcribe",
+                endsSpeakerLabels: true
+            )
         ),
         ModelDescriptor(
             id: "openai-gpt-4o-mini-transcribe",
@@ -367,7 +412,11 @@ enum ModelCatalog {
             pricePerHourUSD: 0.18, // $0.003/min
             benchmarks: [
                 WERMeasurement(benchmark: .artificialAnalysis, percent: 4.5, isEstimate: false, note: nil),
-            ]
+            ],
+            retirement: ModelRetirement(
+                day: ModelRetirement.openAITranscriptionDay,
+                replacementID: "openai-gpt-transcribe"
+            )
         ),
         ModelDescriptor(
             id: "openai-whisper-1",
@@ -386,7 +435,11 @@ enum ModelCatalog {
                     isEstimate: false,
                     note: "Listed by Artificial Analysis as Whisper Large v2 (OpenAI)."
                 ),
-            ]
+            ],
+            retirement: ModelRetirement(
+                day: ModelRetirement.openAITranscriptionDay,
+                replacementID: "openai-gpt-transcribe"
+            )
         ),
         ModelDescriptor(
             id: "groq-whisper-large-v3-turbo",
@@ -434,6 +487,20 @@ enum ModelCatalog {
 
     static func model(for id: String) -> ModelDescriptor? {
         all.first { $0.id == id }
+    }
+
+    /// What a picker lists: every offered model, and the one with `id`, so a
+    /// choice made earlier stays in its own list.
+    static func choices(keeping id: String?) -> [ModelDescriptor] {
+        all.filter { $0.isOffered || $0.id == id }
+    }
+
+    /// The model `id` runs on: itself, or its replacement once its provider
+    /// has closed it.
+    static func openModel(for id: String, at date: Date = ModelRetirement.today) -> ModelDescriptor? {
+        guard let model = model(for: id) else { return nil }
+        guard let retirement = model.retirement, retirement.isOver(at: date) else { return model }
+        return self.model(for: retirement.replacementID)
     }
 
     /// The dictation model on a fresh install, and the local model that
@@ -493,6 +560,7 @@ final class ModelRegistry {
         static let conversationModelId = "conversationModelId"
         static let cancelledDownloadsToRemove = "cancelledDownloadsToRemove"
         static let launchSkippedDownload = "launchSkippedDownload"
+        static let closedModelNotice = "closedModelNotice"
     }
 
     static let shared = ModelRegistry()
@@ -502,6 +570,16 @@ final class ModelRegistry {
     /// Explicit model for conversations/meetings, independent of dictation.
     /// `nil` means "follow the dictation model" (`activeModel`).
     private(set) var conversationModelId: String?
+    /// The picks moved off closed models, until the user has seen it.
+    private(set) var closedModelNotice: ClosedModelNotice? {
+        didSet {
+            guard closedModelNotice != oldValue else { return }
+            UserDefaults.standard.set(
+                closedModelNotice.flatMap { try? JSONEncoder().encode($0) },
+                forKey: Keys.closedModelNotice
+            )
+        }
+    }
     private(set) var readiness: [String: ModelReadiness] = [:]
 
     /// The local models on disk whole — downloaded and loadable offline
@@ -592,6 +670,8 @@ final class ModelRegistry {
             .flatMap { ModelCatalog.model(for: $0)?.id }
             ?? ModelCatalog.defaultModelID
         self.conversationModelId = UserDefaults.standard.string(forKey: Keys.conversationModelId)
+        self.closedModelNotice = UserDefaults.standard.data(forKey: Keys.closedModelNotice)
+            .flatMap { try? JSONDecoder().decode(ClosedModelNotice.self, from: $0) }
         self.downloads = ModelDownloadLedger(
             launchSkippedID: UserDefaults.standard.string(forKey: Keys.launchSkippedDownload)
         )
@@ -762,7 +842,12 @@ final class ModelRegistry {
     /// `ConversationModelResolver` picks. A cloud model counts as ready while
     /// its readiness says the provider's key is set, a local one while it is
     /// installed (or on its way).
+    ///
+    /// A closed model is swapped for its replacement here too: a dictation in
+    /// progress holds the stored picks still (`moveOffClosedModels`), and a
+    /// conversation that ends meanwhile must not be sent to it.
     private func conversationTranscription(for model: ModelDescriptor) -> (model: ModelDescriptor, needsDownload: Bool) {
+        let model = ModelCatalog.openModel(for: model.id) ?? model
         guard model.isRealtime else { return (model, false) }
         let preferred = Dictionary(uniqueKeysWithValues: ModelCatalog.preferredConversationBatchModelIDs.map {
             ($0.key.rawValue, $0.value)
@@ -814,6 +899,66 @@ final class ModelRegistry {
         } else {
             UserDefaults.standard.removeObject(forKey: Keys.conversationModelId)
         }
+    }
+
+    // MARK: - Models their provider closes
+
+    /// What the user has chosen for each role, as stored.
+    var picks: ModelPicks {
+        ModelPicks(
+            dictation: activeModelId,
+            conversations: conversationModelId,
+            secondShortcut: HotkeyStore.shared.secondModelId
+        )
+    }
+
+    func setPick(_ modelId: String, for role: ModelPicks.Role) {
+        switch role {
+        case .dictation: setActive(modelId)
+        case .conversations: setConversationModel(modelId)
+        case .secondShortcut: HotkeyStore.shared.updateSecondModel(to: modelId)
+        }
+    }
+
+    /// Moves every pick on a model its provider has closed to the replacement,
+    /// and keeps a notice of it. Run at launch and as a take starts; a no-op
+    /// while a dictation holds its model still.
+    ///
+    /// `refusedId` is a model the provider just refused as gone, whatever this
+    /// Mac's date says: the user pressed the failure card's button for its
+    /// replacement, which is reason enough to move mid-session.
+    func moveOffClosedModels(refusedId: String? = nil) {
+        guard refusedId != nil || ModelSwitchPolicy.canChangeDictationModel else { return }
+        let today = ModelRetirement.today
+        let (moved, moves) = picks.movingOff { id in
+            guard let retirement = ModelCatalog.model(for: id)?.retirement,
+                  id == refusedId || retirement.isOver(at: today) else { return nil }
+            return retirement
+        }
+        for move in moves {
+            AppLog.engine.notice("Moved \(move.role.rawValue, privacy: .public) off \(move.from, privacy: .public), closed by its provider, to \(move.to, privacy: .public)")
+            setPick(move.to, for: move.role)
+        }
+        let standing = closedModelNotice?.standing(in: moved)
+        closedModelNotice = moves.isEmpty ? standing : ClosedModelNotice(moves: (standing?.moves ?? []) + moves)
+    }
+
+    /// The notice while it is worth showing: its moves still stand, and the
+    /// replacement has its provider's key. Without one nothing was running on
+    /// the closed model.
+    var visibleClosedModelNotice: ClosedModelNotice? {
+        guard let notice = closedModelNotice?.standing(in: picks),
+              let provider = notice.moves.first.flatMap({ ModelCatalog.model(for: $0.to) })?.backend.cloudProvider,
+              provider.hasAPIKey else { return nil }
+        return notice
+    }
+
+    func dismissClosedModelNotice() {
+        closedModelNotice = nil
+    }
+
+    func markClosedModelNoticeAnnounced() {
+        closedModelNotice?.isAnnounced = true
     }
 
     func readiness(for modelId: String) -> ModelReadiness {
@@ -951,6 +1096,8 @@ final class ModelRegistry {
     /// A separate engine instance for background batch transcription. The
     /// download, dedup and stall handling all ride on `prepareModel`; only the
     /// loaded instance differs, so a long meeting can never hold up dictation.
+    /// Cancelling the caller ends its wait with nil and leaves the shared
+    /// download or load running, for dictation and the Models pane.
     func prepareBackgroundEngine(id: String) async -> TranscriptionEngine? {
         guard let descriptor = ModelCatalog.model(for: id) else { return nil }
 
@@ -967,17 +1114,12 @@ final class ModelRegistry {
             if backgroundEngines[id] === existing { backgroundEngines[id] = nil }
         }
 
-        guard await prepareModel(id: id) != nil else { return nil }
-
-        // `prepareModel` also drops its result into dictation's own pool as a
-        // side effect of ensuring the download. When this isn't the active
-        // dictation model, that's dead weight sitting in a 2-slot cache sized
-        // for dictation's own needs — left in place, it can evict the model
-        // dictation actually wants warm the next time it transcribes.
-        if id != activeModelId {
-            engines[id] = nil
-            residentLocalEngines.removeAll { $0 == id }
-        }
+        guard !Task.isCancelled else { return nil }
+        let (prepared, ready) = AsyncStream.makeStream(of: Bool.self)
+        Task { await ready.yield(prepareForBackground(id: id)) }
+        // A cancelled wait on a stream ends at once; one on a task does not.
+        var wait = prepared.makeAsyncIterator()
+        guard await wait.next() ?? false, !Task.isCancelled else { return nil }
 
         let engine = makeEngine(for: descriptor)
         do {
@@ -989,6 +1131,23 @@ final class ModelRegistry {
         backgroundEngines[id] = engine
         touchResidentBackgroundEngine(descriptor)
         return engine
+    }
+
+    /// Whether `id` is downloaded and loads, without leaving it in dictation's
+    /// pool for a background transcription's sake.
+    private func prepareForBackground(id: String) async -> Bool {
+        guard await prepareModel(id: id) != nil else { return false }
+
+        // `prepareModel` also drops its result into dictation's own pool as a
+        // side effect of ensuring the download. When this isn't the active
+        // dictation model, that's dead weight sitting in a 2-slot cache sized
+        // for dictation's own needs — left in place, it can evict the model
+        // dictation actually wants warm the next time it transcribes.
+        if id != activeModelId {
+            engines[id] = nil
+            residentLocalEngines.removeAll { $0 == id }
+        }
+        return true
     }
 
     /// Awaits an in-flight preparation but gives up if it makes no progress for
@@ -1298,9 +1457,15 @@ final class ModelRegistry {
             return FluidAudioEngine(modelId: descriptor.backendModelId)
             #endif
         case .openAI:
-            return OpenAITranscriptionEngine(modelId: descriptor.backendModelId)
+            return OpenAITranscriptionEngine(
+                modelId: descriptor.backendModelId,
+                closedReason: ClosingModelCopy.refusal(of: descriptor)
+            )
         case .openAIRealtime:
-            return OpenAIRealtimeEngine(modelId: descriptor.backendModelId)
+            return OpenAIRealtimeEngine(
+                modelId: descriptor.backendModelId,
+                closedReason: ClosingModelCopy.refusal(of: descriptor)
+            )
         case .elevenLabs:
             return ElevenLabsRealtimeEngine(modelId: descriptor.backendModelId)
         case .groq:

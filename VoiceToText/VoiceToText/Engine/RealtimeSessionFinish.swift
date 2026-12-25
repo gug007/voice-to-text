@@ -7,6 +7,8 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
     /// The account has no credit left. Every model of the same provider bills
     /// the same balance, so only a top-up or a model on this Mac gets past it.
     case quotaExceeded
+    /// The provider closed the model, or this account can't use it.
+    case modelUnavailable
     /// `retryAfter` is when the provider said to try again, if it said.
     case rateLimited(retryAfter: TimeInterval? = nil)
     case termsNotAccepted
@@ -23,6 +25,7 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
         switch self {
         case .unauthorized: return "API key refused"
         case .quotaExceeded: return "quota exceeded"
+        case .modelUnavailable: return "model unavailable"
         case .rateLimited: return "rate limited"
         case .termsNotAccepted: return "terms not accepted"
         case .sessionLimit: return "session time limit reached"
@@ -60,6 +63,7 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
         if quotaCodes.contains(code) || type == "insufficient_quota" || statesQuota(message) {
             return .quotaExceeded
         }
+        if CloudTranscriptionError.namesMissingModel(code: code, message: message) { return .modelUnavailable }
         if code.contains("rate_limit") || type.contains("rate_limit") { return .rateLimited() }
         if code == "session_expired" || code.contains("session_time_limit") { return .sessionLimit }
         return nil
@@ -73,8 +77,17 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
     /// ladder, a transient `server_error` included: refusing the take over it
     /// would throw away a session that, once acknowledged, transcribes
     /// normally — and leave nothing to re-send.
-    static func openAIBeforeConfig(type: String?, code: String?, message: String?) -> RealtimeRefusal? {
+    ///
+    /// Every rung of the ladder names the same model, so an error whose
+    /// `param` is the model is a refusal too.
+    static func openAIBeforeConfig(
+        type: String?,
+        code: String?,
+        message: String?,
+        param: String? = nil
+    ) -> RealtimeRefusal? {
         if let refusal = openAI(type: type, code: code, message: message) { return refusal }
+        if param?.hasSuffix("transcription.model") == true { return .modelUnavailable }
         if mentionsAccount(message) { return .rejected }
         return nil
     }
@@ -237,10 +250,13 @@ nonisolated enum RealtimeFinishPolicy {
     /// failure card knows — a refused key, a rate limit, no network — it
     /// arrives as a `CloudTranscriptionError`, so the card can say what would
     /// actually help instead of offering a Retry that can't.
+    /// `modelUnavailableReason` is the engine's own words for a missing model,
+    /// which name what to use instead.
     static func failureError(
         provider: String,
         _ degradation: RealtimeDegradation,
-        transport: URLError.Code?
+        transport: URLError.Code?,
+        modelUnavailableReason: String? = nil
     ) -> any Error {
         let reason = failureReason(provider: provider, degradation)
         if case .refused(let refusal, _) = degradation {
@@ -253,6 +269,11 @@ nonisolated enum RealtimeFinishPolicy {
                 return CloudTranscriptionError(
                     cause: .http(status: 429, retryAfter: nil, apiCode: "insufficient_quota"),
                     reason: reason
+                )
+            case .modelUnavailable:
+                return CloudTranscriptionError(
+                    cause: .http(status: 404, retryAfter: nil, apiCode: CloudTranscriptionError.missingModelCode),
+                    reason: modelUnavailableReason ?? reason
                 )
             case .termsNotAccepted, .sessionLimit, .overloaded, .rejected:
                 return TranscriptionEngineError.transcriptionFailed(reason)

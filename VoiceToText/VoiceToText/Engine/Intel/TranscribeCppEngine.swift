@@ -73,7 +73,11 @@ actor TranscribeCppEngine: TranscriptionEngine {
             switch model.family {
             case .parakeet:
                 let options = TranscribeSupervisor.RunOptions(withoutTimestamps: true)
-                return try await supervisor.transcribe(samples, options: options).text
+                let text = try await supervisor.transcribe(samples, options: options).text
+                return await VocabularySpelling.applied(
+                    TranscriptionDecoderOptions.current.vocabulary,
+                    to: TimedTranscript(text: text)
+                ).text
             case .whisper:
                 return try await transcribeWhisper(samples, contextPrompt: contextPrompt)
             }
@@ -105,10 +109,10 @@ actor TranscribeCppEngine: TranscriptionEngine {
         // The same empty-under-a-prompt check `WhisperKitEngine` applies to
         // each window, here over the whole buffer, which is decoded at once.
         let hasSpeech = { SpeechEnergy.voicedSpan(in: samples, sampleRate: WhisperRunOptions.sampleRate) != nil }
-        switch WhisperChunkCheck.action(for: .success(first.text), prompted: options.prompt != nil, hasSpeech: hasSpeech) {
+        switch WhisperChunkCheck.action(for: first.text, prompted: options.prompt != nil, hasSpeech: hasSpeech) {
         case .accept(let text):
             return text
-        case .retryWithoutPrompt, .retry:
+        case .retryWithoutPrompt:
             options.prompt = nil
             options.language = options.language ?? first.language
             return try await supervisor.transcribe(samples, options: options).text

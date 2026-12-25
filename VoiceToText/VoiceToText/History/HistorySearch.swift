@@ -58,16 +58,16 @@ nonisolated enum RecordingDateFormat {
 /// makes a hit legible in the row.
 ///
 /// No index, no FTS, no SQLite, no migration — and that is a measured decision,
-/// not a shortcut. `RecordingHistoryStore.maxEntries` holds plain dictations to
-/// a hard **200**, the list lives in memory as a flat array (the on-disk
-/// `index.json` is only a cache of it), and the cap is a compile-time constant
-/// with no settings UI and no `UserDefaults` key behind it. Favorites,
-/// conversations and recordings with insights or speaker names are kept on top
-/// of it, but each of those is made by hand, so a library runs to a few hundred
-/// entries, not tens of thousands. Scanning that is cheap, so there is nothing
-/// here for a background actor to do. If the cap ever becomes user-adjustable,
-/// or search starts to lag on a big library of long conversations, this is the
-/// file to revisit.
+/// not a shortcut. `RecordingHistoryStore` holds plain dictations to a hard
+/// **1,200** (200 with audio, 1,000 as text only), the list lives in memory as
+/// a flat array (the on-disk `index.json` is only a cache of it), and the caps
+/// are compile-time constants with no settings UI and no `UserDefaults` key
+/// behind them. Favorites, conversations and recordings with insights or
+/// speaker names are kept on top of it, but each of those is made by hand, so a
+/// library runs to a thousand or two entries, not tens of thousands. Scanning
+/// that is cheap (see `contains`), so there is nothing here for a background
+/// actor to do. If a cap ever goes up, or search starts to lag on a big library
+/// of long conversations, this is the file to revisit.
 enum HistorySearch {
     /// Case- and diacritic-insensitive, per the brief. `.caseInsensitive`
     /// alone would miss "Munchen" → "München".
@@ -124,26 +124,33 @@ enum HistorySearch {
     nonisolated static func matches(_ entry: RecordingHistoryEntry, terms: [String]) -> Bool {
         guard !terms.isEmpty else { return true }
         let stored = storedFields(of: entry)
-        // The date fields are the only expensive ones (two `DateFormatter`
-        // runs), so they are formatted at most once per entry and only for a
-        // term the stored text didn't already answer.
+        // The date fields have to be formatted (two `DateFormatter` runs), so
+        // that is done at most once per entry and only for a term the stored
+        // text didn't already answer.
         var dates: [String]?
         for term in terms {
-            if stored.contains(where: { $0.range(of: term, options: options) != nil }) { continue }
+            if stored.contains(where: { contains($0, term) }) { continue }
             let formatted = dates ?? dateFields(of: entry)
             dates = formatted
-            guard formatted.contains(where: { $0.range(of: term, options: options) != nil }) else {
+            guard formatted.contains(where: { contains($0, term) }) else {
                 return false
             }
         }
         return true
     }
 
+    /// Asked of `NSString`: it finds what `String.range(of:options:)` does, many
+    /// times faster, and a query nothing matches reads every transcript there is
+    /// at each key typed.
+    private nonisolated static func contains(_ text: String, _ term: String) -> Bool {
+        (text as NSString).range(of: term, options: options).location != NSNotFound
+    }
+
     /// Everything already in the entry that a query may match: transcript text
     /// (including the alternates a regenerated recording still shows), the
     /// generated summary and action items, every custom result's title and
     /// body, the speaker names the user assigned, the model, the app the take
-    /// was pasted into, and the recording type.
+    /// was pasted into, the name of an imported file, and the recording type.
     ///
     /// The insights are searched because they are often the only place a
     /// conversation's subject is named in plain words — a transcript says
@@ -184,6 +191,7 @@ enum HistorySearch {
         if let modelName = entry.modelName { fields.append(modelName) }
         if let modelId = entry.modelId { fields.append(modelId) }
         if let app = entry.pastedInto { fields.append(app.name) }
+        if let fileName = entry.sourceFileName { fields.append(fileName) }
         fields.append((entry.source ?? .dictation).displayName)
         return fields
     }

@@ -13,7 +13,7 @@ import Foundation
 /// heading left with nothing under it goes too, so no raw Markdown or URL
 /// reaches the pane.
 ///
-/// Foundation-only and `nonisolated` so the pane, the update prompt and the
+/// Foundation-only and `nonisolated` so the pane, the update card and the
 /// harness share one definition.
 nonisolated enum ReleaseNotes {
     enum Block: Equatable, Sendable {
@@ -34,30 +34,20 @@ nonisolated enum ReleaseNotes {
         dropEmptySections(parse(clean(markdown)))
     }
 
-    /// The notes as plain text, for places that can't style it (the update
-    /// alert): headings and paragraphs as lines, items as "• …", groups apart.
-    static func plainText(from markdown: String) -> String {
-        var lines: [String] = []
-        var previous: Block?
+    /// The first thing the notes say, as plain text: what the update card has
+    /// room for. Nil when they say nothing.
+    static func headline(from markdown: String) -> String? {
         for block in blocks(from: markdown) {
-            if let previous, startsGroup(block, after: previous) { lines.append("") }
             switch block {
-            case .heading(_, let text):
-                lines.append(plain(text))
-            case .listItem(let depth, let number, let text):
-                let indent = String(repeating: "  ", count: depth)
-                lines.append("\(indent)\(number.map { "\($0)." } ?? "•") \(plain(text))")
-            case .paragraph(let text):
-                lines.append(plain(text))
+            case .heading: continue
+            case .listItem(_, _, let text), .paragraph(let text): return plain(text)
             }
-            previous = block
         }
-        return lines.joined(separator: "\n")
+        return nil
     }
 
-    /// Whether a blank line (plain text) or a wider gap (the pane) belongs
-    /// before `block`: everywhere except between a heading and what it heads
-    /// and between items of one list.
+    /// Whether a wider gap belongs before `block`: everywhere except between a
+    /// heading and what it heads and between items of one list.
     static func startsGroup(_ block: Block, after previous: Block) -> Bool {
         switch (previous, block) {
         case (.heading, .listItem), (.heading, .paragraph), (.listItem, .listItem):

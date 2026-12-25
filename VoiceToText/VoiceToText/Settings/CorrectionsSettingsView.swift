@@ -192,6 +192,7 @@ struct CorrectionsPane: View {
         switch model.vocabularyHintKind {
         case .prompt: return "\(name) gets them as a prompt."
         case .keywords: return "\(name) gets them as keywords."
+        case .spelling: return "\(name) can’t be told them. Only their capitals, spaces and hyphens are fixed, like “Git Hub” to “GitHub”."
         case .none: return "\(name) can’t take them; Whisper and most cloud models can."
         }
     }

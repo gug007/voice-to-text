@@ -253,6 +253,21 @@ struct RealtimeSessionFinishHarness {
         try expect(TranscriptionFailure.classify(quota) == .quotaExhausted, "an empty quota reads as one, not as a rate limit")
         let offline = RealtimeFinishPolicy.failureError(provider: "OpenAI", .connectionLost, transport: .notConnectedToInternet)
         try expect(TranscriptionFailure.classify(offline) == .offline, "a drop with no network reads as offline")
+        let refusals = [
+            RealtimeRefusal.openAIBeforeConfig(type: "invalid_request_error", code: "model_not_found", message: "nope"),
+            RealtimeRefusal.openAIBeforeConfig(type: "invalid_request_error", code: nil, message: "The model `gpt-4o-transcribe` has been deprecated."),
+            RealtimeRefusal.openAIBeforeConfig(
+                type: "invalid_request_error", code: "invalid_value", message: "Invalid value.",
+                param: "session.audio.input.transcription.model"
+            ),
+        ]
+        try expect(refusals.allSatisfy { $0 == .modelUnavailable }, "a closed model is refused, not sent down the ladder: \(refusals)")
+        let gone = RealtimeFinishPolicy.failureError(
+            provider: "OpenAI", .refused(.modelUnavailable, "nope"), transport: nil,
+            modelUnavailableReason: "OpenAI no longer offers it."
+        )
+        try expect(TranscriptionFailure.classify(gone) == .modelUnavailable, "and reaches the card as one")
+        try expect(gone.localizedDescription == "Transcription failed: OpenAI no longer offers it.", "in the engine's words")
         let plain = RealtimeFinishPolicy.failureError(provider: "OpenAI", .finishTimedOut, transport: nil)
         try expect(plain is TranscriptionEngineError, "anything else stays an engine error")
         try expect(plain.localizedDescription.hasPrefix("Transcription failed: OpenAI didn't return the complete transcript"),

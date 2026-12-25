@@ -208,7 +208,7 @@ private final class ScreenVideoPreviews {
         sources.refresh()
         // Once here rather than trusting the pane: access can be taken away
         // while it is open, and asking for a still would then prompt.
-        guard ScreenCapturePermission.isGranted, !MeetingController.shared.isBusy,
+        guard ScreenCapturePermission.isGranted, !MeetingController.shared.isRecorderBusy,
               let content = try? await SCShareableContent.current else { return }
         var stills: [CGDirectDisplayID: CGImage] = [:]
         for display in content.displays {

@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Observation
 import OSLog
@@ -11,6 +12,10 @@ import OSLog
 /// place, and Play after the end starts over — until another one loads, its
 /// row is deleted, or the pane goes away (`stop()`). Closing a row doesn't
 /// stop it: its play button still shows it playing, as before.
+///
+/// A long recording's place outlives all of that: it is saved whenever
+/// playback pauses or the clip is unloaded, quitting included, and the next
+/// load starts from it (`PlaybackMemory`).
 @Observable
 @MainActor
 final class HistoryAudioPlayer {
@@ -21,6 +26,9 @@ final class HistoryAudioPlayer {
     struct Source: Equatable {
         let id: UUID
         let url: URL
+        /// The kept original, whose times aren't the row's: it has no
+        /// remembered place, and always plays from the start.
+        var isOriginal = false
     }
 
     private(set) var source: Source?
@@ -49,29 +57,48 @@ final class HistoryAudioPlayer {
         rate = HistoryPlayback.rate(
             stored: UserDefaults.standard.object(forKey: HistoryPlayback.rateDefaultsKey) as? Double
         )
-    }
-
-    /// The row's play button and Space: pauses or resumes the row when it is
-    /// the one loaded (whichever of its files), otherwise plays `url` from the
-    /// start.
-    func toggle(url: URL, id: UUID) {
-        if currentID == id {
-            togglePlayPause()
-        } else {
-            play(url: url, id: id)
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rememberPlace() }
         }
     }
 
-    /// Plays `url` for `id` from the start, replacing whatever is loaded —
-    /// for a row's second file (a kept original), which `toggle` would pause.
-    func play(url: URL, id: UUID, expectedDuration: Double? = nil) {
-        load(Source(id: id, url: url), expectedDuration: expectedDuration)
+    /// Where `entry` was left, for a row that isn't loaded; nil when it plays
+    /// from the start.
+    func savedPlace(for entry: RecordingHistoryEntry) -> Double? {
+        savedPlace(id: entry.id, duration: entry.durationSeconds)
+    }
+
+    private func savedPlace(id: UUID, duration: Double) -> Double? {
+        guard HistoryPlayback.remembersPlace(duration: duration) else { return nil }
+        return PlaybackMemory.resumePosition(for: id, duration: duration)
+    }
+
+    /// The row's play button and Space: pauses or resumes the row when it is
+    /// the one loaded (whichever of its files), otherwise plays `url` from
+    /// where it was left.
+    func toggle(url: URL, id: UUID, expectedDuration: Double) {
+        if currentID == id {
+            togglePlayPause()
+        } else {
+            play(Source(id: id, url: url), expectedDuration: expectedDuration)
+        }
+    }
+
+    /// Plays `source`, replacing whatever is loaded: a row's own recording from
+    /// where it was left, its kept original (which `toggle` would pause) from
+    /// the start.
+    func play(_ source: Source, expectedDuration: Double) {
+        load(source, expectedDuration: expectedDuration)
         guard player != nil else { return }
-        seek(to: 0, exact: true)
+        if source.isOriginal { seek(to: 0, exact: true) }
         startPlayback()
     }
 
-    /// Loads `source` paused at its start, unless it is already loaded — the
+    /// Loads `source` paused where it was left, unless it is already loaded — the
     /// strip of a row that isn't loaded calls this before a seek or a skip.
     func cue(_ source: Source, expectedDuration: Double) {
         load(source, expectedDuration: expectedDuration)
@@ -93,9 +120,11 @@ final class HistoryAudioPlayer {
     func pause() {
         player?.pause()
         isPlaying = false
+        rememberPlace()
     }
 
     func stop() {
+        rememberPlace()
         teardown()
         source = nil
         isPlaying = false
@@ -135,9 +164,16 @@ final class HistoryAudioPlayer {
         if isPlaying { player?.rate = Float(snapped) }
     }
 
+    /// Saves how far the loaded recording has been heard, or forgets it at the
+    /// end. Before the reset in `stop()`, while there is still a position.
+    private func rememberPlace() {
+        guard let source, !source.isOriginal, HistoryPlayback.remembersPlace(duration: duration) else { return }
+        PlaybackMemory.record(position, for: source.id, duration: duration)
+    }
+
     // MARK: - Loading
 
-    private func load(_ new: Source, expectedDuration: Double?) {
+    private func load(_ new: Source, expectedDuration: Double) {
         if source == new, player != nil { return }
         stop()
         guard FileManager.default.fileExists(atPath: new.url.path) else {
@@ -146,7 +182,7 @@ final class HistoryAudioPlayer {
         }
         generation += 1
         source = new
-        duration = max(expectedDuration ?? 0, 0)
+        duration = max(expectedDuration, 0)
 
         let asset = AVURLAsset(url: new.url)
         let item = AVPlayerItem(asset: asset)
@@ -156,6 +192,9 @@ final class HistoryAudioPlayer {
         player.actionAtItemEnd = .pause
         player.defaultRate = Float(rate)
         self.player = player
+        if !new.isOriginal, let place = savedPlace(id: new.id, duration: duration) {
+            seek(to: place, exact: true)
+        }
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 30),
             queue: .main
@@ -199,12 +238,14 @@ final class HistoryAudioPlayer {
         // Stopped by something other than Pause (the output device went away).
         if isPlaying, !seeking, player.rate == 0 {
             isPlaying = false
+            rememberPlace()
         }
     }
 
     private func finished() {
         isPlaying = false
         if duration > 0 { position = duration }
+        rememberPlace()
     }
 
     private func seek(to seconds: Double, exact: Bool) {

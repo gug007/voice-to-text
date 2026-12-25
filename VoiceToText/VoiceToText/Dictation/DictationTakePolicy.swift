@@ -275,6 +275,9 @@ nonisolated enum DictationTakePolicy {
         /// explicit, lasting switch, remembered so Settings can switch back —
         /// and transcribe the take with it.
         case useForDictation(id: String)
+        /// "Use GPT Transcribe": the provider closed the model. Moves
+        /// everything set to it to this one, and transcribes the take with it.
+        case useReplacement(id: String, name: String)
         /// "Choose Model": Settings → Models, for a take with no model on this
         /// Mac to fall back to.
         case chooseModel
@@ -297,7 +300,11 @@ nonisolated enum DictationTakePolicy {
     /// but a model on this Mac answers now. A wait of seconds is no reason to
     /// download one.
     ///
-    /// `local` is only evaluated for those three failures: it walks the model
+    /// A model the provider no longer has can only be refused again, so the one
+    /// that takes its place leads (`replacement`, when the catalog names one)
+    /// with Choose Model beside it for any other.
+    ///
+    /// `local` is only evaluated for the first three failures: it walks the model
     /// folders and the input sources, and a server error has no use for
     /// either. `isRepeatRefusal` comes from
     /// `CloudCreditStatus.noteRefusal`, read before this failure marks it.
@@ -310,7 +317,8 @@ nonisolated enum DictationTakePolicy {
         failure: TranscriptionFailure,
         local: () -> LocalFallback?,
         isRepeatRefusal: Bool,
-        offersDictationSwitch: Bool = true
+        offersDictationSwitch: Bool = true,
+        replacement: (id: String, name: String)? = nil
     ) -> (primary: CardAction, secondary: CardAction?) {
         switch failure {
         case .quotaExhausted:
@@ -326,6 +334,9 @@ nonisolated enum DictationTakePolicy {
             return (.transcribeOnMac(id: id), .retryCloud)
         case .unauthorized:
             return (.retry, .checkAPIKey)
+        case .modelUnavailable:
+            guard let replacement else { return (.retry, .chooseModel) }
+            return (.useReplacement(id: replacement.id, name: replacement.name), .chooseModel)
         case .server, .other:
             return (.retry, nil)
         }

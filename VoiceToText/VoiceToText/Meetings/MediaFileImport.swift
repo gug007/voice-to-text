@@ -12,7 +12,7 @@ enum MediaFileImport {
     /// Whether a file can be taken right now: Upload File… is only offered
     /// while the conversation recorder is free.
     static var isAvailable: Bool {
-        !MeetingController.shared.isBusy && !AppUpdater.shared.isFinishingInstall
+        !MeetingController.shared.isRecorderBusy && !AppUpdater.shared.isFinishingInstall
     }
 
     /// Picks a file and transcribes it. `revealsFailure` is for callers with no

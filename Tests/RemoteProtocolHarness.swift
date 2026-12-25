@@ -62,6 +62,13 @@ struct RemoteProtocolHarness {
         let olderBack = try RemoteProtocol.makeDecoder().decode(RemoteStatus.self, from: older)
         try expect(olderBack.liveListen == nil && olderBack.listeners == nil, "a Mac without live listening still decodes")
         try expect(olderBack.stopAndSave == nil && olderBack.saving == nil, "nor does it claim Stop & Save")
+        try expect(olderBack.pendingTranscripts == nil, "nor transcripts in the background")
+
+        let background = RemoteStatus(state: .idle, elapsed: 0, message: nil, mac: "Studio", appVersion: "0.5.0", protocol: 1, pendingTranscripts: 2)
+        let backgroundData = try RemoteProtocol.makeEncoder().encode(background)
+        try expect(try RemoteProtocol.makeDecoder().decode(RemoteStatus.self, from: backgroundData) == background, "pending transcripts round-trip")
+        let backgroundObject = try JSONSerialization.jsonObject(with: backgroundData) as? [String: Any]
+        try expect(backgroundObject?["state"] as? String == "idle", "a phone that doesn't know them still sees a Mac it can start")
 
         let saving = RemoteStatus(state: .transcribing, elapsed: 0, message: nil, mac: "Studio", appVersion: "0.5.0", protocol: 1, stopAndSave: true, saving: true)
         let savingData = try RemoteProtocol.makeEncoder().encode(saving)
@@ -78,7 +85,8 @@ struct RemoteProtocolHarness {
         source: RecordingHistoryEntry.Source? = .meeting,
         summary: TranscriptSummary? = nil,
         actionItems: TranscriptActionItems? = nil,
-        status: RecordingHistoryEntry.Status? = nil
+        status: RecordingHistoryEntry.Status? = nil,
+        sourceFileName: String? = nil
     ) -> RecordingHistoryEntry {
         RecordingHistoryEntry(
             id: id,
@@ -92,7 +100,8 @@ struct RemoteProtocolHarness {
             source: source,
             summary: summary,
             actionItems: actionItems,
-            status: status
+            status: status,
+            sourceFileName: sourceFileName
         )
     }
 
@@ -145,9 +154,29 @@ struct RemoteProtocolHarness {
         let olderRow = Data(#"{"id":"5E1A2B3C-4D5E-4F60-8A1B-2C3D4E5F6071","createdAt":0,"durationSeconds":5,"preview":"","hasSummary":false,"hasActionItems":false,"isUntranscribed":true}"#.utf8)
         let olderRowBack = try RemoteProtocol.makeDecoder().decode(RemoteConversationRow.self, from: olderRow)
         try expect(olderRowBack.isUntranscribed && olderRowBack.isSavedForLater == nil, "a row from a Mac without Stop & Save still decodes")
+        try expect(olderRowBack.isTranscribing == nil, "and claims nothing about being transcribed")
+
+        let writeAhead = entry(
+            at: 0,
+            transcript: RecordingHistoryEntry.placeholderTranscript,
+            status: .init(kind: .failed, message: "VoiceToText closed before this conversation was transcribed.")
+        )
+        let done = entry(at: 1)
+        let rows = RemoteConversationList.make(from: [writeAhead, done], transcribing: [writeAhead.id, done.id]).conversations
+        try expect(rows[1].isTranscribing == true, "a row being transcribed says so")
+        try expect(rows[1].isSavedForLater == true, "and an older phone reads it as not transcribed yet, not as failed")
+        try expect(rows[0].isTranscribing == nil && rows[0].preview == "Hello there.", "a row being transcribed again keeps its transcript")
+        try expect(done.beingTranscribed == done, "whose details are left alone")
+        try expect(writeAhead.beingTranscribed.status?.kind == .deferred, "the details don't show the failure either")
         let legacy = RemoteConversationRow(entry: entry(at: 0, transcript: RecordingHistoryEntry.legacyRecoveredTranscript))
         try expect(legacy.isUntranscribed, "an older build's placeholder is untranscribed too")
         try expect(row.modelName == "Parakeet TDT v3", "the model name is carried")
+
+        let imported = RemoteConversationRow(entry: entry(at: 0, sourceFileName: "interview-anna.m4a"))
+        try expect(imported.sourceFileName == "interview-anna.m4a", "an imported file's name is carried")
+        try expect(olderRowBack.sourceFileName == nil, "a row from a Mac that doesn't send one still decodes")
+        let plain = String(decoding: try RemoteProtocol.makeEncoder().encode(row), as: UTF8.self)
+        try expect(!plain.contains("sourceFileName"), "a recording made on the Mac sends no name")
     }
 
     private static func entryRoundTripsThroughTheWireCoders() throws {
@@ -513,8 +542,15 @@ struct RemoteProtocolHarness {
 
     private static func derivesTailnetState() throws {
         let url = URL(string: "https://login.tailscale.com/a/abc")!
-        func derive(_ state: String, auth: String = "", browse: URL? = nil, asked: Bool = false, account: String? = nil) -> TailnetState {
-            TailnetState.derive(backendState: state, authURL: auth, browseURL: browse, loginRequested: asked, accountName: account)
+        func derive(_ state: String, auth: String = "", browse: URL? = nil, asked: Bool = false, account: String? = nil, requiresLogging: Bool = false) -> TailnetState {
+            TailnetState.derive(
+                backendState: state,
+                authURL: auth,
+                browseURL: browse,
+                loginRequested: asked,
+                accountName: account,
+                requiresLogging: requiresLogging
+            )
         }
         try expect(derive("Running", account: "ann@example.com") == .running(account: "ann@example.com"), "running")
         try expect(derive("Running") == .running(account: "Tailscale"), "running without a known account")
@@ -529,5 +565,20 @@ struct RemoteProtocolHarness {
             throw RemoteProtocolHarnessFailure(description: "machine approval is a failure with a reason")
         }
         try expect(derive("Running").isRunning && !derive("Starting").isRunning, "isRunning")
+
+        // The status a node reports on a network with audit logs.
+        let refused = try TailnetStatus.decode(Data(#"""
+        {"BackendState":"NeedsLogin","AuthURL":"","Health":["The local log is misconfigured: tailnet requires logging to be enabled. Remove --no-logs-no-support from tailscaled command line."]}
+        """#.utf8))
+        try expect(refused.requiresLogging, "Tailscale's message is recognised")
+        for asked in [false, true] {
+            guard case .refused(let reason) = derive("NeedsLogin", browse: url, asked: asked, requiresLogging: true) else {
+                throw RemoteProtocolHarnessFailure(description: "a network that requires logs is refused, not signed out")
+            }
+            try expect(reason == "This Tailscale network requires logging, so it can't be used here.", "and says why")
+        }
+        let stopped = try TailnetStatus.decode(Data(#"{"BackendState":"NeedsLogin","Health":["Tailscale is stopped."]}"#.utf8))
+        try expect(!stopped.requiresLogging, "any other complaint isn't a refusal")
+        try expect(!(try TailnetStatus.decode(Data("{}".utf8)).requiresLogging), "health is optional on the wire")
     }
 }

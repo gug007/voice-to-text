@@ -10,7 +10,14 @@ nonisolated enum CodeSigning {
     /// a hash of this exact binary, so nothing else can ever satisfy it.
     static let runningTeamIdentifier: String? = runningStaticCode().flatMap(signingTeam(of:))
 
-    /// The running app's designated requirement, as the signing tools wrote it.
+    /// What a bundle has to be signed as to take the running build's place.
+    struct Identity {
+        let requirement: SecRequirement
+        let teamIdentifier: String
+    }
+
+    /// The running app's own identity: its team, and its designated
+    /// requirement as the signing tools wrote it.
     /// For a Developer ID build that is `anchor apple generic and identifier
     /// "<bundle id>" and (certificate leaf[field.1.2.840.113635.100.6.1.9] or
     /// certificate 1[field.1.2.840.113635.100.6.2.6] and certificate
@@ -21,24 +28,20 @@ nonisolated enum CodeSigning {
     /// can't drift from how releases are really signed; because the first
     /// branch names no team, `validationFailure` checks the team as well. Nil
     /// for a build with no signing team (see `runningTeamIdentifier`).
-    static func runningDesignatedRequirement() -> SecRequirement? {
-        guard runningTeamIdentifier != nil, let code = runningStaticCode() else { return nil }
+    static func runningIdentity() -> Identity? {
+        guard let team = runningTeamIdentifier, let code = runningStaticCode() else { return nil }
         var requirement: SecRequirement?
-        guard SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess else {
+        guard SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement else {
             return nil
         }
-        return requirement
+        return Identity(requirement: requirement, teamIdentifier: team)
     }
 
     /// Checks the bundle at `url` is intact — every architecture, nested code
-    /// and sealed resource — satisfies `requirement`, and is signed by
-    /// `teamIdentifier`. Returns nil when it is, or a description of the failure
+    /// and sealed resource — satisfies `identity`'s requirement, and is signed
+    /// by its team. Returns nil when it is, or a description of the failure
     /// for the log.
-    static func validationFailure(
-        ofBundleAt url: URL,
-        against requirement: SecRequirement,
-        teamIdentifier: String
-    ) -> String? {
+    static func validationFailure(ofBundleAt url: URL, against identity: Identity) -> String? {
         var code: SecStaticCode?
         let createStatus = SecStaticCodeCreateWithPath(url as CFURL, [], &code)
         guard createStatus == errSecSuccess, let code else {
@@ -48,14 +51,14 @@ nonisolated enum CodeSigning {
             kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode
         )
         var error: Unmanaged<CFError>?
-        let status = SecStaticCodeCheckValidityWithErrors(code, flags, requirement, &error)
+        let status = SecStaticCodeCheckValidityWithErrors(code, flags, identity.requirement, &error)
         guard status == errSecSuccess else {
             let detail = error.map { CFErrorCopyDescription($0.takeRetainedValue()) as String }
             return detail.map { "\(describe(status)): \($0)" } ?? describe(status)
         }
         let team = signingTeam(of: code)
-        guard team == teamIdentifier else {
-            return "signed by team \(team ?? "none"), not \(teamIdentifier)"
+        guard team == identity.teamIdentifier else {
+            return "signed by team \(team ?? "none"), not \(identity.teamIdentifier)"
         }
         return nil
     }

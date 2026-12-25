@@ -52,6 +52,18 @@ nonisolated struct CloudTranscriptionError: LocalizedError, Sendable {
         )
     }
 
+    /// OpenAI's code for a model it closed, or one this key can't use.
+    static let missingModelCode = "model_not_found"
+
+    /// Whether an error says the model itself is gone. OpenAI's shutdown
+    /// notes promise no particular code, so its usual words count too.
+    static func namesMissingModel(code: String?, message: String?) -> Bool {
+        if code == missingModelCode { return true }
+        guard let message = message?.lowercased(), message.contains("model") else { return false }
+        return [missingModelCode, "has been deprecated", "does not exist", "no longer available", "no longer supported"]
+            .contains { message.contains($0) }
+    }
+
     /// The longest wait a server is taken at its word for. Anything past a day
     /// is a broken header, not advice — and `Double` happily parses "inf" and
     /// "1e30", which would trap the moment they were turned into an `Int`.
@@ -104,6 +116,9 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
     case quotaExhausted
     /// The provider's own failure (5xx). Usually passes.
     case server
+    /// The provider no longer has the model, or not for this account. Retry
+    /// can't help; another model does. The engine's message names it.
+    case modelUnavailable
     /// Anything else — the engine's own message says it best.
     case other
 
@@ -122,13 +137,12 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
         case .transport(let code):
             return classify(transport: code)
         case .http(let status, let retryAfter, let apiCode):
+            if apiCode == CloudTranscriptionError.missingModelCode { return .modelUnavailable }
             switch status {
             case 401:
                 return .unauthorized
-            // A 403 is usually not about the key: OpenAI sends it for a model
-            // the project can't use (`model_not_found`, which the engine
-            // already explains) and for unsupported regions. Only one that
-            // names the key is one.
+            // A 403 is usually not about the key: OpenAI sends it for
+            // unsupported regions. Only one that names the key is one.
             case 403:
                 return apiCode.map(keyRelatedAPICodes.contains) == true ? .unauthorized : .other
             case 402:
@@ -167,7 +181,7 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
 
     /// The failure card's message. `provider` names the service ("OpenAI"),
     /// or nil for a local model; `fallback` is the engine's own message,
-    /// which `.other` keeps.
+    /// which `.modelUnavailable` and `.other` keep.
     func message(provider: String?, fallback: String) -> String {
         let service = provider ?? "The transcription service"
         switch self {
@@ -184,7 +198,7 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
             return "\(service) says your account is out of credit. Top up, or transcribe with a model on this Mac."
         case .server:
             return "\(service) is having trouble right now. Retry in a moment."
-        case .other:
+        case .modelUnavailable, .other:
             return fallback
         }
     }

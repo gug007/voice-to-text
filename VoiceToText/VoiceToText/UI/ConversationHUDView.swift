@@ -94,27 +94,29 @@ private struct ConversationCard: View {
         .onHover { hovering in onPromptHover(hovering && isPrompt) }
         .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onCardSize)
         .animation(morph, value: layout)
-        .animation(morph, value: state.isTranscribing)
+        .animation(morph, value: state.isSaving)
         .animation(morph, value: state.isPhoneListening)
         .animation(morph, value: state.capture)
+        .animation(morph, value: state.microphoneLoss)
         .animation(morph, value: isPrompt)
-        .modifier(HUDPresentation(presentationCount: state.presentationCount, isDismissing: state.isDismissing))
+        .modifier(HUDPresentation(
+            presentationCount: state.presence.presentationCount,
+            isDismissing: state.presence.isDismissing
+        ))
     }
 
     private func recording(_ layout: HUDLayout) -> some View {
         ConversationHUDContent(
             layout: layout,
-            isTranscribing: state.isTranscribing,
             isSaving: state.isSaving,
             samples: state.levels,
             // The newest sample is the current level.
-            isOverloaded: !state.isTranscribing && (state.levels.last ?? 0) > LevelBars.overloadThreshold,
+            isOverloaded: !state.isSaving && (state.levels.last ?? 0) > LevelBars.overloadThreshold,
             clock: state.elapsed.formattedClock,
-            chunkProgress: state.chunkProgress,
-            timeLeft: state.timeLeft,
             stopHint: HUDKeyHints.stopConversation,
             capture: state.capture,
             isPhoneListening: state.isPhoneListening,
+            microphoneLoss: state.microphoneLoss,
             onStop: onStop,
             onSave: onSave
         )
@@ -128,29 +130,25 @@ private struct ConversationCard: View {
 ///
 /// Recording: dot, meter, clock, what is being captured, Stop & Save and
 /// Stop & Transcribe.
-/// Transcribing: the bars freeze, the dot greys, the clock holds the
-/// recording's length, Stop & Save leaves and Stop's exact slot spins. Where
-/// there is room for it the chunk counter says how far along a long recording
-/// is. After Stop & Save the same busy card says Saving for the moment the
-/// file takes to land.
+/// Saving: the bars freeze, the dot greys, the clock holds the recording's
+/// length, Stop & Save leaves and Stop's exact slot spins, for as long as the
+/// recording takes to land in History. Its transcript runs there, without a
+/// card, so the next conversation can have this one.
 struct ConversationHUDContent: View {
     let layout: HUDLayout
-    let isTranscribing: Bool
-    /// The busy phase is a Stop & Save filing its audio, not a transcription.
-    var isSaving: Bool = false
+    let isSaving: Bool
     let samples: [Double]
     var isOverloaded: Bool = false
     /// The recording's length, `formattedClock`.
     let clock: String
-    /// "3/12", or nil for a one-chunk recording.
-    var chunkProgress: String?
-    /// "About 4 minutes left", once that can be told.
-    var timeLeft: String?
     /// The conversation shortcut, when one is set.
     var stopHint: String?
     /// Whether the screen is being recorded too, said in a badge by the clock.
     var capture: ConversationCapture = .audioOnly
     var isPhoneListening: Bool = false
+    /// While set, the warning takes the badges' place: neither card has room
+    /// for both.
+    var microphoneLoss: MicrophoneLoss?
     var onStop: () -> Void = {}
     var onSave: () -> Void = {}
 
@@ -158,13 +156,14 @@ struct ConversationHUDContent: View {
         if let compactRow = layout.compactRow {
             HUDCompactRow(
                 metrics: compactRow,
-                phase: isTranscribing ? .transcribing : .recording,
+                phase: isSaving ? .transcribing : .recording,
                 samples: samples,
                 isOverloaded: isOverloaded,
-                readout: compactReadout(compactRow),
-                status: busyStatus,
-                busyAccessibilityLabel: busyStatus,
-                readoutBadges: badges,
+                readout: .clock(clock),
+                status: Self.busyTitle,
+                busyAccessibilityLabel: Self.busyTitle,
+                warning: microphoneLoss.map { (MicrophoneLoss.title, $0.message) },
+                readoutBadges: microphoneLoss == nil ? badges : [],
                 recordingControl: .stopAndSave(action: onSave),
                 finishControl: .stopAndTranscribe(hint: stopHint, action: onStop)
             )
@@ -178,37 +177,19 @@ struct ConversationHUDContent: View {
         isPhoneListening ? [.capture(capture), .phoneListening] : [.capture(capture)]
     }
 
-    /// The pill keeps the clock and puts the counter in the spinner's tooltip;
-    /// the bar has room to print it, in the clock's place.
-    private func compactReadout(_ metrics: HUDCompactMetrics) -> HUDCompactRow.Readout {
-        if isTranscribing, metrics.controls == .labels, let chunkProgress {
-            return .counter(chunkProgress)
-        }
-        return .clock(clock)
-    }
-
-    private var busyTitle: String {
-        isSaving ? "Saving" : "Transcribing"
-    }
-
-    /// The spinner's tooltip and VoiceOver name: "Transcribing. About 4 minutes
-    /// left", or "Transcribing 3/12" before that is known.
-    private var busyStatus: String {
-        if let timeLeft { return "\(busyTitle). \(timeLeft)" }
-        return chunkProgress.map { "\(busyTitle) \($0)" } ?? busyTitle
-    }
+    private static let busyTitle = "Saving"
 
     /// Large: the dictation card's recording sections — the 56pt meter over the
     /// control row — with Stop & Save and Stop & Transcribe where Cancel and
     /// Finish would be.
     private var fullCard: some View {
         VStack(alignment: .leading, spacing: HUDMetrics.gap) {
-            LevelBars(samples: samples, isFrozen: isTranscribing, isOverloaded: isOverloaded)
+            LevelBars(samples: samples, isFrozen: isSaving, isOverloaded: isOverloaded)
                 .frame(height: HUDMetrics.meterHeight)
                 .frame(maxWidth: .infinity)
 
             Group {
-                if isTranscribing {
+                if isSaving {
                     busyRow
                 } else {
                     // The clock outgrows its slot past the hour and the stop
@@ -217,12 +198,17 @@ struct ConversationHUDContent: View {
                     // Save's, as it always has; one that films the screen, or
                     // was meant to, says so before it names a button.
                     ViewThatFits(in: .horizontal) {
-                        recordingRow(namesBadges: true, namesSave: true)
-                        if capture == .audioOnly {
-                            recordingRow(namesBadges: false, namesSave: true)
+                        if let microphoneLoss {
+                            warningRow(microphoneLoss, showsClock: true)
+                            warningRow(microphoneLoss, showsClock: false)
+                        } else {
+                            recordingRow(namesBadges: true, namesSave: true)
+                            if capture == .audioOnly {
+                                recordingRow(namesBadges: false, namesSave: true)
+                            }
+                            recordingRow(namesBadges: true, namesSave: false)
+                            recordingRow(namesBadges: false, namesSave: false)
                         }
-                        recordingRow(namesBadges: true, namesSave: false)
-                        recordingRow(namesBadges: false, namesSave: false)
                     }
                 }
             }
@@ -231,15 +217,30 @@ struct ConversationHUDContent: View {
     }
 
     private func recordingRow(namesBadges: Bool, namesSave: Bool) -> some View {
-        HStack(spacing: Space.s4) {
-            HStack(spacing: Space.s3) {
-                HUDClock(text: clock)
-                ForEach(badges) { badge in
-                    HUDReadoutBadge(badge: badge, showsTitle: namesBadges)
-                        .transition(.opacity)
-                }
+        controlRow(namesSave: namesSave) {
+            HUDClock(text: clock)
+            ForEach(badges) { badge in
+                HUDReadoutBadge(badge: badge, showsTitle: namesBadges)
+                    .transition(.opacity)
             }
-            .fixedSize()
+        }
+    }
+
+    private func warningRow(_ loss: MicrophoneLoss, showsClock: Bool) -> some View {
+        controlRow(namesSave: false) {
+            if showsClock {
+                HUDClock(text: clock)
+            }
+            HUDCaption(MicrophoneLoss.title)
+                .help(loss.message)
+                .accessibilityLabel(loss.message)
+        }
+    }
+
+    private func controlRow(namesSave: Bool, @ViewBuilder readout: () -> some View) -> some View {
+        HStack(spacing: Space.s4) {
+            HStack(spacing: Space.s3, content: readout)
+                .fixedSize()
             // The row's own spacing is gap enough when it's tight.
             Spacer(minLength: 0)
             saveButton(named: namesSave)
@@ -248,29 +249,16 @@ struct ConversationHUDContent: View {
         }
     }
 
-    /// As the dictation card's transcribing row says it, with the time left
-    /// as its detail, or the chunk counter where that is unknown or too long.
+    /// As the dictation card's transcribing row says it.
     private var busyRow: some View {
         HStack(spacing: Space.s4) {
-            ShimmerText(busyTitle)
+            ShimmerText(Self.busyTitle)
                 .typo(.headline)
-            ViewThatFits(in: .horizontal) {
-                if let timeLeft { busyDetail(timeLeft) }
-                busyDetail(chunkProgress ?? "")
-            }
             Spacer(minLength: Space.s4)
-            HUDBusySlot(status: busyStatus, accessibilityLabel: busyStatus) {
+            HUDBusySlot(status: Self.busyTitle, accessibilityLabel: Self.busyTitle) {
                 stopButton(action: {})
             }
         }
-    }
-
-    private func busyDetail(_ text: String) -> some View {
-        Text(text)
-            .typo(.mono)
-            .foregroundStyle(Palette.inkFaint)
-            .lineLimit(1)
-            .contentTransition(.numericText())
     }
 
     @ViewBuilder

@@ -57,7 +57,9 @@ struct ModelsPane: View {
 
     /// Sorting runs within a group, never across groups.
     private func models(in group: ModelGroup) -> [ModelDescriptor] {
-        sorted(ModelCatalog.all.filter(group.contains))
+        sorted(ModelCatalog.all.filter { model in
+            group.contains(model) && (model.isOffered || !ModelRole.roles(of: model, registry: registry).isEmpty)
+        })
     }
 
     private var visibleGroups: [ModelGroup] {
@@ -85,6 +87,7 @@ struct ModelsPane: View {
         PaneScaffold {
             PaneHeader(subtitle: "Choose the model that turns your speech into text.")
 
+            ClosedModelsBanner(registry: registry)
             SwitchedFromCloudBanner(registry: registry, credit: credit)
 
             InUseGroup(registry: registry)
@@ -105,6 +108,7 @@ struct ModelsPane: View {
             }
         }
         .animation(motion.select, value: registry.activeModelId)
+        .animation(motion.layout, value: registry.closedModelNotice)
         .animation(motion.layout, value: credit.switchedFromModelId)
         .animation(motion.layout, value: scope)
         .animation(motion.layout, value: sort)
@@ -115,7 +119,10 @@ struct ModelsPane: View {
             get: { scope != .local },
             set: { if $0 { scope = .all } }
         ))
-        .onAppear { registry.refreshInstalledState() }
+        .onAppear {
+            registry.moveOffClosedModels()
+            registry.refreshInstalledState()
+        }
     }
 
     // MARK: - Toolbar
@@ -452,21 +459,25 @@ private struct SwitchedFromCloudBanner: View {
                         cloudModelName: cloudModel.model.sectionedDisplayName,
                         provider: cloudModel.provider.displayName
                     ),
-                    actionTitle: FailureCardCopy.switchBackTitle,
-                    action: { registry.setActive(cloudModel.model.id) }
+                    actionTitle: cloudModel.target.id == cloudModel.model.id
+                        ? FailureCardCopy.switchBackTitle
+                        : ClosingModelCopy.switchTitle(to: cloudModel.target),
+                    action: { registry.setActive(cloudModel.target.id) }
                 ),
             ])
         }
     }
 
-    private var cloudModel: (model: ModelDescriptor, provider: CloudProvider)? {
+    /// `target` is the model itself, or its replacement once it is closed.
+    private var cloudModel: (model: ModelDescriptor, target: ModelDescriptor, provider: CloudProvider)? {
         guard let cloudId = credit.switchedFromModelId,
               let model = ModelCatalog.model(for: cloudId),
+              let target = ModelCatalog.openModel(for: cloudId),
               let provider = model.backend.cloudProvider,
               let active = registry.activeModel,
               !active.isCloud
         else { return nil }
-        return (model, provider)
+        return (model, target, provider)
     }
 }
 
@@ -483,7 +494,13 @@ private struct InUseGroup: View {
     var body: some View {
         SettingsGroup("In Use") {
             if let model = registry.activeModel {
-                InUseRow(title: "Dictation", model: model, registry: registry) {
+                InUseRow(
+                    title: "Dictation",
+                    model: model,
+                    registry: registry,
+                    closingRole: .dictation,
+                    canSwitch: ModelSwitchPolicy.canChangeDictationModel
+                ) {
                     MinimalDropdown(
                         selection: Binding(
                             get: { registry.activeModelId },
@@ -503,7 +520,9 @@ private struct InUseGroup: View {
                     title: "Conversations",
                     lead: followsDictation ? followCaption(for: model) : nil,
                     model: model,
-                    registry: registry
+                    registry: registry,
+                    closingRole: followsDictation ? nil : .conversations,
+                    canSwitch: !conversationIsBusy
                 ) {
                     MinimalDropdown(
                         selection: Binding(
@@ -530,7 +549,8 @@ private struct InUseGroup: View {
                     title: "Second shortcut",
                     keys: binding.displayKeys,
                     model: model,
-                    registry: registry
+                    registry: registry,
+                    closingRole: .secondShortcut
                 ) {
                     MinimalDropdown(
                         selection: Binding(
@@ -551,12 +571,12 @@ private struct InUseGroup: View {
         registry.conversationModelId.flatMap { ModelCatalog.model(for: $0) } == nil
     }
 
-    private var conversationIsBusy: Bool { MeetingController.shared.isBusy }
+    private var conversationIsBusy: Bool { MeetingController.shared.isRecorderBusy }
 
-    /// Models that can run now, plus `currentId` so the selection always has
-    /// an item.
+    /// Models that can run now and aren't closing, plus `currentId` so the
+    /// selection always has an item.
     private func models(including currentId: String?, excludingLive: Bool = false) -> [ModelDescriptor] {
-        ModelCatalog.all.filter {
+        ModelCatalog.choices(keeping: currentId).filter {
             ($0.id == currentId || ModelSwitchPolicy.isUsable($0, registry: registry))
                 && !(excludingLive && $0.isRealtime)
         }
@@ -590,6 +610,10 @@ private struct InUseRow<Control: View>: View {
     /// Nil when the role has no model yet (the picker says "Choose a model").
     let model: ModelDescriptor?
     let registry: ModelRegistry
+    /// The pick a closing model's switch buttons change; nil when this row
+    /// follows dictation, whose own row has them.
+    var closingRole: ModelPicks.Role?
+    var canSwitch: Bool
     @ViewBuilder var picker: Control
 
     init(
@@ -598,6 +622,8 @@ private struct InUseRow<Control: View>: View {
         lead: String? = nil,
         model: ModelDescriptor?,
         registry: ModelRegistry,
+        closingRole: ModelPicks.Role?,
+        canSwitch: Bool = true,
         @ViewBuilder picker: () -> Control
     ) {
         self.title = title
@@ -605,6 +631,8 @@ private struct InUseRow<Control: View>: View {
         self.lead = lead
         self.model = model
         self.registry = registry
+        self.closingRole = closingRole
+        self.canSwitch = canSwitch
         self.picker = picker()
     }
 
@@ -613,22 +641,25 @@ private struct InUseRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Space.s5) {
-            VStack(alignment: .leading, spacing: Space.s1) {
-                HStack(spacing: Space.s4) {
-                    Text(title)
-                        .typo(.body)
-                        .foregroundStyle(Palette.ink)
-                    if let keys {
-                        Keycap(keys: keys, size: .small)
+        VStack(alignment: .leading, spacing: Space.s3) {
+            HStack(alignment: .center, spacing: Space.s5) {
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    HStack(spacing: Space.s4) {
+                        Text(title)
+                            .typo(.body)
+                            .foregroundStyle(Palette.ink)
+                        if let keys {
+                            Keycap(keys: keys, size: .small)
+                        }
                     }
+                    caption
                 }
-                caption
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            fix
-            picker
+                fix
+                picker
+            }
+            closing
         }
         .settingsRowPadding()
         .accessibilityElement(children: .contain)
@@ -645,6 +676,24 @@ private struct InUseRow<Control: View>: View {
             Text(lead)
                 .typo(.caption)
                 .foregroundStyle(Palette.inkMuted)
+        }
+    }
+
+    /// Nothing without a key: the model isn't running anyway.
+    @ViewBuilder
+    private var closing: some View {
+        if let model, let retirement = model.retirement, model.backend.cloudProvider?.hasAPIKey == true {
+            if let closingRole {
+                ClosingModelSwitch(
+                    model: model,
+                    retirement: retirement,
+                    role: closingRole,
+                    registry: registry,
+                    canSwitch: canSwitch
+                )
+            } else {
+                StatusLabel(level: .warning, text: ClosingModelCopy.ends(retirement))
+            }
         }
     }
 
@@ -702,7 +751,7 @@ private struct ModelRow: View {
     private var isConversationModel: Bool { registry.conversationModel?.id == model.id }
     private var canUseForConversations: Bool {
         !model.isRealtime && ModelSwitchPolicy.isUsable(model, registry: registry) && !isConversationModel
-            && !MeetingController.shared.isBusy
+            && !MeetingController.shared.isRecorderBusy
     }
     private var needsKey: Bool {
         if case .needsKey = availability { return true }
@@ -763,6 +812,9 @@ private struct ModelRow: View {
                 secondLine
                     .padding(.trailing, FormMetrics.iconButton + Space.s5)
             }
+            if let ends {
+                StatusLabel(level: .warning, text: ends)
+            }
         }
         .padding(.leading, FormMetrics.rowHorizontalPadding)
         .padding(.trailing, StatColumn.trailingPadding)
@@ -785,6 +837,11 @@ private struct ModelRow: View {
             Text("Frees \(ModelFacts.size(model, readiness: readiness) ?? "space") on disk. "
                 + "You can download it again anytime.")
         }
+    }
+
+    /// "Ends 26 February 2027", on a model its provider is closing.
+    private var ends: String? {
+        needsKey ? nil : model.retirement.map { ClosingModelCopy.ends($0) }
     }
 
     /// Regular weight; semibold only for a model in use, so those stand out.
@@ -890,13 +947,15 @@ private struct ModelRow: View {
 
     @ViewBuilder
     private var menuItems: some View {
-        Button("Use for Dictation") { registry.setActive(model.id) }
-            .disabled(isActive || !ModelSwitchPolicy.isUsable(model, registry: registry) || !ModelSwitchPolicy.canChangeDictationModel)
-        if !model.isRealtime {
-            Button("Use for Conversations") { registry.setConversationModel(model.id) }
-                .disabled(!canUseForConversations)
+        if model.isOffered {
+            Button("Use for Dictation") { registry.setActive(model.id) }
+                .disabled(isActive || !ModelSwitchPolicy.isUsable(model, registry: registry) || !ModelSwitchPolicy.canChangeDictationModel)
+            if !model.isRealtime {
+                Button("Use for Conversations") { registry.setConversationModel(model.id) }
+                    .disabled(!canUseForConversations)
+            }
+            Divider()
         }
-        Divider()
         Button("Details…") { isShowingDetails = true }
         if needsKey {
             Button("Add API Key…", action: onAddKey)
@@ -911,6 +970,7 @@ private struct ModelRow: View {
             case .installed:
                 Divider()
                 Button("Delete Model…", role: .destructive) { isConfirmingDelete = true }
+                    .disabled(MeetingController.shared.isUsing(modelID: model.id))
             case .preparing:
                 if registry.canCancelDownload(id: model.id) {
                     Button("Cancel Download") { registry.cancelDownload(id: model.id) }
@@ -927,6 +987,7 @@ private struct ModelRow: View {
         if !roles.isEmpty {
             parts.append("Used for " + ListFormatter.localizedString(byJoining: roles.map(\.rawValue)))
         }
+        if let ends { parts.append(ends) }
         if let problem = availability.problem {
             parts.append(problem)
         } else if !model.isCloud {
@@ -1129,10 +1190,12 @@ private struct ModelDetailsPopover: View {
     @ViewBuilder
     private var deleteButton: some View {
         if let onDelete {
+            let inUse = MeetingController.shared.isUsing(modelID: model.id)
             Button("Delete Model…", role: .destructive, action: onDelete)
                 .buttonTier(.destructive)
                 .fixedSize()
-                .help("Delete this model from your Mac (\(ModelFacts.size(model, readiness: registry.readiness(for: model.id)) ?? ""))")
+                .disabled(inUse)
+                .help(inUse ? "It's transcribing a recording. Wait for that to finish, or stop it." : "Delete this model from your Mac (\(ModelFacts.size(model, readiness: registry.readiness(for: model.id)) ?? ""))")
         }
     }
 
@@ -1159,12 +1222,12 @@ private struct ModelDetailsPopover: View {
             // "Use for [Conversations] [Dictation]": only the roles it doesn't
             // fill yet; the status line under the title names the ones it does.
             let offersConversations = !model.isRealtime && !isConversationModel
-            if offersConversations || !isActive {
+            if model.isOffered, offersConversations || !isActive {
                 Text("Use for")
                     .typo(.body)
                     .foregroundStyle(Palette.inkMuted)
                 if offersConversations {
-                    let busy = MeetingController.shared.isBusy
+                    let busy = MeetingController.shared.isRecorderBusy
                     Button("Conversations", action: onUseForConversations)
                         .buttonTier(isActive ? .primary : .secondary)
                         .disabled(busy)
@@ -1209,7 +1272,7 @@ private enum ModelFacts {
     /// The size column for local models (real size once installed), the price
     /// column for cloud ones; "—" when the catalog has no price.
     static func costValue(_ model: ModelDescriptor, readiness: ModelReadiness) -> String {
-        if model.isCloud { return price(model) ?? "—" }
+        if model.isCloud { return model.hourlyPrice ?? "—" }
         return size(model, readiness: readiness) ?? "—"
     }
 
@@ -1217,12 +1280,6 @@ private enum ModelFacts {
     /// languages") is the cell's tooltip and the details row.
     static func languagesValue(_ model: ModelDescriptor) -> String {
         model.languages.split(separator: " ").first.map(String.init) ?? model.languages
-    }
-
-    /// Nil when the catalog has no price; local models price at 0.
-    static func price(_ model: ModelDescriptor) -> String? {
-        guard let price = model.pricePerHourUSD, price > 0 else { return nil }
-        return String(format: "$%.2f/hr", price)
     }
 
     /// The real on-disk size once installed, the catalog's estimate before.
@@ -1265,6 +1322,14 @@ private enum ModelFacts {
             ))
         } else {
             facts.append(Fact(label: "Accuracy", value: "Not measured yet"))
+        }
+
+        if let retirement = model.retirement {
+            facts.append(Fact(
+                label: "Ends",
+                value: retirement.day.text,
+                detail: retirement.endsSpeakerLabels ? "No other model in the app labels speakers" : nil
+            ))
         }
 
         facts.append(Fact(label: "Speed", value: speed(model)))

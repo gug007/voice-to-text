@@ -53,20 +53,20 @@ final class SelectionExport {
     /// main actor.
     func export(_ entries: [RecordingHistoryEntry], as kind: TranscriptExport.BatchKind) {
         guard !isRunning else { return }
-        let included = TranscriptExport.batch(entries, as: kind)
-        guard !included.isEmpty else { return }
         let store = RecordingHistoryStore.shared
+        let included = TranscriptExport.batch(entries, as: kind, hasAudio: store.hasPlayableAudio)
+        guard !included.isEmpty else { return }
         let items = included.map { entry -> Item in
             switch kind {
             case .oneMarkdown, .markdownFiles:
                 let header = RecordingExport.header(for: entry, modelLabel: RecordingRow.modelLabel(for: entry))
-                return Item(fileName: Self.fileName(for: entry, "md"), content: .document(entry, header))
+                return Item(fileName: TranscriptExport.documentName(for: entry, as: .markdown), content: .document(entry, header))
             case .audio:
                 let url = store.audioURL(for: entry)
-                return Item(fileName: Self.fileName(for: entry, url.pathExtension), content: .file(url))
+                return Item(fileName: TranscriptExport.fileName(for: entry, fileExtension: url.pathExtension), content: .file(url))
             case .screenVideo:
                 let url = store.videoURL(for: entry) ?? store.audioURL(for: entry)
-                return Item(fileName: Self.fileName(for: entry, url.pathExtension), content: .file(url))
+                return Item(fileName: TranscriptExport.fileName(for: entry, fileExtension: url.pathExtension), content: .file(url))
             }
         }
         guard let destination = kind == .oneMarkdown ? Self.chooseFile() : Self.chooseFolder(for: kind, count: items.count)
@@ -139,14 +139,6 @@ final class SelectionExport {
     }
 
     // MARK: - Panels
-
-    private static func fileName(for entry: RecordingHistoryEntry, _ fileExtension: String) -> String {
-        TranscriptExport.fileName(
-            source: entry.source ?? .dictation,
-            createdAt: entry.createdAt,
-            fileExtension: fileExtension
-        )
-    }
 
     private static func chooseFile() -> URL? {
         let panel = NSSavePanel()
@@ -283,7 +275,7 @@ struct SelectionExportMenu: View {
             item("A File for Each…", .markdownFiles)
             Divider()
             item("Audio Files…", .audio)
-            if entries.contains(where: TranscriptExport.BatchKind.screenVideo.includes) {
+            if has(.screenVideo) {
                 item("Screen Videos…", .screenVideo)
             }
         } label: {
@@ -299,7 +291,11 @@ struct SelectionExportMenu: View {
 
     private func item(_ title: String, _ kind: TranscriptExport.BatchKind) -> some View {
         Button(title) { export.export(entries, as: kind) }
-            .disabled(!entries.contains(where: kind.includes))
+            .disabled(!has(kind))
+    }
+
+    private func has(_ kind: TranscriptExport.BatchKind) -> Bool {
+        entries.contains { kind.includes($0, hasAudio: RecordingHistoryStore.shared.hasPlayableAudio) }
     }
 }
 

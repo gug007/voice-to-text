@@ -59,7 +59,7 @@ final class ExternalDictationSession {
 
     /// Whether the microphone is free for an API session.
     var microphoneIsBusy: Bool {
-        if MeetingController.shared.isBusy { return true }
+        if MeetingController.shared.isRecorderBusy { return true }
         switch DictationController.shared.state {
         case .preparing, .recording, .transcribing, .delivering: return true
         case .idle, .reviewing, .error: return false
@@ -99,6 +99,7 @@ final class ExternalDictationSession {
             }
             guard generation == self.generation else { return }
         }
+        ModelRegistry.shared.moveOffClosedModels()
         guard let descriptor = ModelRegistry.shared.activeModel else {
             failStart(generation, .noModel, "No transcription model is selected in VoiceToText.")
             return

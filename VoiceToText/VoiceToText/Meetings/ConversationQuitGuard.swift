@@ -2,12 +2,13 @@ import AppKit
 import OSLog
 
 /// Stands between a quit (⌘Q, the menu bar's Quit, logout or restart, an
-/// update's relaunch) and a conversation that is still recording or
-/// transcribing. Quitting there used to cut the capture off and bring the audio
+/// update's relaunch) and a conversation that is still recording, or a
+/// transcript still to finish. Quitting a recording used to cut the capture off and bring the audio
 /// back on the next launch as an untranscribed placeholder. Now the user
-/// chooses: Stop & Transcribe runs the normal stop → transcribe → archive and
-/// then quits, Keep Recording cancels the quit, Quit Anyway quits at once and leaves
-/// the audio for launch-time recovery. A save that ends without a transcript
+/// chooses: Stop & Transcribe runs the normal stop, waits for the transcript
+/// and then quits, Keep Recording cancels the quit, Quit Anyway quits at once
+/// and leaves the audio for launch-time recovery, or, once it is filed, in
+/// History without a transcript. A save that ends without a transcript
 /// says so before the app quits, and offers to stay and show it in History.
 @MainActor
 final class ConversationQuitGuard {
@@ -24,7 +25,7 @@ final class ConversationQuitGuard {
     /// later quit prompt clears it, so the app doesn't quit after all.
     private var quitAfterSave = false
 
-    /// `applicationShouldTerminate`'s answer. With no conversation busy it is
+    /// `applicationShouldTerminate`'s answer. With no work pending it is
     /// `.terminateNow`, so every other quit (the permission gate's relaunch, an
     /// update's) goes straight through.
     ///
@@ -39,7 +40,7 @@ final class ConversationQuitGuard {
     /// reply comes only after it, so `applicationWillTerminate`'s History flush
     /// has nothing to wait for but the IO queue.
     func reply(to sender: NSApplication) -> NSApplication.TerminateReply {
-        guard MeetingController.shared.isBusy else { return .terminateNow }
+        guard MeetingController.shared.hasPendingWork else { return .terminateNow }
         guard !isDeciding else { return .terminateCancel }
         isDeciding = true
         mainQueueIsLive = false
@@ -57,19 +58,21 @@ final class ConversationQuitGuard {
     private func decide() {
         let meetings = MeetingController.shared
         // The work may have finished on its own before the prompt could show.
-        guard meetings.isBusy else { return answer(true) }
-        switch askHowToQuit(Self.moment(meetings.state)) {
+        guard meetings.hasPendingWork else { return answer(true) }
+        switch askHowToQuit(Self.moment(meetings)) {
         case .keepGoing:
             quitAfterSave = false
             answer(false)
         case .quitAnyway:
-            AppLog.audio.notice("Quitting during a conversation; the audio is left for launch recovery")
+            AppLog.audio.notice("Quitting with a conversation or transcript unfinished")
             answer(true)
         case .save where mainQueueIsLive:
+            // Only what fails from here on is news to a user who chose this.
+            TranscriptRegenerator.shared.dismissFailedConversation()
             saveWithProgress()
-            // Still busy means Quit Now, whose alert already said the audio
-            // waits for the next launch.
-            if !meetings.isBusy, !confirmQuitAfterFailedSave() {
+            // Still pending means Quit Now, whose alert already said what
+            // becomes of the audio.
+            if !meetings.hasPendingWork, !confirmQuitAfterFailedSave() {
                 answer(false)
                 WindowOpener.shared.showMain(section: .history)
                 return
@@ -78,8 +81,9 @@ final class ConversationQuitGuard {
         case .save:
             // The save can't progress while this quit waits (see `reply(to:)`).
             // Withdraw it, save with the app running, then quit again, which
-            // goes straight through once nothing is busy.
+            // goes straight through once nothing is pending.
             answer(false)
+            TranscriptRegenerator.shared.dismissFailedConversation()
             quitAfterSave = true
             Task {
                 WindowOpener.shared.showMain(section: .meetings)
@@ -100,13 +104,19 @@ final class ConversationQuitGuard {
     /// straight through would leave them believing it was transcribed, so say
     /// so first. True to go on quitting, false to stay and look at it.
     private func confirmQuitAfterFailedSave() -> Bool {
-        guard case .error = MeetingController.shared.state,
-              let saved = MeetingController.shared.erroredRecording,
-              let reason = saved.untranscribedReason else { return true }
+        let explanation: String
+        if let failed = TranscriptRegenerator.shared.failedConversation {
+            explanation = failed.message
+        } else if case .error = MeetingController.shared.state,
+                  let reason = MeetingController.shared.erroredRecording?.untranscribedReason {
+            explanation = "\(reason) Its audio is saved in History, so you can transcribe it later."
+        } else {
+            return true
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "The conversation couldn't be transcribed"
-        alert.informativeText = "\(reason) Its audio is saved in History, so you can transcribe it later."
+        alert.informativeText = explanation
         alert.addButton(withTitle: "Quit")
         // Escape stays in the app, like the other prompts' second button.
         alert.addButton(withTitle: "Show in History").keyEquivalent = "\u{1b}"
@@ -120,15 +130,16 @@ final class ConversationQuitGuard {
     }
 
     /// What the prompt can truthfully say is happening.
-    private enum Moment { case recording, transcribing, settling }
+    private enum Moment { case recording, saving, importing, transcribing, settling }
 
-    private static func moment(_ state: MeetingController.State) -> Moment {
-        switch state {
+    private static func moment(_ meetings: MeetingController) -> Moment {
+        switch meetings.state {
         case .recording: return .recording
-        case .transcribing, .importing: return .transcribing
+        case .saving: return .saving
+        case .importing: return .importing
         // Busy while idle or failed only because a start, stop or cancel is
         // mid-flight; which one isn't visible from here.
-        case .idle, .error: return .settling
+        case .idle, .error: return meetings.isRecorderBusy ? .settling : .transcribing
         }
     }
 
@@ -142,9 +153,19 @@ final class ConversationQuitGuard {
             alert.informativeText = "Stop & Transcribe ends the recording, transcribes it and saves it to History, then quits. \(aftermath)"
             alert.addButton(withTitle: "Stop & Transcribe")
             alert.addButton(withTitle: "Keep Recording")
+        case .saving:
+            alert.messageText = "A conversation is still being saved"
+            alert.informativeText = "VoiceToText can finish saving it to History, then quit. \(aftermath)"
+            alert.addButton(withTitle: "Finish & Quit")
+            alert.addButton(withTitle: "Don't Quit")
+        case .importing:
+            alert.messageText = "A file is still being transcribed"
+            alert.informativeText = "VoiceToText can finish the transcript and save it to History, then quit. If you quit anyway, you'll need to import the file again."
+            alert.addButton(withTitle: "Finish & Quit")
+            alert.addButton(withTitle: "Don't Quit")
         case .transcribing:
-            alert.messageText = "A conversation is still being transcribed"
-            alert.informativeText = "VoiceToText can finish the transcript and save it to History, then quit. \(aftermath)"
+            alert.messageText = "A recording is still being transcribed"
+            alert.informativeText = "VoiceToText can finish the transcript, then quit. If you quit anyway, the recording stays in History and you can transcribe it later."
             alert.addButton(withTitle: "Finish & Quit")
             alert.addButton(withTitle: "Don't Quit")
         case .settling:
@@ -167,18 +188,18 @@ final class ConversationQuitGuard {
 
     /// Runs the save behind a "Saving…" alert and returns when it's done. While
     /// a quit is pending only modal panels take clicks, so this alert is both
-    /// the progress and the way out of a long transcription: Quit Now leaves the
-    /// audio for launch recovery, exactly like Quit Anyway.
+    /// the progress and the way out of a long transcription: Quit Now is exactly
+    /// Quit Anyway.
     private func saveWithProgress() {
         let meetings = MeetingController.shared
-        guard meetings.isBusy else { return }
+        guard meetings.hasPendingWork else { return }
         // Starts running inside the alert's modal loop, which drains the main
         // queue (the caller checked it can).
         let saving = Task { await meetings.finishForQuit() }
 
         let alert = NSAlert()
-        alert.messageText = "Saving the conversation…"
-        alert.informativeText = "VoiceToText quits as soon as it's transcribed and saved to History. A long conversation can take a few minutes. Quit Now keeps the audio for the next launch, without a transcript."
+        alert.messageText = "Finishing up…"
+        alert.informativeText = "VoiceToText quits as soon as everything is transcribed and saved to History. A long recording can take a few minutes. Quit Now keeps a recorded conversation, without a transcript."
         // No key equivalent: as the only button it would take Return, and a
         // second Return meant for the first alert would abandon the transcript.
         alert.addButton(withTitle: "Quit Now").keyEquivalent = ""
@@ -206,8 +227,8 @@ final class ConversationQuitGuard {
         NSApp.activate(ignoringOtherApps: true)
         _ = alert.runModal()
         closer.cancel()
-        if meetings.isBusy {
-            AppLog.audio.notice("Quit Now while saving a conversation; the audio is left for launch recovery")
+        if meetings.hasPendingWork {
+            AppLog.audio.notice("Quit Now with a conversation or transcript unfinished")
         }
     }
 }

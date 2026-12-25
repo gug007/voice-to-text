@@ -81,8 +81,10 @@ hear that a model could miss, such as your app's project or product names.
 - They count for this take only, ahead of the user's own words (Settings →
   Corrections → Vocabulary), and never change what the user keeps there.
 - They reach the models that take a hint: Whisper on this Mac, and the OpenAI and
-  Groq models that take a prompt or keywords. Parakeet and the other models take
-  none and transcribe as before. Corrections still apply after.
+  Groq models that take a prompt or keywords. Parakeet takes
+  none, but gets the capitals, spaces and hyphens of the words it wrote put
+  right ("Git Hub" to "GitHub"). The other models take none and transcribe as
+  before. Corrections still apply after.
 - Nothing is hinted, yours included, while the user has turned hinting off.
 - Each word is trimmed and single-spaced; commas and semicolons split one into
   two, a word over 80 characters is skipped, and the list stops at 200. A prompt

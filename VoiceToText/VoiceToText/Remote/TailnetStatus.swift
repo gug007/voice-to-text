@@ -88,10 +88,12 @@ nonisolated struct TailnetStatus: Decodable, Equatable, Sendable {
     let peers: [Node]
     let users: [Int64: User]
     let tailnetName: String?
+    /// The node's own complaints, in Tailscale's words.
+    let health: [String]
 
     enum CodingKeys: String, CodingKey {
         case backendState = "BackendState", authURL = "AuthURL", selfNode = "Self"
-        case peers = "Peer", users = "User", tailnet = "CurrentTailnet"
+        case peers = "Peer", users = "User", tailnet = "CurrentTailnet", health = "Health"
     }
 
     init(from decoder: Decoder) throws {
@@ -106,6 +108,15 @@ nonisolated struct TailnetStatus: Decodable, Equatable, Sendable {
         for user in userMap.values { users[user.id] = user }
         self.users = users
         tailnetName = try c.decodeIfPresent(Tailnet.self, forKey: .tailnet)?.name
+        health = try c.decodeIfPresent([String].self, forKey: .health) ?? []
+    }
+
+    /// The network records its devices' traffic through Tailscale's log
+    /// uploads, which our build of the library turns off, so the node shut
+    /// itself down. Tailscale has no code for it, only this message
+    /// (ipn/ipnlocal/local.go); the backend state just says it needs a login.
+    var requiresLogging: Bool {
+        health.contains { $0.contains("tailnet requires logging to be enabled") }
     }
 
     static func decode(_ data: Data) throws -> TailnetStatus {
@@ -209,14 +220,21 @@ nonisolated enum TailnetState: Equatable, Sendable {
     case connecting
     case running(account: String)
     case failed(String)
+    /// The account's network won't have this app. Trying again ends the same
+    /// way; signing out, to use another account, is the way on.
+    case refused(String)
 
     static func derive(
         backendState: String,
         authURL: String,
         browseURL: URL?,
         loginRequested: Bool,
-        accountName: String?
+        accountName: String?,
+        requiresLogging: Bool
     ) -> TailnetState {
+        if requiresLogging {
+            return .refused("This Tailscale network requires logging, so it can't be used here.")
+        }
         switch backendState {
         case "Running":
             return .running(account: accountName ?? "Tailscale")

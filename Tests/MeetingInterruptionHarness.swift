@@ -27,7 +27,6 @@ struct MeetingInterruptionHarness {
         try salvageNeedsAtLeastOneSecond()
         try composesSavedMessage()
         try composesLengthLimitMessage()
-        try composesSavedMessageWithTranscriptionIssue()
         try composesNothingCapturedMessage()
         try outOfSpaceAsksToFreeSpace()
         try composesUnfinishedMessage()
@@ -106,8 +105,7 @@ struct MeetingInterruptionHarness {
     private static func composesSavedMessage() throws {
         let message = MeetingInterruption.message(
             for: streamError(MeetingInterruption.StreamCode.systemStoppedStream),
-            capturedSeconds: 2_832,
-            transcriptionIssue: nil
+            capturedSeconds: 2_832
         )
         try expect(
             message == "Recording stopped at 47:12 — macOS stopped the audio capture. Everything up to then was saved to History.",
@@ -115,8 +113,7 @@ struct MeetingInterruptionHarness {
         )
         let long = MeetingInterruption.message(
             for: DescribedError(errorDescription: "x"),
-            capturedSeconds: 3_753.4,
-            transcriptionIssue: nil
+            capturedSeconds: 3_753.4
         )
         try expect(long.hasPrefix("Recording stopped at 1:02:33 — x."), "clock grows an hour field past an hour: \(long)")
     }
@@ -124,8 +121,7 @@ struct MeetingInterruptionHarness {
     private static func composesLengthLimitMessage() throws {
         let message = MeetingInterruption.message(
             for: MeetingRecorderError.lengthLimitReached,
-            capturedSeconds: 134_217,
-            transcriptionIssue: nil
+            capturedSeconds: 134_217
         )
         try expect(
             message == "Recording stopped at 37:16:57 — it reached the 37-hour limit for one recording. Everything up to then was saved to History.",
@@ -133,35 +129,10 @@ struct MeetingInterruptionHarness {
         )
     }
 
-    private static func composesSavedMessageWithTranscriptionIssue() throws {
-        let failed = MeetingInterruption.message(
-            for: streamError(MeetingInterruption.StreamCode.userStopped),
-            capturedSeconds: 65,
-            transcriptionIssue: .failed(reason: "The request timed out.")
-        )
-        try expect(
-            failed == "Recording stopped at 1:05 — capture was stopped from the macOS screen-sharing indicator. Everything up to then was saved to History, but it couldn't be transcribed: The request timed out. You can transcribe it from History.",
-            "transcription failure is kept: \(failed)"
-        )
-        let other = DescribedError(errorDescription: "r")
-        let silent = MeetingInterruption.message(for: other, capturedSeconds: 5, transcriptionIssue: .noSpeech)
-        try expect(silent.hasSuffix("saved to History, but no speech was detected."), "no speech is kept: \(silent)")
-        let noModel = MeetingInterruption.message(
-            for: other,
-            capturedSeconds: 5,
-            transcriptionIssue: .noModel(named: "Parakeet", missingKeyFor: nil, loadFailure: nil)
-        )
-        try expect(
-            noModel.hasSuffix("but it couldn't be transcribed: Parakeet isn't ready. Check it in Models. You can transcribe it from History."),
-            "no model names the model: \(noModel)"
-        )
-    }
-
     private static func composesNothingCapturedMessage() throws {
         let message = MeetingInterruption.message(
             for: streamError(MeetingInterruption.StreamCode.userStopped),
-            capturedSeconds: 0.4,
-            transcriptionIssue: nil
+            capturedSeconds: 0.4
         )
         try expect(
             message == "Recording stopped — capture was stopped from the macOS screen-sharing indicator. Nothing was captured.",
@@ -175,24 +146,22 @@ struct MeetingInterruptionHarness {
         let diskFull = MeetingRecorderError.diskWriteFailed(
             NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
         )
-        let saved = MeetingInterruption.message(for: diskFull, capturedSeconds: 65, transcriptionIssue: .noSpeech)
+        let saved = MeetingInterruption.message(for: diskFull, capturedSeconds: 65)
         try expect(
-            saved == "Recording stopped at 1:05 — your Mac ran out of disk space. Everything up to then was saved to History, but no speech was detected. Free up some disk space so VoiceToText can finish saving it.",
-            "full disk asks for space after the outcome: \(saved)"
+            saved == "Recording stopped at 1:05 — your Mac ran out of disk space. Everything up to then was saved to History. Free up some disk space so VoiceToText can finish saving it.",
+            "full disk asks for space: \(saved)"
         )
         let streamFull = MeetingInterruption.message(
             for: streamError(MeetingInterruption.StreamCode.insufficientStorage),
-            capturedSeconds: 65,
-            transcriptionIssue: nil
+            capturedSeconds: 65
         )
         try expect(streamFull.hasSuffix("so VoiceToText can finish saving it."), "SCStream's out-of-storage asks too: \(streamFull)")
         let otherIO = MeetingInterruption.message(
             for: MeetingRecorderError.diskWriteFailed(NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))),
-            capturedSeconds: 65,
-            transcriptionIssue: nil
+            capturedSeconds: 65
         )
         try expect(otherIO.hasSuffix("saved to History."), "other write errors don't mention space: \(otherIO)")
-        let nothing = MeetingInterruption.message(for: diskFull, capturedSeconds: 0.2, transcriptionIssue: nil)
+        let nothing = MeetingInterruption.message(for: diskFull, capturedSeconds: 0.2)
         try expect(nothing.hasSuffix("Nothing was captured."), "nothing to keep, nothing to ask: \(nothing)")
     }
 

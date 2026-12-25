@@ -176,6 +176,9 @@ struct MacSearchResultRow: View {
         let row = hit.conversation
         NavigationLink(value: route) {
             VStack(alignment: .leading, spacing: 6) {
+                if let fileName = row.sourceFileName {
+                    SourceFileLabel(name: fileName, query: terms.joined(separator: " "))
+                }
                 if let place {
                     Text(place)
                         .font(.footnote.weight(.semibold))
@@ -290,6 +293,7 @@ struct MacStatusRow: View {
     }
 
     private var readyText: String {
+        if (link.status?.pendingTranscripts ?? 0) > 0 { return "Ready · transcribing on Mac" }
         guard link.conversationsLoaded, link.conversationsError == nil else { return "Ready" }
         switch link.conversations.count {
         case 0: return "Ready · no conversations yet"
@@ -537,6 +541,9 @@ struct MacConversationRow: View {
     var body: some View {
         NavigationLink(value: HomeRoute.macConversation(macID, row.id)) {
             VStack(alignment: .leading, spacing: 6) {
+                if let fileName = row.sourceFileName {
+                    SourceFileLabel(name: fileName, query: query)
+                }
                 MacConversationPreview(row: row, query: query)
                 MacConversationMeta(row: row)
             }
@@ -552,7 +559,10 @@ struct MacConversationPreview: View {
     var query = ""
 
     var body: some View {
-        if row.isUntranscribed, row.isSavedForLater == true {
+        if row.isTranscribing == true {
+            Label("Transcribing…", systemImage: "waveform")
+                .foregroundStyle(.secondary)
+        } else if row.isUntranscribed, row.isSavedForLater == true {
             Label(HistorySearch.notTranscribedYetLabel, systemImage: "waveform")
                 .foregroundStyle(.secondary)
         } else if row.isUntranscribed {
@@ -607,6 +617,11 @@ struct MacConversationView: View {
 
     private var remote: MacRemote { MacRemote.shared }
     private var link: MacLink? { remote.link(id: macID) }
+    /// The Mac is still turning it into text; its transcript loads once the
+    /// list says it is done.
+    private var isTranscribing: Bool {
+        link?.conversations.first { $0.id == id }?.isTranscribing == true
+    }
 
     var body: some View {
         Group {
@@ -635,14 +650,15 @@ struct MacConversationView: View {
             if let raw = DebugLaunch.tab, let wanted = DetailTab(rawValue: raw), tabs.contains(wanted) { tab = wanted }
             if UserDefaults.standard.bool(forKey: "debugRemotePlay"), entry != nil, let link {
                 await link.downloadAudio(id)
-                if remote.hasAudio(id), let entry {
-                    player.load(.init(entry, url: remote.audioURL(id)))
+                if remote.hasAudio(id, on: macID), let entry {
+                    player.load(.init(entry, url: remote.audio.url(for: id, on: macID)))
                     player.play()
                 }
             }
             #endif
         }
         .onChange(of: entry?.transcript, initial: true) { markTranscript() }
+        .onChange(of: isTranscribing) { Task { await load() } }
         .onDisappear { player.stop() }
     }
 
@@ -688,7 +704,7 @@ struct MacConversationView: View {
     }
 
     private func content(_ entry: RecordingHistoryEntry) -> some View {
-        PlayerScrollView(player: player, docks: remote.hasAudio(id)) {
+        PlayerScrollView(player: player, docks: remote.hasAudio(id, on: macID)) {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(RecordingDateFormat.rowLabel(entry.createdAt))
@@ -722,19 +738,19 @@ struct MacConversationView: View {
         }
         .refreshable { await load() }
         .toolbar {
-            if !MeetingNotes.available(in: entry).isEmpty || remote.hasAudio(id) {
+            if !MeetingNotes.available(in: entry).isEmpty || remote.hasAudio(id, on: macID) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Share", systemImage: "square.and.arrow.up") { showShare = true }
                 }
             }
         }
         .sheet(isPresented: $showShare) {
-            ShareNotesSheet(entry: entry, audioURL: remote.hasAudio(id) ? remote.audioURL(id) : nil)
+            ShareNotesSheet(entry: entry, audioURL: remote.hasAudio(id, on: macID) ? remote.audio.url(for: id, on: macID) : nil)
         }
     }
 
     private func subtitle(_ entry: RecordingHistoryEntry) -> String {
-        var parts = [DurationFormat.clock(entry.durationSeconds)]
+        var parts = [entry.sourceFileName, DurationFormat.clock(entry.durationSeconds)].compactMap { $0 }
         if let model = entry.modelName { parts.append(model) }
         if let link { parts.append("on \(link.macName)") }
         return parts.joined(separator: " · ")
@@ -742,8 +758,12 @@ struct MacConversationView: View {
 
     @ViewBuilder
     private func audio(_ entry: RecordingHistoryEntry) -> some View {
-        if remote.hasAudio(id) {
-            PlayerCard(player: player, source: .init(entry, url: remote.audioURL(id)))
+        if remote.hasAudio(id, on: macID) {
+            PlayerCard(player: player, source: .init(entry, url: remote.audio.url(for: id, on: macID)))
+        } else if entry.isTextOnly {
+            Label("The audio is no longer on the Mac. The transcript is kept.", systemImage: "waveform.slash")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         } else if let progress = link?.downloadProgress[id] {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: progress)
@@ -780,14 +800,16 @@ struct MacConversationView: View {
     private func transcript(_ entry: RecordingHistoryEntry) -> some View {
         if entry.transcriptIsPlaceholder {
             VStack(alignment: .leading, spacing: 8) {
-                Text(entry.isSavedForLater ? HistorySearch.notTranscribedYetLabel : HistorySearch.notTranscribedLabel)
+                Text(isTranscribing ? "Transcribing…" : entry.isSavedForLater ? HistorySearch.notTranscribedYetLabel : HistorySearch.notTranscribedLabel)
                     .font(.headline)
                 Text(entry.status?.message ?? HistorySearch.savedWithoutTranscriptReason)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text("Transcribe it on the Mac, from History.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                if !isTranscribing {
+                    Text("Transcribe it on the Mac, from History.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -847,6 +869,9 @@ struct MacSettingsSection: View {
                 case .failed(let message):
                     Text(message).font(.footnote).foregroundStyle(Palette.live)
                     Button("Try again") { remote.signIn() }
+                case .refused(let message):
+                    Text(message).font(.footnote).foregroundStyle(Palette.live)
+                    Button("Sign out", role: .destructive) { Task { await remote.signOut() } }
                 case .running(let account):
                     LabeledContent("Account", value: account)
                     macRows

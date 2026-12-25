@@ -15,6 +15,9 @@ nonisolated enum HistoryPlayback {
     static let rateDefaultsKey = "history.playbackRate"
     /// Within this of the end, Play starts over rather than finishing at once.
     static let endTolerance: Double = 0.05
+    /// The shortest recording whose place is remembered. Anything shorter, a
+    /// dictation above all, plays from the start every time.
+    static let minimumRememberedDuration: Double = 180
 
     /// A stored speed as one the menu offers: the nearest of `rates`, or 1×
     /// when nothing usable is stored (a missing key reads as 0).
@@ -39,6 +42,11 @@ nonisolated enum HistoryPlayback {
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, secs)
             : String(format: "%d:%02d", minutes, secs)
+    }
+
+    /// "Resume from 41:07": Play on a recording left part way through.
+    static func resumeLabel(_ seconds: Double) -> String {
+        "Resume from " + clock(seconds)
     }
 
     /// `clock(seconds)` with every digit a 0 — laid out hidden behind a clock
@@ -81,6 +89,12 @@ nonisolated enum HistoryPlayback {
     static func progress(position: Double, duration: Double) -> Double {
         guard duration > 0, position.isFinite else { return 0 }
         return min(max(position / duration, 0), 1)
+    }
+
+    /// Whether a recording this long keeps its place between listens (see
+    /// `PlaybackMemory`).
+    static func remembersPlace(duration: Double) -> Bool {
+        duration >= minimumRememberedDuration
     }
 
     /// At the end, so Play starts over.

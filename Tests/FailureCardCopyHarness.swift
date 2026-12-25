@@ -193,6 +193,7 @@ struct FailureCardCopyHarness {
             (.transcribeOnMac(id: "x"), "Transcribe on Mac"),
             (.downloadAndTranscribe(id: "x", sizeMB: 1), "Download & Transcribe"),
             (.useForDictation(id: "x"), "Use for Dictation"),
+            (.useReplacement(id: "x", name: "GPT Transcribe"), "Use GPT Transcribe"),
             (.chooseModel, "Choose Model"),
             (.checkAPIKey, "Check API Key"),
         ]

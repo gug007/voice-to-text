@@ -1,9 +1,11 @@
 import AppKit
+import NaturalLanguage
 
 /// Whether a word is an ordinary dictionary word in one of the user's
-/// languages, for `TermCorrectionLearner.isTermFix(_:isKnownWord:)`. It only
-/// decides whether to bother the user with an offer to remember a fix, so a
-/// wrong answer costs one missed or one extra offer, never a correction.
+/// languages. `TermCorrectionLearner.isTermFix(_:isKnownWord:)` asks before
+/// it bothers the user with an offer to remember a fix, and
+/// `VocabularySpelling` before it spells a word the way the vocabulary does.
+/// A yes leaves the word alone in both.
 enum KnownWords {
     /// `word` is lowercased. True when a spelling dictionary of one of the
     /// user's own languages, in the word's alphabet, has it — and when no
@@ -14,9 +16,12 @@ enum KnownWords {
     /// alphabet: a dictionary passes every word written in another one, and
     /// the dozens of languages macOS checks by default pass almost anything
     /// between them ("nginx" is fine by the Finnish one).
-    static func contains(_ word: String) -> Bool {
+    ///
+    /// `language` is one more to ask, for a word from a text whose language is
+    /// known: someone may dictate German on a Mac set to English.
+    static func contains(_ word: String, alsoIn language: String? = nil) -> Bool {
         guard let script = script(of: word) else { return true }
-        let judges = dictionaries(writtenIn: script)
+        let judges = dictionaries(writtenIn: script, alsoIn: language)
         guard !judges.isEmpty else { return true }
         let checker = NSSpellChecker.shared
         return judges.contains { language in
@@ -32,9 +37,10 @@ enum KnownWords {
     }
 
     /// The spelling dictionaries for the languages the Mac is set to, among
-    /// those written in `script`.
-    private static func dictionaries(writtenIn script: String) -> [String] {
-        let own = Set(Locale.preferredLanguages.compactMap { Locale.Language(identifier: $0).languageCode?.identifier })
+    /// those written in `script`, and the ones for `language`.
+    private static func dictionaries(writtenIn script: String, alsoIn language: String?) -> [String] {
+        let own = Set((Locale.preferredLanguages + [language].compactMap { $0 })
+            .compactMap { Locale.Language(identifier: $0).languageCode?.identifier })
         return NSSpellChecker.shared.availableLanguages.filter { identifier in
             let language = Locale.Language(identifier: identifier)
             guard let code = language.languageCode?.identifier, own.contains(code) else { return false }
@@ -54,5 +60,22 @@ enum KnownWords {
             }
         }
         return scripts.count == 1 ? scripts.first : nil
+    }
+}
+
+extension VocabularySpelling {
+    /// `transcript` with the listed words spelled as listed, judged by the
+    /// dictionaries of the user's languages and of the text's own.
+    nonisolated static func applied(_ vocabulary: [String], to transcript: TimedTranscript) async -> TimedTranscript {
+        let text = transcript.text
+        let matches = matches(of: vocabulary, in: text)
+        guard !matches.isEmpty else { return transcript }
+        let language = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
+        let words = Set(matches.flatMap { $0.pieces + [$0.joined] })
+        let known = await MainActor.run { words.filter { KnownWords.contains($0, alsoIn: language) } }
+        return TimedTranscript(
+            text: apply(matches, to: text, knownWords: known),
+            pauses: transcript.pauses.map { pauses($0, applying: matches, to: text, knownWords: known) }
+        )
     }
 }

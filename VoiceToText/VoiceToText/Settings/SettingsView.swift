@@ -490,7 +490,8 @@ struct HotkeyPane: View {
     /// the right; a press then downloads it or asks for the key, as it would
     /// for the dictation model.
     private var secondModelSections: [DropdownSection<String>] {
-        DropdownSection<String>.models(ModelCatalog.all, value: \.id) { model in
+        let models = ModelCatalog.choices(keeping: store.secondModelId)
+        return DropdownSection<String>.models(models, value: \.id) { model in
             switch registry.readiness(for: model.id) {
             case .installed: return nil
             case .preparing: return "Downloading"
@@ -502,7 +503,7 @@ struct HotkeyPane: View {
     /// What a newly set second shortcut dictates with.
     private var defaultSecondModelId: String? {
         SecondShortcutModel.defaultModelID(
-            candidates: ModelCatalog.all.map {
+            candidates: ModelCatalog.all.filter(\.isOffered).map {
                 SecondShortcutModel.Candidate(id: $0.id, isReady: registry.readiness(for: $0.id).isInstalled)
             },
             activeModelID: registry.activeModelId

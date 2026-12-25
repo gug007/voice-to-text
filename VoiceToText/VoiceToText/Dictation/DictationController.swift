@@ -347,9 +347,8 @@ final class DictationController {
 
     /// Whether the HUD is showing something the user can still act on with
     /// the session idle: a discard's Undo, a one-line notice, or a failure
-    /// card. A modal from elsewhere (the update prompt) would block clicks on
-    /// it — and a discard's Undo lapses on a timer that keeps running under
-    /// the modal, taking the audio with it.
+    /// card. The update card stays away meanwhile, and an update that installs
+    /// by itself waits: quitting would take a discard's audio with it.
     var isHoldingUserAttention: Bool {
         if case .error = state { return true }
         return discardedRecording != nil || discardedReview != nil || transientNotice != nil
@@ -1147,6 +1146,15 @@ final class DictationController {
         pendingHistoryIDs.removeAll()
     }
 
+    /// Files what the review card is about to paste or copy, if the user
+    /// changed it there. Before delivery, so a paste that fails or lands
+    /// nowhere still leaves the words in History. After a Resume the joined
+    /// text goes on the last take, the newest row.
+    private func keepEditedText(_ text: String) {
+        guard let id = deliveryHistoryIDs.last else { return }
+        RecordingHistoryStore.shared.keepEditedText(text, entryID: id)
+    }
+
     /// Retracts (deletes) the current review session's saved takes at once,
     /// for a session that ends with no review to undo back to — a cancelled
     /// transcription, a dismissed failure. A cancelled review goes through
@@ -1694,6 +1702,7 @@ final class DictationController {
 
         // A Resume carries on with the take's own model.
         if resumeContext == nil {
+            ModelRegistry.shared.moveOffClosedModels()
             takeModelOverride = nil
             if modelSource == .secondShortcut {
                 // Never the dictation model in its place: a missing one is reported.
@@ -2559,7 +2568,7 @@ final class DictationController {
         Task { await runTranscriptionPipeline(samples: samples, skipSpeechGate: skipSpeechGate, model: model) }
     }
 
-    /// Whether History's "Transcribe with…" is already running on the row
+    /// Whether History's "Transcribe with…" already has the row
     /// this take's Retry would fill. It refuses a row a card holds, but one
     /// it started on first — before a discarded review's Undo put the card
     /// back — is still running: a second request would bill twice, and if
@@ -2571,7 +2580,7 @@ final class DictationController {
     /// Return and "Transcribe on Mac" otherwise just do nothing for as long
     /// as the regeneration — perhaps a model download — runs.
     private func heldTakeIsRegenerating() -> Bool {
-        guard let id = takeHistoryRow?.id, TranscriptRegenerator.shared.activeID == id else { return false }
+        guard let id = takeHistoryRow?.id, TranscriptRegenerator.shared.queue.phase(of: id) != nil else { return false }
         AppLog.dictation.notice("Retry skipped; History is already transcribing this take's row")
         let notice = "History is already transcribing this recording."
         let hud = LiveHUDState.shared
@@ -2882,6 +2891,7 @@ final class DictationController {
             state = .delivering
             LiveHUDPanel.shared.hide()
             await deliver(text: processed, path: .direct, modifierWait: nil)
+            announceClosedModels()
         }
     }
 
@@ -3024,6 +3034,7 @@ final class DictationController {
         // only a model already here helps.
         var fallback: DictationTakePolicy.LocalFallback?
         let offersDictationSwitch = takeModelOverride == nil
+        let replacement = model.retirement.flatMap { ModelCatalog.model(for: $0.replacementID) }
         let actions = DictationTakePolicy.failureCard(
             failure: failure,
             local: {
@@ -3034,7 +3045,8 @@ final class DictationController {
                 return fallback
             },
             isRepeatRefusal: isRepeatRefusal,
-            offersDictationSwitch: offersDictationSwitch
+            offersDictationSwitch: offersDictationSwitch,
+            replacement: replacement.map { ($0.id, $0.sectionedDisplayName) }
         )
         let provider = model.backend.cloudProvider?.displayName
 
@@ -3155,7 +3167,9 @@ final class DictationController {
     /// promises. The models on this Mac run the take once, as its override;
     /// the dictation model doesn't change. "Use for Dictation" is the one
     /// button that does change it, remembering the cloud model so the Models
-    /// pane can switch back, and then runs the take on it too.
+    /// pane can switch back, and then runs the take on it too. "Use <model>"
+    /// replaces a closed model wherever it was chosen: there is no going back
+    /// to it.
     private func runCardAction(_ action: DictationTakePolicy.CardAction, failedModel: ModelDescriptor) {
         switch action {
         case .retry:
@@ -3170,6 +3184,19 @@ final class DictationController {
             AppLog.dictation.notice("Dictation model switched to \(id, privacy: .public) from \(failedModel.id, privacy: .public), out of credit")
             ModelRegistry.shared.useForDictation(id, switchingFrom: failedModel.id)
             retryFailedTake(using: local)
+        case .useReplacement(let id, _):
+            guard let replacement = ModelCatalog.model(for: id) else { return }
+            ModelRegistry.shared.moveOffClosedModels(refusedId: failedModel.id)
+            // The button just said it.
+            ModelRegistry.shared.markClosedModelNoticeAnnounced()
+            // A later Resume runs on the take's own model, which is gone.
+            if let take = takeModelOverride, take.model.id == failedModel.id {
+                takeModelOverride = RetryModelOverride(
+                    model: replacement,
+                    chosenOverModelID: ModelRegistry.shared.activeModel?.id
+                )
+            }
+            retryFailedTake(using: replacement)
         case .chooseModel:
             WindowOpener.shared.showMain(section: .models)
         case .checkAPIKey:
@@ -3725,15 +3752,7 @@ final class DictationController {
 
     private func confirmPaste() {
         guard case .reviewing = state else { return }
-        cancelReviewAction()
-        lastFailedSamples = nil
-        retryModelOverride = nil
-        takeHistoryRow = nil
-        // The user kept this dictation — its takes stay in History.
-        commitPendingHistory()
-        let edited = LiveHUDPanel.shared.currentReviewText
-        let proposal = proposeCorrections(keeping: edited)
-        removeReviewEscMonitor()
+        let (edited, proposal) = finishReview()
         // Out of `.reviewing` now, not when delivery finishes: everything
         // that can confirm a paste (the hotkey, Return, the Paste button, the
         // menu, a URL toggle) is gated on `.reviewing`, and delivery is about
@@ -3748,6 +3767,7 @@ final class DictationController {
             await self?.deliver(text: edited, path: .review, modifierWait: modifierWait)
             // Only once the paste has landed.
             self?.askAboutCorrections(proposal)
+            self?.announceClosedModels()
         }
     }
 
@@ -3756,14 +3776,7 @@ final class DictationController {
     /// stay in History, nothing is held for Undo.
     private func copyReview() {
         guard case .reviewing = state else { return }
-        cancelReviewAction()
-        lastFailedSamples = nil
-        retryModelOverride = nil
-        takeHistoryRow = nil
-        commitPendingHistory()
-        let edited = LiveHUDPanel.shared.currentReviewText
-        let proposal = proposeCorrections(keeping: edited)
-        removeReviewEscMonitor()
+        let (edited, proposal) = finishReview()
         pasteTarget = nil
         state = .idle
         guard !edited.isEmpty else {
@@ -3775,6 +3788,22 @@ final class DictationController {
         showTransientNotice("Copied to clipboard", for: Self.copiedNoticeDuration, action: nil, then: { [weak self] in
             self?.askAboutCorrections(proposal)
         })
+    }
+
+    /// What every way of keeping a reviewed dictation starts with. Returns the
+    /// text as the user left it, and the corrections to ask about after.
+    private func finishReview() -> (text: String, proposal: TermCorrectionLearner.Outcome?) {
+        cancelReviewAction()
+        lastFailedSamples = nil
+        retryModelOverride = nil
+        takeHistoryRow = nil
+        // The user kept this dictation — its takes stay in History.
+        commitPendingHistory()
+        let edited = LiveHUDPanel.shared.currentReviewText
+        keepEditedText(edited)
+        let proposal = proposeCorrections(keeping: edited)
+        removeReviewEscMonitor()
+        return (edited, proposal)
     }
 
     // MARK: - Corrections
@@ -3807,6 +3836,23 @@ final class DictationController {
             for: Self.correctionQuestionDuration,
             action: (title: proposal.button, run: { [weak self] in self?.acceptCorrections(proposal) }),
             then: nil
+        )
+    }
+
+    /// Says once, after a dictation, that a model closed and what runs in its
+    /// place. The Models pane keeps the whole notice. Waits for the next take
+    /// when the card is busy or already asking something.
+    private func announceClosedModels() {
+        guard cardIsFree, transientNotice == nil,
+              let notice = ModelRegistry.shared.visibleClosedModelNotice, !notice.isAnnounced,
+              let line = ClosingModelCopy.announcement(notice) else { return }
+        ModelRegistry.shared.markClosedModelNoticeAnnounced()
+        showTransientNotice(
+            line,
+            for: Self.correctionQuestionDuration,
+            action: (title: ClosingModelCopy.announcementButton, run: {
+                WindowOpener.shared.showMain(section: .models)
+            })
         )
     }
 

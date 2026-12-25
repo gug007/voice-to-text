@@ -6,6 +6,14 @@ typealias PrepareProgress = @Sendable (_ fraction: Double, _ message: String) ->
 /// requests. `current` is 1-based.
 typealias TranscribeProgress = @Sendable (_ current: Int, _ total: Int) -> Void
 
+/// A transcript with what the engine knows of the silences in it.
+nonisolated struct TimedTranscript: Sendable {
+    let text: String
+    /// Seconds of silence after each word but the last; nil from an engine
+    /// that doesn't time words.
+    var pauses: [Double]?
+}
+
 protocol TranscriptionEngine: AnyObject, Sendable {
     var modelId: String { get }
     var isReady: Bool { get async }
@@ -19,6 +27,13 @@ protocol TranscriptionEngine: AnyObject, Sendable {
         contextPrompt: String?,
         progress: TranscribeProgress?
     ) async throws -> String
+    /// `transcribe` for a conversation, whose text is laid out by its pauses.
+    /// The words are the same.
+    func transcribeTimed(
+        samples: [Float],
+        contextPrompt: String?,
+        progress: TranscribeProgress?
+    ) async throws -> TimedTranscript
     /// True when the engine splits an over-long input into model-sized requests
     /// itself (and carries its own cross-request context). Callers that would
     /// otherwise pre-chunk — like `MeetingTranscriber` — must hand such engines
@@ -34,6 +49,14 @@ protocol TranscriptionEngine: AnyObject, Sendable {
 extension TranscriptionEngine {
     var chunksInternally: Bool { false }
     var usesContextPrompt: Bool { true }
+
+    func transcribeTimed(
+        samples: [Float],
+        contextPrompt: String?,
+        progress: TranscribeProgress?
+    ) async throws -> TimedTranscript {
+        TimedTranscript(text: try await transcribe(samples: samples, contextPrompt: contextPrompt, progress: progress))
+    }
 
     func transcribe(samples: [Float]) async throws -> String {
         try await transcribe(samples: samples, contextPrompt: nil, progress: nil)

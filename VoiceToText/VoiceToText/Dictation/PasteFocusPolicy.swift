@@ -6,7 +6,7 @@ import Foundation
 /// forget: if *we* are the active app when it lands, it reaches our own process
 /// — which has no text field to put it in — and is dropped without a trace. The
 /// clipboard restore then runs on schedule and the transcript is gone from the
-/// clipboard (History keeps the raw take, not the review card's edits).
+/// clipboard (History, when it is on, is then the only place that has it).
 /// That is the one reproduced way to get "the card closed and nothing was
 /// pasted", and it needs nothing more exotic than an update alert or a Settings
 /// window having activated us — during the dictation, or before it started.

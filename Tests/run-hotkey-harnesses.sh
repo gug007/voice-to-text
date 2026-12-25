@@ -15,6 +15,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/MeetingHotkeyPolicy.swift \
+  VoiceToText/VoiceToText/Meetings/ConversationWork.swift \
   Tests/MeetingHotkeyPolicyHarness.swift \
   -o "$TMPDIR/meeting-hotkey-policy-harness"
 "$TMPDIR/meeting-hotkey-policy-harness"
@@ -176,6 +177,16 @@ swiftc -parse-as-library \
 "$TMPDIR/recording-history-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Engine/TranscriptionEngine.swift \
+  VoiceToText/VoiceToText/Output/TermCorrection.swift \
+  VoiceToText/VoiceToText/Output/TranscriptPostProcessor.swift \
+  VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
+  VoiceToText/VoiceToText/Meetings/TranscriptParagraphs.swift \
+  Tests/TranscriptParagraphsHarness.swift \
+  -o "$TMPDIR/transcript-paragraphs-harness"
+"$TMPDIR/transcript-paragraphs-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
   VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
   VoiceToText/VoiceToText/History/HistoryIndexCodec.swift \
@@ -240,10 +251,18 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/Audio/WAVEncoder.swift \
   VoiceToText/VoiceToText/Audio/StreamingWAVWriter.swift \
   VoiceToText/VoiceToText/Support/AppConstants.swift \
+  VoiceToText/VoiceToText/Support/AppLogger.swift \
+  VoiceToText/VoiceToText/Audio/AudioTrackMix.swift \
   VoiceToText/VoiceToText/Audio/AudioFileExtractor.swift \
   Tests/AudioFileExtractorHarness.swift \
   -o "$TMPDIR/audio-file-extractor-harness"
 "$TMPDIR/audio-file-extractor-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Audio/AudioTrackMix.swift \
+  Tests/AudioTrackMixHarness.swift \
+  -o "$TMPDIR/audio-track-mix-harness"
+"$TMPDIR/audio-track-mix-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Engine/TranscriptionEngine.swift \
@@ -285,6 +304,8 @@ swiftc -parse-as-library \
 "$TMPDIR/conversation-model-resolver-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Engine/OpenAIModelCapabilities.swift \
+  VoiceToText/VoiceToText/Engine/VocabularyHint.swift \
   VoiceToText/VoiceToText/Engine/WhisperKitSupport.swift \
   Tests/WhisperKitSupportHarness.swift \
   -o "$TMPDIR/whisperkit-support-harness"
@@ -433,6 +454,12 @@ swiftc -parse-as-library \
 "$TMPDIR/parakeet-support-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Engine/VocabularySpelling.swift \
+  Tests/VocabularySpellingHarness.swift \
+  -o "$TMPDIR/vocabulary-spelling-harness"
+"$TMPDIR/vocabulary-spelling-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
   VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
   VoiceToText/VoiceToText/History/HistorySearch.swift \
@@ -463,6 +490,7 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
   VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
   VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
+  VoiceToText/VoiceToText/History/ImportedFileName.swift \
   VoiceToText/VoiceToText/History/TranscriptExport.swift \
   Tests/TranscriptExportHarness.swift \
   -o "$TMPDIR/transcript-export-harness"
@@ -474,6 +502,19 @@ swiftc -parse-as-library \
   Tests/UpdateCheckPolicyHarness.swift \
   -o "$TMPDIR/update-check-policy-harness"
 "$TMPDIR/update-check-policy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/UpdateEligibility.swift \
+  VoiceToText/VoiceToText/Support/InstallLocationPolicy.swift \
+  Tests/InstallLocationPolicyHarness.swift \
+  -o "$TMPDIR/install-location-policy-harness"
+"$TMPDIR/install-location-policy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/BundleInstaller.swift \
+  Tests/BundleInstallerHarness.swift \
+  -o "$TMPDIR/bundle-installer-harness"
+"$TMPDIR/bundle-installer-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Support/ScheduledInstallPolicy.swift \
@@ -600,10 +641,22 @@ swiftc -parse-as-library \
 "$TMPDIR/conversation-discard-policy-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/MicrophoneContinuity.swift \
+  Tests/MicrophoneContinuityHarness.swift \
+  -o "$TMPDIR/microphone-continuity-harness"
+"$TMPDIR/microphone-continuity-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/HistoryPlayback.swift \
   Tests/HistoryPlaybackHarness.swift \
   -o "$TMPDIR/history-playback-harness"
 "$TMPDIR/history-playback-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/PlaybackMemory.swift \
+  Tests/PlaybackMemoryHarness.swift \
+  -o "$TMPDIR/playback-memory-harness"
+"$TMPDIR/playback-memory-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
@@ -652,6 +705,32 @@ swiftc -parse-as-library \
 "$TMPDIR/microphone-input-harness"
 
 swiftc -parse-as-library \
+  Mobile/VoiceToTextMobile/Model/SharedFile.swift \
+  Tests/SharedFileHarness.swift \
+  -o "$TMPDIR/shared-file-harness"
+"$TMPDIR/shared-file-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  Mobile/VoiceToTextMobile/Model/PendingWork.swift \
+  Tests/PendingWorkHarness.swift \
+  -o "$TMPDIR/pending-work-harness"
+"$TMPDIR/pending-work-harness"
+
+swiftc -parse-as-library \
+  Mobile/VoiceToTextMobile/Model/ModelBackup.swift \
+  Tests/ModelBackupHarness.swift \
+  -o "$TMPDIR/model-backup-harness"
+"$TMPDIR/model-backup-harness"
+
+swiftc -parse-as-library \
+  Mobile/VoiceToTextMobile/Model/MacAudioCache.swift \
+  Tests/MacAudioCacheHarness.swift \
+  -o "$TMPDIR/mac-audio-cache-harness"
+"$TMPDIR/mac-audio-cache-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Support/ReleaseNotes.swift \
   Tests/ReleaseNotesHarness.swift \
   -o "$TMPDIR/release-notes-harness"
@@ -670,3 +749,21 @@ swiftc -parse-as-library \
   Tests/SettingsIndexHarness.swift \
   -o "$TMPDIR/settings-index-harness"
 "$TMPDIR/settings-index-harness"
+
+sed '/^enum ModelReadiness/,$d' VoiceToText/VoiceToText/Engine/ModelRegistry.swift > "$TMPDIR/ModelCatalog.swift"
+swiftc -parse-as-library \
+  "$TMPDIR/ModelCatalog.swift" \
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift \
+  VoiceToText/VoiceToText/Engine/ConversationModelResolver.swift \
+  VoiceToText/VoiceToText/Engine/ModelQualityScore.swift \
+  VoiceToText/VoiceToText/Engine/ModelRetirement.swift \
+  VoiceToText/VoiceToText/Engine/ClosingModelCopy.swift \
+  Tests/ModelRetirementHarness.swift \
+  -o "$TMPDIR/model-retirement-harness"
+"$TMPDIR/model-retirement-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/TranscriptQueue.swift \
+  Tests/TranscriptQueueHarness.swift \
+  -o "$TMPDIR/transcript-queue-harness"
+"$TMPDIR/transcript-queue-harness"

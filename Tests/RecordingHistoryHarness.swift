@@ -24,7 +24,10 @@ private func makeEntry(
     originalAudio: RecordingHistoryEntry.OriginalAudio? = nil,
     markers: [Double]? = nil,
     videoFileName: String? = nil,
-    pastedInto: RecordingHistoryEntry.PasteDestination? = nil
+    pastedInto: RecordingHistoryEntry.PasteDestination? = nil,
+    sourceFileName: String? = nil,
+    audioRemoved: Bool? = nil,
+    isEdited: Bool? = nil
 ) -> RecordingHistoryEntry {
     RecordingHistoryEntry(
         id: id,
@@ -45,13 +48,18 @@ private func makeEntry(
         originalAudio: originalAudio,
         markers: markers,
         videoFileName: videoFileName,
-        pastedInto: pastedInto
+        pastedInto: pastedInto,
+        sourceFileName: sourceFileName,
+        audioRemoved: audioRemoved,
+        isEdited: isEdited
     )
 }
 
-/// Mirrors `RecordingHistoryStore.maxEntries`; the store itself is main-actor,
-/// filesystem-bound code this harness doesn't compile.
+/// Mirror `RecordingHistoryStore.maxEntriesWithAudio` and `maxTextOnlyEntries`;
+/// the store itself is main-actor, filesystem-bound code this harness doesn't
+/// compile.
 private let cap = 200
+private let textCap = 1_000
 
 private let sampleSummary = TranscriptSummary(
     text: "They agreed to ship on Friday.",
@@ -82,13 +90,15 @@ private let failedStatus = RecordingHistoryEntry.Status(
 )
 
 /// What `RecordingHistoryStore.insert` does to the visible list: prepend the
-/// new entry, then prune, sparing the entries a job is working on.
+/// new entry, then prune, sparing the entries a job is working on. With no room
+/// for text-only rows, so what the first cap lets go of comes back as removed;
+/// the cases for the second say so.
 private func inserting(
     _ entry: RecordingHistoryEntry,
     into library: [RecordingHistoryEntry],
     pinned: Set<UUID> = []
 ) -> RecordingHistoryPruner.Outcome {
-    RecordingHistoryPruner.prune([entry] + library, maxUnprotected: cap, pinned: pinned)
+    RecordingHistoryPruner.prune([entry] + library, maxWithAudio: cap, maxTextOnly: 0, pinned: pinned)
 }
 
 /// Inserts `count` plain dictations, one at a time, each newer than the last,
@@ -149,9 +159,25 @@ struct RecordingHistoryHarness {
         try keptFilesSurviveEveryEdit()
         try theAppPastedIntoSurvivesEveryEditAndRoundTrips()
         try markersSurviveEveryEditAndRoundTrip()
+        try fileNameRemovedAudioAndEditedSurviveEveryEdit()
+        try anEditedTakeKeepsBothTexts()
+        try onlyARealEditIsKept()
+        try editingAgainReplacesTheEdit()
+        try editsStayMarkedAsVersionsComeAndGo()
+        try versionsAreNamedForWhoWroteThem()
         try removingTheOriginalKeepsEverythingElse()
         try removingTheVideoKeepsEverythingElse()
         try prunedEntryTakesItsOriginalWithIt()
+        try pastTheAudioCapOnlyTheAudioGoes()
+        try textOnlyRowsHaveACapOfTheirOwn()
+        try starringATextOnlyRowKeepsIt()
+        try whatIsProtectedOrInUseKeepsItsAudio()
+        try aRowWithoutItsAudioKeepsItsWords()
+        try launchKeepsTextOnlyRowsAndPrunesLikeAnInsert()
+        try undoPutsBackOnlyWhatWasRemoved()
+        try undoNeverReplacesSomethingNewer()
+        try undoPutsAResultBackInItsPlace()
+        try undoPutsAVersionBackInItsPlace()
         try joinsMeetingPiecesDroppingEmpties()
         try joinTrimsEachPiece()
         print("Recording history harness passed")
@@ -292,6 +318,148 @@ struct RecordingHistoryHarness {
         try expect(!plain.contains("pastedInto"), "a take that wasn't pasted writes no key")
     }
 
+    /// The file's name is written once and removed audio never comes back, so
+    /// every edit keeps both. The edited mark belongs to the text: only a new
+    /// text clears it.
+    private static func fileNameRemovedAudioAndEditedSurviveEveryEdit() throws {
+        let entry = makeEntry(
+            offset: 1, transcript: "mine", originalAudio: original,
+            sourceFileName: "Interview 3.m4a", audioRemoved: true, isEdited: true
+        )
+        let failed = makeEntry(
+            offset: 2,
+            transcript: RecordingHistoryEntry.placeholderTranscript,
+            status: .init(kind: .failed, message: "no key"),
+            sourceFileName: "Interview 3.m4a",
+            audioRemoved: true
+        )
+        let regenerated = TranscriptEditor.addingRegeneration(
+            to: entry, transcript: "again", modelId: "m", modelName: "M", newAlternateID: UUID()
+        )
+        let sameText: [(String, RecordingHistoryEntry?)] = [
+            ("updatingSpeakerNames", entry.updatingSpeakerNames(["Speaker 1": "Kara"])),
+            ("updatingFavorite", entry.updatingFavorite(true)),
+            ("updatingSummary", entry.updatingSummary(sampleSummary)),
+            ("updatingActionItems", entry.updatingActionItems(sampleActionItems)),
+            ("updatingCustomInsights", entry.updatingCustomInsights([sampleCustomInsight])),
+            ("updatingUnprotectedAt", entry.updatingUnprotectedAt(Date())),
+            ("updatingVideo", entry.updatingVideo(fileName: "x.mp4")),
+            ("updatingPastedInto", entry.updatingPastedInto(.init(bundleID: "com.apple.Notes", name: "Notes"))),
+            ("removingOriginalAudio", entry.removingOriginalAudio()),
+            ("removingAudio", entry.removingAudio()),
+            ("stampingLostProtection", RecordingHistoryPruner.stampingLostProtection(
+                from: entry.updatingFavorite(true), to: entry.updatingFavorite(false), at: Date()
+            )),
+            ("removing active variant", TranscriptEditor.removing(variantID: regenerated.id, from: regenerated)),
+        ]
+        let newText: [(String, RecordingHistoryEntry?)] = [
+            ("updatingTranscripts", entry.updatingTranscripts(transcript: "t2", modelId: nil, modelName: nil, alternates: nil)),
+            ("addingRegeneration", regenerated),
+            ("resolvingPlaceholder", failed.resolvingPlaceholder(transcript: "real", modelId: nil, modelName: nil)),
+            ("updatingStatus", failed.updatingStatus(.init(kind: .failed, message: "other"))),
+        ]
+        for (name, edited) in sameText + newText {
+            try expect(edited?.sourceFileName == "Interview 3.m4a", "\(name) keeps the file's name")
+            try expect(edited?.isTextOnly == true, "\(name) keeps the audio marked as removed")
+        }
+        for (name, edited) in sameText {
+            try expect(edited?.transcriptIsEdited == true, "\(name) keeps the edited mark")
+        }
+        for (name, edited) in newText {
+            try expect(edited?.transcriptIsEdited == false, "\(name) writes text nobody edited")
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        try expect(try decoder.decode(RecordingHistoryEntry.self, from: encoder.encode(regenerated)) == regenerated,
+                   "all three round-trip through Codable, the edited mark on an older version too")
+        let plain = String(decoding: try encoder.encode(makeEntry(offset: 3)), as: UTF8.self)
+        for key in ["sourceFileName", "audioRemoved", "isEdited"] {
+            try expect(!plain.contains(key), "an ordinary take writes no \(key) key")
+        }
+        let legacy = #"{"id":"0D9C8B7A-6F5E-4D3C-8B2A-190817161514","createdAt":"2026-01-01T00:00:00Z","transcript":"t","audioFileName":"a.wav","durationSeconds":1,"sampleRate":16000,"alternates":[{"id":"0D9C8B7A-6F5E-4D3C-8B2A-190817161515","text":"older"}]}"#
+        let old = try decoder.decode(RecordingHistoryEntry.self, from: Data(legacy.utf8))
+        try expect(old.sourceFileName == nil && !old.isTextOnly && !old.transcriptIsEdited, "an older row decodes without them")
+        try expect(old.alternates?.count == 1 && old.alternates?.first?.isEdited == nil, "and so do its other versions")
+    }
+
+    // MARK: - Edited text
+
+    private static func anEditedTakeKeepsBothTexts() throws {
+        let entry = makeEntry(offset: 1, transcript: "so um thursday", isFavorite: true)
+        let originalID = UUID()
+        guard let kept = TranscriptEditor.keepingEdit("  Can we do Thursday?\n", of: entry, newAlternateID: originalID) else {
+            throw RecordingHistoryHarnessFailure(description: "an edited take is kept")
+        }
+        try expect(kept.transcript == "Can we do Thursday?", "the user's text is current, trimmed as History stores text")
+        try expect(kept.transcriptIsEdited, "and marked as edited")
+        try expect(kept.alternates == [TranscriptVariant(id: originalID, text: "so um thursday", modelId: "parakeet", modelName: "Parakeet")],
+                   "the model's text stays under it, credited to the model")
+        try expect(kept.modelId == "parakeet", "the row still knows what heard the audio")
+        try expect(kept.isFavorited && kept.audioFileName == entry.audioFileName, "nothing else changes")
+        let restored = TranscriptEditor.removing(variantID: entry.id, from: kept)
+        try expect(restored == entry, "removing the edit gives the take back as it was")
+    }
+
+    private static func onlyARealEditIsKept() throws {
+        let entry = makeEntry(offset: 1, transcript: "hello there")
+        func keeps(_ text: String, _ entry: RecordingHistoryEntry) -> Bool {
+            TranscriptEditor.keepingEdit(text, of: entry, newAlternateID: UUID()) != nil
+        }
+        try expect(!keeps("hello there", entry), "text pasted as it was heard is no edit")
+        try expect(!keeps("\n hello there ", entry), "nor are spaces around it")
+        try expect(!keeps(" \n", entry), "an emptied card keeps nothing")
+        try expect(keeps("Hello there", entry), "one letter is an edit")
+
+        let again = TranscriptEditor.addingRegeneration(
+            to: entry, transcript: "hello their", modelId: "m", modelName: "M", newAlternateID: UUID()
+        )
+        try expect(!keeps("hello there", again), "after Transcribe Again meanwhile, the card's untouched text is still a model's")
+        let waiting = makeEntry(offset: 1, transcript: RecordingHistoryEntry.placeholderTranscript, status: .savedForLater)
+        try expect(!keeps("typed", waiting), "a take still waiting for its transcript keeps waiting")
+    }
+
+    private static func editingAgainReplacesTheEdit() throws {
+        let entry = makeEntry(offset: 1, transcript: "one")
+        let first = TranscriptEditor.keepingEdit("two", of: entry, newAlternateID: UUID()) ?? entry
+        let second = TranscriptEditor.keepingEdit("three", of: first, newAlternateID: UUID()) ?? first
+        try expect(second.transcriptVariants.map(\.text) == ["three", "one"], "the second edit takes the first one's place")
+        try expect(second.transcriptIsEdited, "and is still an edit")
+        try expect(TranscriptEditor.keepingEdit("two", of: first, newAlternateID: UUID()) == nil, "pasting the same text again changes nothing")
+    }
+
+    private static func editsStayMarkedAsVersionsComeAndGo() throws {
+        let entry = makeEntry(offset: 1, transcript: "heard")
+        let edited = TranscriptEditor.keepingEdit("Mine.", of: entry, newAlternateID: UUID()) ?? entry
+        let again = TranscriptEditor.addingRegeneration(
+            to: edited, transcript: "heard again", modelId: "whisper", modelName: "Whisper", newAlternateID: UUID()
+        )
+        try expect(again.transcriptVariants.map(\.text) == ["heard again", "Mine.", "heard"], "Transcribe Again adds a version on top")
+        try expect(again.transcriptVariants.map { $0.isEdited ?? false } == [false, true, false], "only the user's is an edit")
+        let back = TranscriptEditor.removing(variantID: again.id, from: again)
+        try expect(back.transcript == "Mine." && back.transcriptIsEdited, "removing it brings the edit back, still marked")
+    }
+
+    private static func versionsAreNamedForWhoWroteThem() throws {
+        func titles(_ entry: RecordingHistoryEntry) -> [String] {
+            entry.transcriptVariants.map { TranscriptEditor.title(of: $0, in: entry) }
+        }
+        let entry = makeEntry(offset: 1, transcript: "heard")
+        try expect(titles(entry) == ["Parakeet"], "a take is its model's")
+        let edited = TranscriptEditor.keepingEdit("Mine.", of: entry, newAlternateID: UUID()) ?? entry
+        try expect(titles(edited) == ["Edited", "Original transcript · Parakeet"], "an edit names no model")
+        let again = TranscriptEditor.addingRegeneration(
+            to: edited, transcript: "heard again", modelId: "whisper", modelName: "Whisper", newAlternateID: UUID()
+        )
+        try expect(titles(again) == ["Whisper", "Edited", "Original transcript · Parakeet"], "nor once it is an older version")
+        let withoutEdit = TranscriptEditor.removing(variantID: again.transcriptVariants[1].id, from: again)
+        try expect(titles(withoutEdit) == ["Whisper", "Parakeet"], "without the edit there is no original")
+        let unnamed = entry.updatingTranscripts(transcript: "heard", modelId: nil, modelName: nil, alternates: nil)
+        try expect(titles(unnamed) == ["Transcript"], "a take from before models were recorded")
+    }
+
     private static func removingTheVideoKeepsEverythingElse() throws {
         let entry = makeEntry(
             offset: 1, source: .meeting, isFavorite: true, summary: sampleSummary,
@@ -321,10 +489,255 @@ struct RecordingHistoryHarness {
 
     private static func prunedEntryTakesItsOriginalWithIt() throws {
         let old = makeEntry(offset: 1, originalAudio: original, videoFileName: "x.mp4")
-        let outcome = RecordingHistoryPruner.prune([old, makeEntry(offset: 2)], maxUnprotected: 1, pinned: [])
+        let outcome = RecordingHistoryPruner.prune([old, makeEntry(offset: 2)], maxWithAudio: 1, maxTextOnly: 0, pinned: [])
         try expect(outcome.removed == [old], "the oldest plain entry is pruned")
         try expect(outcome.removed.flatMap(\.audioFileNames).contains("x-original.wav"), "and its original's file with it")
         try expect(outcome.removed.flatMap(\.audioFileNames).contains("x.mp4"), "and its screen video's")
+    }
+
+    // MARK: Text-only rows
+
+    private static func pruning(_ entries: [RecordingHistoryEntry], pinned: Set<UUID> = []) -> RecordingHistoryPruner.Outcome {
+        RecordingHistoryPruner.prune(entries, maxWithAudio: cap, maxTextOnly: textCap, pinned: pinned)
+    }
+
+    private static func dictations(_ offsets: ClosedRange<Int>) -> [RecordingHistoryEntry] {
+        offsets.reversed().map { makeEntry(offset: TimeInterval($0), transcript: "words \($0)") }
+    }
+
+    private static func pastTheAudioCapOnlyTheAudioGoes() throws {
+        let full = dictations(1...cap)
+        let untouched = pruning(full)
+        try expect(untouched.kept == full, "a library at the cap is left as it is")
+        try expect(untouched.unusedFileNames.isEmpty && untouched.madeTextOnly.isEmpty, "and no file is let go")
+
+        let app = RecordingHistoryEntry.PasteDestination(bundleID: "com.apple.Notes", name: "Notes")
+        let oldest = makeEntry(offset: 0, transcript: "the oldest words", originalAudio: original, pastedInto: app)
+        let outcome = pruning(full + [oldest])
+        try expect(outcome.removed.isEmpty, "the row past the cap stays")
+        try expect(outcome.kept.dropLast() == full[...], "the newest \(cap) keep everything")
+        guard let kept = outcome.kept.last else { return }
+        try expect(kept.id == oldest.id && kept.isTextOnly, "the oldest is text only")
+        try expect(kept.transcript == "the oldest words" && kept.pastedInto == app && kept.modelName == "Parakeet",
+                   "with its words, its app and its model")
+        try expect(outcome.madeTextOnly == [oldest], "and is handed back as it was")
+        try expect(outcome.unusedFileNames == oldest.audioFileNames, "for its audio and its original to be deleted")
+        try expect(kept.audioFileNames.isEmpty, "a text-only row owns no file")
+        try expect(kept.updatingFavorite(true).isTextOnly, "and an edit doesn't make it look as if it had one")
+
+        let next = pruning([makeEntry(offset: TimeInterval(cap + 1))] + outcome.kept)
+        try expect(next.madeTextOnly.map(\.id) == [full.last!.id], "the next dictation takes one more row's audio")
+        try expect(next.kept.count == cap + 2 && next.removed.isEmpty, "and nobody's words")
+    }
+
+    private static func textOnlyRowsHaveACapOfTheirOwn() throws {
+        let all = dictations(1...(cap + textCap + 5))
+        let outcome = pruning(all.shuffled())
+        try expect(outcome.kept.count == cap + textCap, "both caps full")
+        try expect(outcome.kept.prefix(cap).allSatisfy { !$0.isTextOnly }, "the newest \(cap) have their audio")
+        try expect(outcome.kept.dropFirst(cap).allSatisfy(\.isTextOnly), "the \(textCap) before them their text")
+        try expect(outcome.removed == Array(all.suffix(5)), "the oldest go entirely")
+        try expect(outcome.unusedFileNames.count == textCap + 5, "with every file no row owns any more")
+        try expect(isNewestFirst(outcome.kept), "newest first")
+
+        let next = pruning([makeEntry(offset: 5_000)] + outcome.kept)
+        try expect(next.removed.map(\.id) == [outcome.kept.last!.id], "one more dictation, one row fewer")
+        try expect(next.unusedFileNames.count == 1, "whose audio was long gone: only the newly silent row's file goes")
+    }
+
+    private static func starringATextOnlyRowKeepsIt() throws {
+        let old = makeEntry(offset: 0, transcript: "keep me").removingAudio()
+        let starred = old.updatingFavorite(true)
+        let later = dictations(1...(cap + textCap))
+        let kept = pruning(later + [starred])
+        try expect(kept.kept.contains(starred) && kept.removed.isEmpty, "a starred text-only row is past both caps' reach")
+        try expect(pruning(later + [old]).removed == [old], "without the star it is the one to go")
+
+        let unstarred = RecordingHistoryPruner.stampingLostProtection(
+            from: starred, to: starred.updatingFavorite(false), at: Date(timeIntervalSinceReferenceDate: 9_000)
+        )
+        let after = pruning(later + [unstarred])
+        try expect(after.kept.contains(unstarred), "unstarred, it queues as the newest text-only row")
+        try expect(after.kept.filter { !$0.isTextOnly }.count == cap, "without taking a place from a row with audio")
+    }
+
+    private static func whatIsProtectedOrInUseKeepsItsAudio() throws {
+        let failed = makeEntry(offset: 0.1, transcript: RecordingHistoryEntry.placeholderTranscript, status: failedStatus)
+        let legacy = makeEntry(offset: 0.2, transcript: RecordingHistoryEntry.legacyRecoveredTranscript)
+        let conversation = makeEntry(offset: 0.3, source: .meeting)
+        let busy = makeEntry(offset: 0.4)
+        let old = [busy, conversation, legacy, failed]
+        let outcome = pruning(dictations(1...cap) + old, pinned: [busy.id])
+        try expect(old.allSatisfy(outcome.kept.contains), "waiting for a transcript, a conversation, or in use: kept whole")
+        try expect(outcome.unusedFileNames.isEmpty, "with their files")
+    }
+
+    // MARK: Launch
+
+    private static func aRowWithoutItsAudioKeepsItsWords() throws {
+        func launched(_ entry: RecordingHistoryEntry, onDisk: Set<String>) -> RecordingHistoryEntry? {
+            RecordingHistoryPruner.reconciling(entry) { onDisk.contains($0) }
+        }
+        let real = makeEntry(offset: 1, source: .meeting, summary: sampleSummary, originalAudio: original)
+        try expect(launched(real, onDisk: Set(real.audioFileNames)) == real, "a row with its files is unchanged")
+        let gone = launched(real, onDisk: [])
+        try expect(gone == real, "without them it stays, summary and all")
+        try expect(gone?.audioFileNames == real.audioFileNames,
+                   "still naming them, so files put back play and the sweep leaves them be")
+        try expect(gone?.isTextOnly == false, "and isn't mistaken for a row whose audio the cap removed")
+
+        let waiting = makeEntry(
+            offset: 2, transcript: RecordingHistoryEntry.placeholderTranscript, source: .meeting, status: failedStatus,
+            originalAudio: original
+        )
+        try expect(launched(waiting, onDisk: []) == nil, "with no words and no audio there is nothing to keep")
+        let legacy = makeEntry(offset: 2, transcript: RecordingHistoryEntry.legacyRecoveredTranscript, source: .meeting)
+        try expect(launched(legacy, onDisk: []) == nil, "nor in an older build's")
+        try expect(launched(waiting, onDisk: [waiting.audioFileName]) == waiting, "its audio keeps it")
+        try expect(launched(waiting, onDisk: ["x-original.wav"]) == waiting, "so does its kept original")
+        let videoName = RecordingHistoryEntry.videoFileName(for: waiting.id)
+        try expect(launched(waiting, onDisk: [videoName])?.videoFileName == videoName, "and its screen video, named again")
+
+        let filmed = real.updatingVideo(fileName: RecordingHistoryEntry.videoFileName(for: real.id))
+        try expect(launched(filmed, onDisk: [real.audioFileName]) == real, "a video that is gone only loses the video")
+    }
+
+    private static func launchKeepsTextOnlyRowsAndPrunesLikeAnInsert() throws {
+        let stored = pruning(dictations(1...(cap + 50))).kept
+        let onDisk = Set(stored.flatMap(\.audioFileNames))
+        try expect(onDisk.count == cap, "only the rows with audio have files")
+        let loaded = pruning(stored.compactMap { entry in
+            RecordingHistoryPruner.reconciling(entry) { onDisk.contains($0) }
+        })
+        try expect(loaded.kept == stored, "a relaunch changes nothing")
+        try expect(loaded.removed.isEmpty && loaded.madeTextOnly.isEmpty, "so there is nothing to write or delete")
+
+        // An Undo left the library over the cap when the app quit.
+        let over = pruning(stored + [makeEntry(offset: TimeInterval(cap + 60))])
+        try expect(over.madeTextOnly.count == 1 && over.removed.isEmpty, "launch trims it as the next dictation would")
+    }
+
+    // MARK: Undo of a removed insight or version
+
+    private static func takingOut(
+        _ kind: InsightKind, from entry: RecordingHistoryEntry
+    ) throws -> (entry: RecordingHistoryEntry, piece: RemovedPiece) {
+        guard let taken = TranscriptEditor.takingOut(kind, from: entry) else {
+            throw RecordingHistoryHarnessFailure(description: "\(kind) can be removed")
+        }
+        return taken
+    }
+
+    private static func undoPutsBackOnlyWhatWasRemoved() throws {
+        let ticked = TranscriptActionItems(
+            items: (1...5).map { ActionItem(text: "Task \($0)", isDone: $0 <= 3) },
+            generatedAt: Date(timeIntervalSinceReferenceDate: 0),
+            modelId: "gpt-5.5",
+            sourceDigest: "0123456789abcdef"
+        )
+        let entry = makeEntry(offset: 1, source: .meeting, summary: sampleSummary, actionItems: ticked)
+        for kind in InsightKind.builtIns {
+            let taken = try takingOut(kind, from: entry)
+            try expect(!taken.entry.hasInsight(kind), "\(kind) goes")
+            try expect(TranscriptEditor.restoring(taken.piece, to: taken.entry) == entry, "\(kind) comes back exactly as it was")
+        }
+
+        let taken = try takingOut(.actionItems, from: entry)
+        let changed = taken.entry.updatingFavorite(true).updatingSpeakerNames(["Speaker 1": "Kara"]).updatingSummary(nil)
+        let restored = TranscriptEditor.restoring(taken.piece, to: changed)
+        try expect(restored?.actionItems == ticked, "all five items, three of them ticked")
+        try expect(restored?.isFavorited == true, "a star given meanwhile stays")
+        try expect(restored?.speakerNames == ["Speaker 1": "Kara"], "and so does a name")
+        try expect(restored?.summary == nil, "and nothing else removed comes back with it")
+
+        try expect(TranscriptEditor.takingOut(.summary, from: makeEntry(offset: 1)) == nil, "nothing to remove, nothing to undo")
+    }
+
+    private static func undoNeverReplacesSomethingNewer() throws {
+        let entry = makeEntry(offset: 1, source: .meeting, summary: sampleSummary, actionItems: sampleActionItems)
+        let newer = TranscriptSummary(
+            text: "A newer reading.", generatedAt: Date(timeIntervalSinceReferenceDate: 9), modelId: "m", sourceDigest: "d"
+        )
+        let summary = try takingOut(.summary, from: entry)
+        try expect(TranscriptEditor.restoring(summary.piece, to: summary.entry.updatingSummary(newer)) == nil, "a newer summary stays")
+        let items = try takingOut(.actionItems, from: entry)
+        let newerItems = TranscriptActionItems(
+            items: [], generatedAt: Date(timeIntervalSinceReferenceDate: 9), modelId: "m", sourceDigest: "d"
+        )
+        try expect(TranscriptEditor.restoring(items.piece, to: items.entry.updatingActionItems(newerItems)) == nil, "so does a newer checklist")
+    }
+
+    private static func result(_ title: String) -> CustomInsight {
+        CustomInsight(
+            title: title, instruction: title, text: title,
+            generatedAt: Date(timeIntervalSinceReferenceDate: 0), modelId: "m", sourceDigest: "d"
+        )
+    }
+
+    private static func undoPutsAResultBackInItsPlace() throws {
+        let results = ["new", "mid", "old"].map(result)
+        let entry = makeEntry(offset: 1, customInsights: results)
+        for removed in results {
+            let taken = try takingOut(.custom(removed.id), from: entry)
+            try expect(taken.entry.customInsightList.count == 2, "\(removed.title) goes")
+            try expect(TranscriptEditor.restoring(taken.piece, to: taken.entry) == entry, "\(removed.title) comes back in its place")
+        }
+
+        let mid = try takingOut(.custom(results[1].id), from: makeEntry(offset: 1, customInsights: Array(results.suffix(2))))
+        let arrived = result("arrived")
+        let restored = TranscriptEditor.restoring(mid.piece, to: mid.entry.updatingCustomInsights([arrived, results[2]]))
+        try expect(restored?.customInsightList.map(\.title) == ["arrived", "mid", "old"], "behind one that arrived meanwhile")
+
+        let full = try takingOut(.custom(results[0].id), from: entry)
+        let refilled = full.entry.updatingCustomInsights([arrived] + full.entry.customInsightList)
+        try expect(TranscriptEditor.restoring(full.piece, to: refilled) == nil, "never past the limit on results")
+
+        let only = try takingOut(.custom(results[0].id), from: makeEntry(offset: 1, customInsights: [results[0]]))
+        try expect(only.entry.customInsights == nil, "the last one gone leaves no empty list behind")
+    }
+
+    private static func undoPutsAVersionBackInItsPlace() throws {
+        func version(_ text: String, isEdited: Bool? = nil) -> TranscriptVariant {
+            TranscriptVariant(id: UUID(), text: text, modelId: "id-\(text)", modelName: text, isEdited: isEdited)
+        }
+        let entry = makeEntry(offset: 1).updatingTranscripts(
+            transcript: "current", modelId: "m", modelName: "M",
+            alternates: [version("second", isEdited: true), version("third"), version("fourth")], isEdited: nil
+        )
+        func taking(_ id: UUID) throws -> (entry: RecordingHistoryEntry, piece: RemovedPiece) {
+            guard let taken = TranscriptEditor.takingOut(variantID: id, from: entry, spareID: UUID()) else {
+                throw RecordingHistoryHarnessFailure(description: "a version can be removed")
+            }
+            return taken
+        }
+        func texts(_ entry: RecordingHistoryEntry?) -> [String] { entry?.transcriptVariants.map(\.text) ?? [] }
+
+        for variant in entry.transcriptVariants {
+            let taken = try taking(variant.id)
+            try expect(!texts(taken.entry).contains(variant.text), "\(variant.text) goes")
+            try expect(TranscriptEditor.restoring(taken.piece, to: taken.entry) == entry,
+                       "\(variant.text) comes back in its place, every version with its own id and model")
+            let starred = TranscriptEditor.restoring(taken.piece, to: taken.entry.updatingFavorite(true))
+            try expect(starred == entry.updatingFavorite(true), "keeping a star given meanwhile")
+        }
+
+        // Transcribe Again finished inside the window.
+        for (removed, expected) in [
+            ("current", ["newer", "current", "second", "third", "fourth"]),
+            ("third", ["newer", "current", "second", "third", "fourth"]),
+        ] {
+            let taken = try taking(entry.transcriptVariants.first { $0.text == removed }!.id)
+            let regenerated = TranscriptEditor.addingRegeneration(
+                to: taken.entry, transcript: "newer", modelId: "n", modelName: "N", newAlternateID: UUID()
+            )
+            let restored = TranscriptEditor.restoring(taken.piece, to: regenerated)
+            try expect(texts(restored) == expected, "\(removed) lines up behind the newer version: \(texts(restored))")
+            try expect(Set(restored?.transcriptVariants.map(\.id) ?? []).count == 5, "with no id used twice")
+        }
+
+        try expect(TranscriptEditor.takingOut(variantID: UUID(), from: entry, spareID: UUID()) == nil, "an unknown version removes nothing")
+        let single = makeEntry(offset: 1)
+        try expect(TranscriptEditor.takingOut(variantID: single.id, from: single, spareID: UUID()) == nil, "nor does the only one")
     }
 
     private static func joinsMeetingPiecesDroppingEmpties() throws {
@@ -345,8 +758,8 @@ struct RecordingHistoryHarness {
             makeEntry(offset: 300),
             makeEntry(offset: 200),
         ]
-        let outcome = RecordingHistoryPruner.prune(entries, maxUnprotected: 2, pinned: [])
-        try expect(outcome.kept.count == 2, "keeps maxUnprotected entries")
+        let outcome = RecordingHistoryPruner.prune(entries, maxWithAudio: 2, maxTextOnly: 0, pinned: [])
+        try expect(outcome.kept.count == 2, "keeps as many as the cap allows")
         try expect(outcome.kept[0].createdAt.timeIntervalSinceReferenceDate == 300, "newest first")
         try expect(outcome.kept[1].createdAt.timeIntervalSinceReferenceDate == 200, "second newest second")
         try expect(outcome.removed.count == 1, "removes the overflow")
@@ -355,7 +768,7 @@ struct RecordingHistoryHarness {
 
     private static func pruneSortsRegardlessOfInputOrder() throws {
         let ascending = [makeEntry(offset: 1), makeEntry(offset: 2), makeEntry(offset: 3)]
-        let outcome = RecordingHistoryPruner.prune(ascending, maxUnprotected: 10, pinned: [])
+        let outcome = RecordingHistoryPruner.prune(ascending, maxWithAudio: 10, maxTextOnly: 0, pinned: [])
         let times = outcome.kept.map { $0.createdAt.timeIntervalSinceReferenceDate }
         try expect(times == [3, 2, 1], "unsorted input is normalized to newest-first")
     }
@@ -363,16 +776,16 @@ struct RecordingHistoryHarness {
     private static func pruneWithNonPositiveMaxRemovesEveryUnprotected() throws {
         let favorite = makeEntry(offset: 0, isFavorite: true)
         let entries = [makeEntry(offset: 1), favorite, makeEntry(offset: 2)]
-        let zero = RecordingHistoryPruner.prune(entries, maxUnprotected: 0, pinned: [])
-        try expect(zero.kept == [favorite], "maxUnprotected 0 keeps only protected entries")
-        try expect(zero.removed.count == 2, "maxUnprotected 0 removes every unprotected entry")
-        let negative = RecordingHistoryPruner.prune(entries, maxUnprotected: -5, pinned: [])
-        try expect(negative.kept == [favorite] && negative.removed.count == 2, "negative maxUnprotected acts like 0")
+        let zero = RecordingHistoryPruner.prune(entries, maxWithAudio: 0, maxTextOnly: 0, pinned: [])
+        try expect(zero.kept == [favorite], "a cap of 0 keeps only protected entries")
+        try expect(zero.removed.count == 2, "a cap of 0 removes every unprotected entry")
+        let negative = RecordingHistoryPruner.prune(entries, maxWithAudio: -5, maxTextOnly: 0, pinned: [])
+        try expect(negative.kept == [favorite] && negative.removed.count == 2, "a negative cap acts like 0")
     }
 
     private static func pruneUnderCapKeepsAll() throws {
         let entries = [makeEntry(offset: 1), makeEntry(offset: 2)]
-        let outcome = RecordingHistoryPruner.prune(entries, maxUnprotected: 5, pinned: [])
+        let outcome = RecordingHistoryPruner.prune(entries, maxWithAudio: 5, maxTextOnly: 0, pinned: [])
         try expect(outcome.kept.count == 2 && outcome.removed.isEmpty, "below cap keeps everything")
     }
 
@@ -466,7 +879,7 @@ struct RecordingHistoryHarness {
         }
         // Odd offsets, spread through the protected ones.
         let dictations = (0..<5).map { makeEntry(offset: TimeInterval($0 * 100 + 1)) }
-        let outcome = RecordingHistoryPruner.prune((dictations + entries).shuffled(), maxUnprotected: 2, pinned: [])
+        let outcome = RecordingHistoryPruner.prune((dictations + entries).shuffled(), maxWithAudio: 2, maxTextOnly: 0, pinned: [])
         try expect(outcome.kept.count == cap + 50 + 2, "every protected entry kept, plus the newest 2 dictations")
         try expect(entries.allSatisfy(outcome.kept.contains), "no protected entry is removed past the cap")
         try expect(
@@ -581,7 +994,7 @@ struct RecordingHistoryHarness {
             "and the library matches one where it was never pinned"
         )
 
-        let zero = RecordingHistoryPruner.prune(full, maxUnprotected: 0, pinned: [busy.id])
+        let zero = RecordingHistoryPruner.prune(full, maxWithAudio: 0, maxTextOnly: 0, pinned: [busy.id])
         try expect(zero.kept == [busy], "a pinned entry is kept even with no room at all")
     }
 

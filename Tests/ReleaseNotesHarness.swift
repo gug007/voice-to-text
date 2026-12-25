@@ -36,7 +36,6 @@ struct ReleaseNotesHarness {
         try shortensBareURLs()
         try keepsWrittenLinksAndCode()
         try keepsOnlyWebLinks()
-        try writesPlainText()
         try extractsChangelogSections()
         try theChangelogKeepsItsShape()
         print("Release notes harness passed")
@@ -92,17 +91,18 @@ struct ReleaseNotesHarness {
             ),
         ], "generated notes lose the Full Changelog line and the attribution, and keep short links")
 
-        let plain = Notes.plainText(from: generatedNotes)
-        for raw in ["http", "**", "##", "Full Changelog", "@gug007", "* "] {
-            try expect(!plain.contains(raw), "plain text of generated notes has no \(raw.debugDescription): \(plain)")
-        }
-        try expect(plain.contains("• Add mobile recording controls, note sharing, and auto summaries (#37)"), "an item keeps its PR number as text: \(plain)")
+        try expectEqual(
+            Notes.headline(from: generatedNotes),
+            "Add mobile recording controls, note sharing, and auto summaries (#37)",
+            "the headline is the first item, without its heading, Markdown or URLs"
+        )
+        try expectEqual(Notes.headline(from: "Pasting works in **some** apps.\n\n- x"), "Pasting works in some apps.", "or the first paragraph")
     }
 
     private static func generatedNotesWithNothingInThemShowNothing() throws {
         let onlyFullChangelog = "**Full Changelog**: https://github.com/gug007/voice-to-text/compare/v0.3.16...v0.3.17"
         try expectEqual(Notes.blocks(from: onlyFullChangelog), [], "a release whose notes were only the Full Changelog line shows nothing")
-        try expectEqual(Notes.plainText(from: onlyFullChangelog), "", "and has no plain text either")
+        try expectEqual(Notes.headline(from: onlyFullChangelog), nil, "and has no headline either")
 
         let headedNothing = """
             ## What's Changed
@@ -264,25 +264,6 @@ struct ReleaseNotesHarness {
             "strong emphasis comes through for the view to style"
         )
         try expectEqual(Notes.plain("a **b** `c` [d](https://e.com)"), "a b c d", "plain text drops the markup")
-    }
-
-    private static func writesPlainText() throws {
-        let section = """
-            ### New
-            - One.
-              - Nested.
-            1. First.
-
-            A closing line.
-
-            ### Fixed
-            - Two.
-            """
-        try expectEqual(
-            Notes.plainText(from: section),
-            "New\n• One.\n  • Nested.\n1. First.\n\nA closing line.\n\nFixed\n• Two.",
-            "plain text puts groups apart and marks items"
-        )
     }
 
     // MARK: - CHANGELOG.md and its extraction script

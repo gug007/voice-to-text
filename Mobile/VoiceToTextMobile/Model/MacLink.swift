@@ -114,10 +114,17 @@ final class MacLink: Identifiable {
         guard remote.isSignedIn, !isLoadingConversations else { return }
         isLoadingConversations = true
         defer { isLoadingConversations = false }
+        let cached = remote.audio.ids(on: id)
         do {
             let list: RemoteConversationList = try await request(RemoteProtocol.Path.conversations)
             conversations = list.conversations
             conversationsError = nil
+            remote.audio.removeUnlisted(
+                cached,
+                listed: Set(list.conversations.map(\.id)),
+                inUse: RecordingPlayer.loadedIDs.union(downloadProgress.keys),
+                on: id
+            )
         } catch {
             conversationsError = MacRemote.message(for: error)
         }
@@ -153,11 +160,11 @@ final class MacLink: Identifiable {
     }
 
     func downloadAudio(_ id: UUID) async {
-        guard downloadProgress[id] == nil, !remote.hasAudio(id) else { return }
+        guard downloadProgress[id] == nil, !remote.hasAudio(id, on: self.id) else { return }
         downloadErrors[id] = nil
         downloadProgress[id] = 0
         defer { downloadProgress[id] = nil }
-        let destination = remote.audioURL(id)
+        let destination = remote.audio.url(for: id, on: self.id)
         do {
             let transport = try remote.currentTransport()
             guard let base = transport.baseURL(for: mac),
@@ -165,7 +172,7 @@ final class MacLink: Identifiable {
             var request = URLRequest(url: url)
             request.timeoutInterval = 300
             let session = try await transport.session()
-            try FileManager.default.createDirectory(at: MacRemote.audioDirectory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             let task = session.downloadTask(with: request)
             let finished = Task { try await MacRemote.complete(task, movingTo: destination) }
             while task.state != .completed, task.state != .canceling {
@@ -224,13 +231,14 @@ final class MacLink: Identifiable {
     private func apply(_ latest: RemoteStatus) {
         let wasTranscribing = status.map { $0.state == .transcribing || $0.state == .importing } ?? false
         let finishedTranscribing = wasTranscribing && latest.state != .transcribing && latest.state != .importing
+        let transcriptsChanged = status.map { $0.pendingTranscripts != latest.pendingTranscripts } ?? false
         let stoppedRecording = status?.state == .recording && latest.state != .recording
         status = latest
         statusReceivedAt = Date()
         connection = .connected
         updateSearchesFullText()
         if stoppedRecording { remote.recordingEnded(on: self) }
-        if finishedTranscribing || (stoppedRecording && latest.state == .idle) {
+        if finishedTranscribing || transcriptsChanged || (stoppedRecording && latest.state == .idle) {
             Task { await refreshConversations() }
         }
     }

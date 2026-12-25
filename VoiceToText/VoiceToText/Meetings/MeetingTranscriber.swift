@@ -8,16 +8,21 @@ import OSLog
 /// (completedChunks, totalChunks). `corrections` are the user's own fixes,
 /// made in every piece (`TermCorrections`); the iPhone app has none. What
 /// they fixed, by correction, goes to `onFixes` once the whole recording is
-/// done, for Settings to count.
+/// done, for Settings to count. `inParagraphs` is for a conversation or a
+/// file (`TranscriptParagraphs`); a dictation keeps the text of its take.
 ///
 /// Chunks are streamed off disk via `AudioChunkReader` rather than split out of
 /// one big in-memory buffer, so peak memory is a chunk's worth regardless of
 /// how long the conversation ran — see that type for the arithmetic.
+///
+/// Cancelling the task stops the part being transcribed and starts no other;
+/// it then throws, whatever error the engine makes of the cancel.
 enum MeetingTranscriber {
     static func transcribe(
         url: URL,
         engine: TranscriptionEngine,
         corrections: [TermCorrection],
+        inParagraphs: Bool,
         onProgress: @escaping @MainActor (Int, Int) -> Void,
         onFixes: @MainActor ([UUID: Int]) -> Void = { _ in }
     ) async throws -> String {
@@ -30,8 +35,9 @@ enum MeetingTranscriber {
                 try loadSamples(url: url)
             }.value
             onProgress(0, 1)
-            let raw = try await engine.transcribe(
-                samples: samples,
+            let raw = try await transcribe(
+                samples,
+                engine: engine,
                 contextPrompt: nil,
                 progress: { current, total in
                     Task { @MainActor in onProgress(current, total) }
@@ -41,7 +47,7 @@ enum MeetingTranscriber {
             // the reads below are.
             let (text, fixes) = await Task.detached(priority: .userInitiated) {
                 var prepared = TermCorrections.Prepared(corrections)
-                let text = TranscriptPostProcessor.processPreservingLines(raw, corrections: &prepared)
+                let text = cleaned(raw, inParagraphs: inParagraphs, corrections: &prepared)
                 return (text, prepared.fixes)
             }.value
             onFixes(fixes)
@@ -76,10 +82,12 @@ enum MeetingTranscriber {
 
             // Give Whisper-style engines the tail of the prior chunk so
             // punctuation and proper nouns stay consistent across the cut.
-            let context = pieces.last.map { String($0.suffix(200)) }
-            var raw = try await engine.transcribe(samples: chunk, contextPrompt: context, progress: nil)
+            let context = pieces.last.map {
+                $0.suffix(200).replacingOccurrences(of: TranscriptParagraphs.separator, with: " ")
+            }
+            var raw = try await transcribe(chunk, engine: engine, contextPrompt: context)
             var gap: ClosedRange<Double>?
-            if MeetingChunkRecovery.isBlank(raw) {
+            if MeetingChunkRecovery.isBlank(raw.text) {
                 // Measured only for the rare empty chunk; detached for the
                 // same reason as the read above.
                 let speech = await Task.detached(priority: .userInitiated) {
@@ -88,11 +96,11 @@ enum MeetingTranscriber {
                 // Only for an engine the prompt reaches: on Parakeet the retry
                 // would be the identical decode.
                 if engine.usesContextPrompt,
-                   MeetingChunkRecovery.shouldRetryWithoutContext(text: raw, contextPrompt: context, hasSpeech: speech != nil) {
+                   MeetingChunkRecovery.shouldRetryWithoutContext(text: raw.text, contextPrompt: context, hasSpeech: speech != nil) {
                     AppLog.engine.notice("Conversation part \(pieces.count + 1) came back empty with a context prompt; retrying without it")
-                    raw = try await engine.transcribe(samples: chunk, contextPrompt: nil, progress: nil)
+                    raw = try await transcribe(chunk, engine: engine, contextPrompt: nil)
                 }
-                if MeetingChunkRecovery.isBlank(raw), let speech {
+                if MeetingChunkRecovery.isBlank(raw.text), let speech {
                     gap = (chunkStart + speech.lowerBound)...(chunkStart + speech.upperBound)
                     AppLog.engine.warning("Conversation part \(pieces.count + 1) has speech but no transcript; marking it")
                 }
@@ -100,9 +108,10 @@ enum MeetingTranscriber {
             // Only the recording's opening words are sure to start a sentence;
             // a later cut usually lands mid-sentence, so keep its casing as-is.
             let isOpening = !pieces.contains { !$0.isEmpty }
-            pieces.append(TranscriptPostProcessor.processPreservingLines(
+            pieces.append(cleaned(
                 raw,
                 capitalizeFirst: isOpening,
+                inParagraphs: inParagraphs,
                 corrections: &prepared
             ))
             gaps.append(gap)
@@ -114,7 +123,42 @@ enum MeetingTranscriber {
         guard !pieces.isEmpty else { return "" }
         onProgress(pieces.count, pieces.count)
         onFixes(prepared.fixes)
-        return MeetingTranscriptJoiner.join(MeetingChunkRecovery.fillingGaps(pieces, gaps: gaps))
+        let parts = MeetingChunkRecovery.fillingGaps(pieces, gaps: gaps)
+        return inParagraphs ? TranscriptParagraphs.join(parts) : MeetingTranscriptJoiner.join(parts)
+    }
+
+    private nonisolated static func cleaned(
+        _ raw: TimedTranscript,
+        capitalizeFirst: Bool = true,
+        inParagraphs: Bool,
+        corrections: inout TermCorrections.Prepared
+    ) -> String {
+        guard inParagraphs else {
+            return TranscriptPostProcessor.processPreservingLines(
+                raw.text,
+                capitalizeFirst: capitalizeFirst,
+                corrections: &corrections
+            )
+        }
+        return TranscriptParagraphs.process(raw, capitalizeFirst: capitalizeFirst, corrections: &corrections)
+    }
+
+    /// One request to the engine, never started once the task is cancelled. A
+    /// streaming engine's buffered path doesn't watch its task, so ending the
+    /// stream is what stops it.
+    private static func transcribe(
+        _ samples: [Float],
+        engine: TranscriptionEngine,
+        contextPrompt: String?,
+        progress: TranscribeProgress? = nil
+    ) async throws -> TimedTranscript {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await engine.transcribeTimed(samples: samples, contextPrompt: contextPrompt, progress: progress)
+        } onCancel: {
+            guard let streaming = engine as? StreamingTranscriptionEngine else { return }
+            Task { await streaming.cancelStream() }
+        }
     }
 
     /// Decodes the recorded WAV into 16 kHz mono Float samples. Downmixes

@@ -283,7 +283,7 @@ final class CallPromptController {
     private var activity: CallPromptPolicy.Activity {
         let meeting = MeetingController.shared
         if meeting.state == .recording { return .recordingConversation }
-        if meeting.isBusy { return .conversationBusy }
+        if meeting.isRecorderBusy { return .conversationBusy }
         if isDictating { return .dictating }
         return .free
     }

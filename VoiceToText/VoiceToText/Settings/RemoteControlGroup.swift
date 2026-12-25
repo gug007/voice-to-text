@@ -98,6 +98,12 @@ struct RemoteControlGroup: View {
                     .buttonTier(.secondary)
             }
             .settingsRowPadding()
+        case .refused(let message):
+            StatusRow(.error, title: "Tailscale", message: message) {
+                Button("Sign Out") { remote.signOut() }
+                    .buttonTier(.secondary)
+            }
+            .settingsRowPadding()
         }
     }
 

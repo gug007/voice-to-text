@@ -216,6 +216,9 @@ struct HistoryPane: View {
                 Self.pendingFilter = nil
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.refreshDiskUsage()
+        }
         // Leave Favorites Only once nothing is favorited, and a model once
         // none of its recordings is left, rather than strand an empty list
         // behind a choice the menu no longer offers.
@@ -254,10 +257,10 @@ struct HistoryPane: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            // Clear All leaves a dictation that is still being transcribed.
+            // Clear All leaves a recording that is still being transcribed.
             Text(store.inFlightIDs.isEmpty
                 ? "This permanently removes every saved recording and its transcript from this Mac."
-                : "This permanently removes every saved recording and its transcript from this Mac, except a dictation still being transcribed.")
+                : "This permanently removes every saved recording and its transcript from this Mac, except one still being transcribed.")
         }
         .sheet(isPresented: $showsAsk) {
             HistoryAskSheet(ask: ask, entries: { store.entries }) { id in
@@ -275,16 +278,18 @@ struct HistoryPane: View {
             }
         }
         .overlay {
-            UndoDeletionBar(store: store)
+            UndoDeletionBar(store: store, insightTabs: $insightTabs, expandedID: $expandedID)
                 .padding(.bottom, showsSelectionBar ? selectionBarHeight + Space.s4 : 0)
         }
     }
 
-    /// "12 recordings · 3 MB, saved on this Mac."
+    /// "12 recordings · 3 MB, saved on this Mac. Audio is kept for the latest
+    /// 200 dictations. Older ones keep their text."
     private var libraryFooter: String {
         let count = store.entries.count == 1 ? "1 recording" : "\(store.entries.count) recordings"
-        guard store.totalDiskUsageBytes > 0 else { return "\(count), saved on this Mac." }
-        return "\(count) · \(store.totalDiskUsageBytes.formattedDiskSize), saved on this Mac."
+        let size = store.totalDiskUsageBytes > 0 ? " · \(store.totalDiskUsageBytes.formattedDiskSize)" : ""
+        return "\(count)\(size), saved on this Mac. "
+            + "Audio is kept for the latest \(RecordingHistoryStore.maxEntriesWithAudio) dictations. Older ones keep their text."
     }
 
     // MARK: - Toolbar
@@ -701,7 +706,8 @@ struct HistoryPane: View {
 
     /// The row's play button: plays it, or pauses and resumes it once loaded.
     private func togglePlayback(_ entry: RecordingHistoryEntry) {
-        player.toggle(url: store.audioURL(for: entry), id: entry.id)
+        guard store.hasPlayableAudio(entry) || player.currentID == entry.id else { return }
+        player.toggle(url: store.audioURL(for: entry), id: entry.id, expectedDuration: entry.durationSeconds)
     }
 
     /// The row's disclosure, which a row without a transcript doesn't have.

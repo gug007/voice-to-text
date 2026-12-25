@@ -17,7 +17,7 @@ extension CloudProvider {
 
     /// What the key unlocks, in one line, the models counted from the catalog.
     fileprivate var powers: String {
-        let count = ModelCatalog.all.filter { $0.backend.cloudProvider == self }.count
+        let count = ModelCatalog.all.filter { $0.backend.cloudProvider == self && $0.isOffered }.count
         let models = count == 1 ? "1 transcription model" : "\(count) transcription models"
         switch self {
         case .openAI: return "\(models) · AI actions, summaries and Ask History"

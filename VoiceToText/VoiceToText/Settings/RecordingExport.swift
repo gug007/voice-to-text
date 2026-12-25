@@ -25,7 +25,8 @@ enum RecordingExport {
         case .plainText:
             text = TranscriptExport.plainText(turns)
         }
-        guard let destination = chooseDestination(for: entry, fileExtension: format.fileExtension) else { return }
+        let name = TranscriptExport.documentName(for: entry, as: format)
+        guard let destination = chooseDestination(suggesting: name, fileExtension: format.fileExtension) else { return }
         do {
             try text.write(to: destination, atomically: true, encoding: .utf8)
         } catch {
@@ -51,7 +52,8 @@ enum RecordingExport {
             presentFailure(CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: source.path]))
             return
         }
-        guard let destination = chooseDestination(for: entry, fileExtension: source.pathExtension) else { return }
+        let name = TranscriptExport.fileName(for: entry, fileExtension: source.pathExtension)
+        guard let destination = chooseDestination(suggesting: name, fileExtension: source.pathExtension) else { return }
         // Off the main actor: an hour of audio or video copied to another volume takes
         // long enough to stall the window.
         running += 1
@@ -93,13 +95,9 @@ enum RecordingExport {
     // MARK: - Private
 
     /// Nil when the user cancels.
-    private static func chooseDestination(for entry: RecordingHistoryEntry, fileExtension: String) -> URL? {
+    private static func chooseDestination(suggesting name: String, fileExtension: String) -> URL? {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = TranscriptExport.fileName(
-            source: entry.source ?? .dictation,
-            createdAt: entry.createdAt,
-            fileExtension: fileExtension
-        )
+        panel.nameFieldStringValue = name
         if let type = UTType(filenameExtension: fileExtension) {
             panel.allowedContentTypes = [type]
         }

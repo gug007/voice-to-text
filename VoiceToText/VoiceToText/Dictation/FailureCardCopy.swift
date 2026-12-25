@@ -142,7 +142,7 @@ nonisolated enum FailureCardCopy {
             return runsLocally(primary)
                 ? "\(limited) Transcribe this take on your Mac, or retry in a moment."
                 : failure.message(provider: provider, fallback: engineMessage)
-        case .unauthorized, .server, .other:
+        case .unauthorized, .server, .modelUnavailable, .other:
             return failure.message(provider: provider, fallback: engineMessage)
         }
     }
@@ -185,7 +185,7 @@ nonisolated enum FailureCardCopy {
         switch failure {
         case .quotaExhausted, .offline: rescued = true
         case .rateLimited: rescued = runsLocally(primary)
-        case .unauthorized, .server, .other: rescued = false
+        case .unauthorized, .server, .modelUnavailable, .other: rescued = false
         }
         guard rescued else { return nil }
         let kept = keptPrefix(capturedSeconds: capturedSeconds, savedToHistory: savedToHistory)
@@ -207,7 +207,7 @@ nonisolated enum FailureCardCopy {
                 "\(kept) · \(name) is a one-time \(sizeText(megabytes: sizeMB)) download.",
                 or: "\(kept) · a one-time \(sizeText(megabytes: sizeMB)) download."
             )
-        case .retry, .retryCloud, .useForDictation, .chooseModel, .checkAPIKey:
+        case .retry, .retryCloud, .useForDictation, .useReplacement, .chooseModel, .checkAPIKey:
             return "\(kept)."
         }
     }
@@ -244,7 +244,7 @@ nonisolated enum FailureCardCopy {
     private static func runsLocally(_ action: CardAction) -> Bool {
         switch action {
         case .transcribeOnMac, .downloadAndTranscribe: return true
-        case .retry, .retryCloud, .useForDictation, .chooseModel, .checkAPIKey: return false
+        case .retry, .retryCloud, .useForDictation, .useReplacement, .chooseModel, .checkAPIKey: return false
         }
     }
 
@@ -259,6 +259,7 @@ nonisolated enum FailureCardCopy {
         case .transcribeOnMac: return "Transcribe on Mac"
         case .downloadAndTranscribe: return "Download & Transcribe"
         case .useForDictation: return "Use for Dictation"
+        case .useReplacement(_, let name): return "Use \(name)"
         case .chooseModel: return "Choose Model"
         case .checkAPIKey: return "Check API Key"
         }
@@ -269,7 +270,7 @@ nonisolated enum FailureCardCopy {
         case .retry, .retryCloud: return "arrow.clockwise"
         case .transcribeOnMac: return "laptopcomputer"
         case .downloadAndTranscribe: return "arrow.down.circle"
-        case .useForDictation: return "checkmark.circle"
+        case .useForDictation, .useReplacement: return "checkmark.circle"
         case .chooseModel: return "square.and.arrow.down"
         case .checkAPIKey: return "key.fill"
         }

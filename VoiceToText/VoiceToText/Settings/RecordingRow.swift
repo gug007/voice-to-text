@@ -146,9 +146,6 @@ struct RecordingRow: View {
     /// The pointer is over the row, or keyboard focus is on one of its
     /// secondary controls: either reveals the empty star and ⋯.
     @State private var isHovering = false
-    /// The recording's file has gone missing, so the open row offers no player
-    /// strip. Checked as the row opens, not on every body pass.
-    @State private var audioIsMissing = false
     @FocusState private var focusedControl: RowControl?
 
     private enum RowControl: Hashable { case star, more }
@@ -160,14 +157,16 @@ struct RecordingRow: View {
     /// Lines of a conversation transcript shown in an open row before Show More.
     private static let openTranscriptLineLimit = 8
 
-    private var isRegenerating: Bool { regenerator.activeID == entry.id }
+    /// Where this row's transcription is, when one was asked for in History or
+    /// its conversation has just been filed.
+    private var transcriptPhase: TranscriptQueue.Phase? { regenerator.queue.phase(of: entry.id) }
 
     private var isSelecting: Bool { selection?.isSelecting ?? false }
 
     private var isCurrent: Bool { selection?.isCurrent() == true && !isSelecting }
 
-    /// The dictation that saved this row is still transcribing it. Until then
-    /// the row says it is working, and offers nothing that would race it.
+    /// Just recorded, with its first transcript still to come. Until then the
+    /// row says it is working, and offers nothing that would race it.
     private var isInFlight: Bool {
         RecordingHistoryStore.shared.inFlightIDs.contains(entry.id)
     }
@@ -201,6 +200,26 @@ struct RecordingRow: View {
     /// This row's recording is playing (not merely loaded and paused).
     private var isPlaying: Bool { isLoadedInPlayer && HistoryAudioPlayer.shared.isPlaying }
 
+    /// "Resume from 41:07" on a long recording left part way through; nil when
+    /// Play starts at the beginning, or the player already has it.
+    private var resumeLabel: String? {
+        guard !isLoadedInPlayer else { return nil }
+        return HistoryAudioPlayer.shared.savedPlace(for: entry).map(HistoryPlayback.resumeLabel)
+    }
+
+    private var hasAudio: Bool { RecordingHistoryStore.shared.hasPlayableAudio(entry) }
+
+    /// Loaded counts too: a kept original can play in a row whose own audio is
+    /// gone, and has to be paused from somewhere.
+    private var canPlay: Bool { hasAudio || isLoadedInPlayer }
+
+    /// Why a row has no audio, where its player would be.
+    private var noAudioReason: String {
+        if entry.isTextOnly { return "Audio removed to save space. The text is kept." }
+        return entry.transcriptIsPlaceholder
+            ? "Audio no longer on this Mac."
+            : "Audio no longer on this Mac. The transcript is kept."
+    }
 
     private var faintInk: Color {
         Palette.inkFaint(increaseContrast: increaseContrast)
@@ -301,7 +320,9 @@ struct RecordingRow: View {
         // The row's controls as VoiceOver actions, so none needs hunting for.
         .accessibilityActions {
             if !isSelecting {
-                Button(isPlaying ? "Pause playback" : "Play recording", action: onPlay)
+                if canPlay {
+                    Button(isPlaying ? "Pause playback" : resumeLabel ?? "Play recording", action: onPlay)
+                }
                 if entry.videoFileName != nil {
                     Button("Watch screen video", action: watchVideo)
                 }
@@ -312,6 +333,9 @@ struct RecordingRow: View {
                 Button(entry.isFavorited ? "Remove from Favorites" : "Add to Favorites", action: onToggleFavorite)
                 if let app = entry.pastedInto, let onShowApp = selection?.onShowApp {
                     Button(Self.showAppTitle(app)) { onShowApp(app) }
+                }
+                if let transcriptPhase, transcriptPhase != .stopping {
+                    Button("Stop transcribing") { regenerator.stop(entry.id) }
                 }
                 if !isInFlight {
                     Button("Delete recording", role: .destructive, action: onDelete)
@@ -346,14 +370,17 @@ struct RecordingRow: View {
     private func playButton(symbol: String) -> some View {
         IconButton(
             isPlaying ? "pause.fill" : symbol,
-            label: isPlaying
+            label: !canPlay
+                ? noAudioReason
+                : isPlaying
                 ? "Pause playback"
                 : isLoadedInPlayer
                     ? "Resume playback"
-                    : "Play recording from \(RecordingDateFormat.rowLabel(entry.createdAt))",
+                    : resumeLabel ?? "Play recording from \(RecordingDateFormat.rowLabel(entry.createdAt))",
             tint: isPlaying || isLoadedInPlayer ? Palette.ink : nil,
             action: onPlay
         )
+        .disabled(!canPlay)
     }
 
     // MARK: - Summary (the closed row)
@@ -428,6 +455,8 @@ struct RecordingRow: View {
                 }
                 if let app = entry.pastedInto {
                     metaLine(pastedInto: app)
+                } else if let fileName = entry.sourceFileName {
+                    metaLine(fileName: fileName)
                 } else {
                     Text(metaLine)
                         .typo(.caption)
@@ -480,6 +509,38 @@ struct RecordingRow: View {
         }
     }
 
+    /// `metaLine` for an imported file: "interview-anna.m4a · 48 min · Parakeet
+    /// TDT v3 · On this Mac". A long name is cut in the middle, keeping its
+    /// start and extension; only when that leaves too little of it does the
+    /// model go.
+    private func metaLine(fileName: String) -> some View {
+        let facts = leadingMetaParts.joined(separator: " · ")
+        let name = Text(HistorySearch.highlighted(fileName, query: highlight))
+        return ViewThatFits(in: .horizontal) {
+            if let model = modelMetaPart {
+                metaLine(name: name, facts: "\(facts) · \(model)")
+                metaLine(
+                    name: name.frame(minWidth: 140, idealWidth: 140, maxWidth: .infinity, alignment: .leading),
+                    facts: "\(facts) · \(model)"
+                )
+            }
+            metaLine(name: name, facts: facts)
+        }
+        .typo(.caption)
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+
+    private func metaLine(name: some View, facts: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+            name
+            metaSeparator
+            Text(facts)
+                .monospacedDigit()
+                .layoutPriority(1)
+        }
+    }
+
     private var metaSeparator: some View {
         Text("·")
             .layoutPriority(2)
@@ -519,14 +580,17 @@ struct RecordingRow: View {
         "Show only takes pasted into \(app.name)"
     }
 
-    /// "31 min · 3 action items · GPT Transcribe · OpenAI", with the app a take
-    /// was pasted into before the model: most useful first, so
+    /// "31 min · 3 action items · GPT Transcribe · OpenAI", with an imported
+    /// file's name ahead of it all and the app a take was pasted into before
+    /// the model: most useful first, so
     /// a narrow row loses the provider, not the count; the kind is the glyph
     /// (VoiceOver names it) and the whole line is the tooltip. A row without
     /// a transcript leaves its model out — the notice names it where it can
     /// be acted on.
     private var metaLine: String {
-        (leadingMetaParts + [entry.pastedInto?.name, modelMetaPart].compactMap { $0 }).joined(separator: " · ")
+        ([entry.sourceFileName] + leadingMetaParts + [entry.pastedInto?.name, modelMetaPart])
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 
     /// The meta line up to the app and the model.
@@ -538,7 +602,11 @@ struct RecordingRow: View {
         return parts
     }
 
-    private var modelMetaPart: String? { entry.transcriptIsPlaceholder ? nil : modelLabel }
+    /// What made the text the row shows: its model, or the user.
+    private var modelMetaPart: String? {
+        if entry.transcriptIsPlaceholder { return nil }
+        return entry.transcriptIsEdited ? TranscriptEditor.editedTitle : modelLabel
+    }
 
     /// "6 sec", "31 min", "1 h 05 min" — words, so a length never reads as
     /// a clock time beside the row's own time.
@@ -554,7 +622,9 @@ struct RecordingRow: View {
     /// Models pane's spelling, so a cloud model always says where audio went.
     private var modelLabel: String? { Self.modelLabel(for: entry) }
 
+    /// Nil for text the user edited: no model wrote it.
     static func modelLabel(for entry: RecordingHistoryEntry) -> String? {
+        if entry.transcriptIsEdited { return nil }
         if let id = entry.modelId, let model = ModelCatalog.model(for: id) {
             return model.nameWithSource
         }
@@ -607,8 +677,7 @@ struct RecordingRow: View {
             start = transcript[lead...].firstIndex(of: " ").map { transcript.index(after: $0) } ?? lead
         }
         let end = transcript.index(start, offsetBy: Self.previewWindow, limitedBy: transcript.endIndex) ?? transcript.endIndex
-        let window = displayText(String(transcript[start..<end]))
-            .replacingOccurrences(of: "\n", with: " ")
+        let window = SearchSnippet.collapsed(displayText(String(transcript[start..<end]))[...])
         return start == transcript.startIndex ? window : "…" + window
     }
 
@@ -669,7 +738,7 @@ struct RecordingRow: View {
             }
         } else {
             HStack(spacing: Space.s1) {
-                if isRegenerating {
+                if let transcriptPhase, transcriptPhase != .waiting, !isInFlight {
                     regenerateProgress
                 }
                 IconMenu(label: "More actions for this recording") { rowMenu(hasSpeakers: hasSpeakers) }
@@ -734,11 +803,14 @@ struct RecordingRow: View {
 
         Divider()
 
-        if !isInFlight {
+        if let transcriptPhase {
+            Button("Stop Transcribing") { regenerator.stop(entry.id) }
+                .disabled(transcriptPhase == .stopping)
+        } else if !isInFlight {
             Button(entry.transcriptIsPlaceholder ? "Transcribe With…" : "Transcribe Again With…") {
                 presentAfterMenu { showRegenerateMenu = true }
             }
-            .disabled(regenerator.isRunning)
+            .disabled(!hasAudio)
         }
         if hasSpeakers {
             Button("Name Speakers…") {
@@ -767,14 +839,17 @@ struct RecordingRow: View {
 
         exportMenu
         Button("Show in Finder", action: revealAudio)
+            .disabled(!hasAudio)
 
-        if let original = entry.originalAudio {
+        if let original = entry.originalAudio, RecordingHistoryStore.shared.hasOriginalAudio(entry) {
             Section("Original · \(Self.durationLabel(original.durationSeconds))") {
                 Button("Play Original", action: playOriginal)
                 Button("Show Original in Finder", action: revealOriginal)
                 Button("Delete Original…", role: .destructive) {
                     presentAfterMenu { confirmingDeleteOriginal = true }
                 }
+                // Without the row's own audio, it is the only audio left.
+                .disabled(!hasAudio)
             }
         }
 
@@ -807,6 +882,7 @@ struct RecordingRow: View {
             .disabled(entry.transcriptIsPlaceholder)
             Divider()
             Button(RecordingExport.audioMenuTitle(for: entry)) { RecordingExport.saveAudio(entry) }
+                .disabled(!hasAudio)
             if entry.videoFileName != nil {
                 Button(RecordingExport.videoMenuTitle) { RecordingExport.saveVideo(entry) }
             }
@@ -840,7 +916,10 @@ struct RecordingRow: View {
     /// row's strip follows it.
     private func playOriginal() {
         guard let url = RecordingHistoryStore.shared.originalAudioURL(for: entry) else { return }
-        HistoryAudioPlayer.shared.play(url: url, id: entry.id, expectedDuration: entry.originalAudio?.durationSeconds)
+        HistoryAudioPlayer.shared.play(
+            .init(id: entry.id, url: url, isOriginal: true),
+            expectedDuration: entry.originalAudio?.durationSeconds ?? 0
+        )
     }
 
     private func revealOriginal() {
@@ -921,9 +1000,18 @@ struct RecordingRow: View {
             .accessibilityValue(regenerator.progress.detail ?? "")
     }
 
-    /// "Transcribing again · About 4 minutes left" for a long recording.
-    private func regenerateDetail(_ detail: String) -> some View {
-        Text("\(entry.transcriptIsPlaceholder ? "Transcribing" : "Transcribing again") · \(detail)")
+    /// "Transcribing again · About 4 minutes left" for a long recording, or that
+    /// it is waiting or stopping. An in-flight row's own notice says all this.
+    private var regenerateStatus: String? {
+        guard let transcriptPhase, !isInFlight else { return nil }
+        guard transcriptPhase == .running else { return TranscriptQueue.title(for: transcriptPhase) }
+        return regenerator.progress.detail.map {
+            "\(entry.transcriptIsPlaceholder ? "Transcribing" : "Transcribing again") · \($0)"
+        }
+    }
+
+    private func regenerateDetail(_ status: String) -> some View {
+        Text(status)
             .typo(.caption)
             .monospacedDigit()
             .foregroundStyle(Palette.inkMuted)
@@ -936,18 +1024,19 @@ struct RecordingRow: View {
     /// recovery buttons (always), and any job's progress or failure.
     @ViewBuilder
     private var detailSection: some View {
-        let downloading = isRegenerating ? regenerator.downloadingModelID : nil
-        let regenDetail = isRegenerating ? regenerator.progress.detail : nil
-        let regenFailure = regenerator.failure.flatMap { $0.id == entry.id ? $0.message : nil }
-        let showsRecovery = entry.transcriptIsPlaceholder && !isInFlight && !isRegenerating
+        let downloading = transcriptPhase == .running ? regenerator.downloadingModelID : nil
+        let regenDetail = regenerateStatus
+        let regenFailure = regenerator.failures[entry.id]
+        let showsRecovery = entry.transcriptIsPlaceholder && !isInFlight && transcriptPhase == nil
         if showsOpenContent || showsRecovery || downloading != nil || regenDetail != nil || regenFailure != nil || !failedKinds.isEmpty {
             VStack(alignment: .leading, spacing: Space.s4) {
                 if showsOpenContent {
                     openContent
                 }
                 if showsRecovery {
+                    if !hasAudio { noAudioNote }
                     recoveryButtons
-                        .disabled(regenerator.isRunning)
+                        .disabled(!hasAudio)
                 }
                 if let downloading {
                     modelDownloadNotice(downloading)
@@ -958,7 +1047,7 @@ struct RecordingRow: View {
                 insightFailures
                 if let regenFailure {
                     WarningNote(message: regenFailure) {
-                        Button("Dismiss") { regenerator.dismissFailure() }
+                        Button("Dismiss") { regenerator.dismissFailure(of: entry.id) }
                             .buttonTier(.secondary)
                             .controlSize(.small)
                     }
@@ -976,7 +1065,9 @@ struct RecordingRow: View {
     private var openContent: some View {
         let tabs = InsightTab.visible(for: entry, generator: insights, includingBuiltIns: offersInsightTabs)
         VStack(alignment: .leading, spacing: Space.s4) {
-            if !audioIsMissing {
+            if !canPlay {
+                noAudioNote
+            } else {
                 HistoryPlayerStrip(entry: entry, audioURL: RecordingHistoryStore.shared.audioURL(for: entry)) {
                     if !isSelecting { selection?.onClick() }
                 }
@@ -1002,9 +1093,12 @@ struct RecordingRow: View {
             }
         }
         .animation(motion.layout, value: shownTab(in: tabs))
-        .task(id: entry.id) {
-            audioIsMissing = !FileManager.default.fileExists(atPath: RecordingHistoryStore.shared.audioURL(for: entry).path)
-        }
+    }
+
+    private var noAudioNote: some View {
+        Label(noAudioReason, systemImage: "waveform.slash")
+            .typo(.caption)
+            .foregroundStyle(Palette.inkMuted)
     }
 
     private var askAIButton: some View {
@@ -1163,7 +1257,7 @@ struct RecordingRow: View {
                         steppedRecordingID: variant.id == steppedID ? entry.id : nil,
                         collapsedLineLimit: lineLimit,
                         header: TranscriptBlockView.Header(
-                            label: modelLabel(for: variant),
+                            label: TranscriptEditor.title(of: variant, in: entry),
                             isActive: variant.id == entry.id,
                             onRemove: { onRemoveTranscript(variant.id) }
                         )
@@ -1190,13 +1284,18 @@ struct RecordingRow: View {
     }
 
     private var transcribingNotice: some View {
-        HStack(spacing: Space.s3) {
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.6)
-                .frame(width: Space.s5, height: Space.s5)
-            Text("Transcribing…")
+        let phase = transcriptPhase ?? .running
+        let detail = transcriptPhase == .running ? regenerator.progress.detail : nil
+        return HStack(spacing: Space.s3) {
+            if phase != .waiting {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.6)
+                    .frame(width: Space.s5, height: Space.s5)
+            }
+            Text([TranscriptQueue.title(for: phase), detail].compactMap { $0 }.joined(separator: " · "))
                 .typo(.body)
+                .monospacedDigit()
                 .foregroundStyle(Palette.inkMuted)
         }
         .accessibilityElement(children: .combine)
@@ -1416,7 +1515,7 @@ struct RecordingRow: View {
     }
 
     private func regenerate(with modelId: String) {
-        Task { await regenerator.regenerate(entry: entry, modelId: modelId) }
+        regenerator.regenerate(entry: entry, modelId: modelId)
     }
 
     /// The model on this Mac to lead with when the take was meant for a cloud
@@ -1434,26 +1533,22 @@ struct RecordingRow: View {
         return (fallback, local)
     }
 
-    /// The model the take was meant for while it still exists, otherwise
+    /// The model the take was meant for, or what replaced it, otherwise
     /// the active dictation model.
     private var transcribeAgainModel: ModelDescriptor? {
-        if let id = entry.modelId, let model = ModelCatalog.model(for: id) { return model }
+        if let id = entry.modelId, let model = ModelCatalog.openModel(for: id) { return model }
         return ModelRegistry.shared.activeModel
-    }
-
-    private func modelLabel(for variant: TranscriptVariant) -> String {
-        variant.modelName ?? variant.modelId ?? "Transcript"
     }
 
     // MARK: - Popovers
 
     /// "Transcribe again with…": every model except the live ones, grouped
-    /// "On this Mac" / by provider. No checkmark on a row without a transcript:
-    /// its model is the one that failed.
+    /// "On this Mac" / by provider. No checkmark on a row without a transcript,
+    /// whose model is the one that failed, or on text the user edited.
     private var regeneratePopup: some View {
         DropdownPopup(
             sections: regenerateModelSections,
-            selected: entry.transcriptIsPlaceholder ? nil : entry.modelId,
+            selected: entry.transcriptIsPlaceholder || entry.transcriptIsEdited ? nil : entry.modelId,
             width: 280
         ) { modelId in
             showRegenerateMenu = false
@@ -1467,12 +1562,20 @@ struct RecordingRow: View {
     /// not of readiness, which reads `.preparing` while a model on disk loads.
     private var regenerateModelSections: [DropdownSection<String>] {
         let registry = ModelRegistry.shared
-        return ModelGroup.sections(of: ModelCatalog.all.filter { !$0.isRealtime }).map { section in
+        let today = ModelRetirement.today
+        let models = ModelCatalog.all.filter { $0.isOfferedForTranscribingAgain(at: today) }
+        return ModelGroup.sections(of: models).map { section in
             if let provider = section.group.provider {
                 let detail = provider.hasAPIKey ? nil : "Needs an API key"
                 return DropdownSection(
                     header: section.group.title,
-                    items: section.models.map { DropdownItem(value: $0.id, title: $0.sectionedDisplayName, detail: detail) }
+                    items: section.models.map {
+                        DropdownItem(
+                            value: $0.id,
+                            title: $0.sectionedDisplayName,
+                            detail: detail ?? $0.retirement.map { ClosingModelCopy.ends($0) }
+                        )
+                    }
                 )
             }
             let onDisk = Set(section.models.filter {

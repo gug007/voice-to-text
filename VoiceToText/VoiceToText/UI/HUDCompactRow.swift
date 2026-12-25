@@ -160,7 +160,7 @@ struct HUDCompactRow: View {
                 }
                 .help(phase == .recording ? (warning?.detail ?? "") : "")
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(phase == .recording ? "Recording" : "Transcribing")
+                .accessibilityLabel(phase == .recording ? "Recording" : (busyAccessibilityLabel ?? "Transcribing"))
                 .accessibilityValue(leadingAccessibilityValue)
                 .accessibilityAddTraits(phase == .recording ? .updatesFrequently : [])
                 .animation(motion.hover, value: shownWarningTitle)
@@ -185,9 +185,13 @@ struct HUDCompactRow: View {
         }
     }
 
-    /// A second badge takes half the meter's room, past the hour. It then draws
-    /// half the bars, over half the time, rather than bars too thin to see.
-    private var meterDivisor: Int { readoutBadges.count > 1 ? 2 : 1 }
+    /// A second badge takes half the meter's room, past the hour, and so does a
+    /// warning beside two controls. It then draws half the bars, over half the
+    /// time, rather than bars too thin to see.
+    private var meterDivisor: Int {
+        let isTight = readoutBadges.count > 1 || (shownWarningTitle != nil && recordingControl != nil)
+        return isTight ? 2 : 1
+    }
 
     private var readoutText: String {
         switch readout {

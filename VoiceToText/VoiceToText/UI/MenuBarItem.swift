@@ -234,7 +234,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         init(
             dictation: DictationController.State,
             meeting: MeetingController.State,
-            capture: ConversationCapture
+            capture: ConversationCapture,
+            transcripts: TranscriptRegenerator
         ) {
             switch dictation {
             case .idle, .delivering:
@@ -245,9 +246,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             }
             switch meeting {
             case .recording: self = capture.recordsScreen ? .conversationRecordingScreen : .conversationRecording
-            case .transcribing, .importing: self = .conversationTranscribing
+            case .saving, .importing: self = .conversationTranscribing
             case .error: self = .error
-            case .idle: self = .idle
+            // The recorder is free, but the last conversation may still be
+            // turning into text, or have failed to with nobody looking.
+            case .idle where transcripts.queue.active?.kind == .conversation: self = .conversationTranscribing
+            case .idle: self = transcripts.failedConversation == nil ? .idle : .error
             }
         }
     }
@@ -278,7 +282,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         let glyph = Glyph(
             dictation: DictationController.shared.state,
             meeting: MeetingController.shared.state,
-            capture: MeetingController.shared.capture
+            capture: MeetingController.shared.capture,
+            transcripts: .shared
         )
         guard glyph != renderedGlyph else { return }
         let isFirstDraw = renderedGlyph == nil
@@ -342,6 +347,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             _ = DictationController.shared.state
             _ = MeetingController.shared.state
             _ = MeetingController.shared.capture
+            _ = TranscriptRegenerator.shared.queue
+            _ = TranscriptRegenerator.shared.failedConversation
             // A take lands in History after the state goes idle; Copy Last
             // Transcript follows it.
             _ = RecordingHistoryStore.shared.entries
@@ -784,7 +791,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         let submenu = NSMenu(title: "Model")
         submenu.autoenablesItems = false
         // The same "can be chosen now" rule as the sidebar chip and Models.
-        let ready = ModelCatalog.all.filter { ModelSwitchPolicy.isUsable($0, registry: registry) }
+        let ready = ModelCatalog.choices(keeping: registry.activeModelId).filter {
+            ModelSwitchPolicy.isUsable($0, registry: registry)
+        }
         for section in ModelGroup.sections(of: ready) {
             submenu.addItem(.sectionHeader(title: section.group.title))
             section.models.forEach { submenu.addItem(modelChoice($0, activeID: registry.activeModelId)) }
@@ -957,9 +966,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         switch MeetingController.shared.state {
         case .idle, .error: return ("Start Conversation", "record.circle", true)
         case .recording: return ("Stop & Transcribe Conversation", "stop.circle.fill", true)
-        case .transcribing where MeetingController.shared.isSavingWithoutTranscript:
-            return ("Saving Conversation…", "square.and.arrow.down", false)
-        case .transcribing: return ("Transcribing Conversation…", "waveform.badge.magnifyingglass", false)
+        case .saving: return ("Saving Conversation…", "square.and.arrow.down", false)
         case .importing: return ("Transcribing File…", "waveform.badge.magnifyingglass", false)
         }
     }
@@ -967,7 +974,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     private var canChooseCapture: Bool {
         switch MeetingController.shared.state {
         case .idle, .error: return true
-        case .recording, .transcribing, .importing: return false
+        case .recording, .saving, .importing: return false
         }
     }
 

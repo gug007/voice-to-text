@@ -9,13 +9,9 @@ extension Notification.Name {
     static let liveListenWillStart = Notification.Name("voice-to-text-ai.liveListenWillStart")
 }
 
-enum PlaybackMemory {
+extension PlaybackMemory {
     static let rateKey = "playbackRate"
-    static let positionsKey = "playbackPositions"
-    private static let orderKey = "playbackPositionsOrder"
     static let rateRange: ClosedRange<Double> = 0.5...5
-    private static let positionCap = 200
-    private static let resumeMargin: Double = 5
 
     static var rate: Double {
         get {
@@ -27,36 +23,6 @@ enum PlaybackMemory {
 
     static func clampRate(_ value: Double) -> Double {
         min(max((value * 100).rounded() / 100, rateRange.lowerBound), rateRange.upperBound)
-    }
-
-    static func resumePosition(for id: UUID, duration: Double) -> Double? {
-        guard let saved = positions[id.uuidString], saved > resumeMargin, saved < duration - resumeMargin else { return nil }
-        return saved
-    }
-
-    static func record(_ seconds: Double, for id: UUID, duration: Double) {
-        guard seconds > resumeMargin, seconds < duration - resumeMargin else { return forget(id) }
-        let key = id.uuidString
-        var saved = positions
-        saved[key] = seconds
-        var order = (UserDefaults.standard.stringArray(forKey: orderKey) ?? []).filter { $0 != key && saved[$0] != nil }
-        let tracked = Set(order)
-        order = saved.keys.filter { $0 != key && !tracked.contains($0) } + order + [key]
-        while order.count > positionCap { saved[order.removeFirst()] = nil }
-        UserDefaults.standard.set(saved, forKey: positionsKey)
-        UserDefaults.standard.set(order, forKey: orderKey)
-    }
-
-    static func forget(_ id: UUID) {
-        var saved = positions
-        guard saved.removeValue(forKey: id.uuidString) != nil else { return }
-        UserDefaults.standard.set(saved, forKey: positionsKey)
-        let order = (UserDefaults.standard.stringArray(forKey: orderKey) ?? []).filter { $0 != id.uuidString }
-        UserDefaults.standard.set(order, forKey: orderKey)
-    }
-
-    private static var positions: [String: Double] {
-        (UserDefaults.standard.dictionary(forKey: positionsKey) ?? [:]).compactMapValues { $0 as? Double }
     }
 }
 
@@ -98,6 +64,13 @@ final class RecordingPlayer {
     private(set) var scan: Scan?
     private(set) var peaks: [Float]?
 
+    private static let all = NSHashTable<RecordingPlayer>.weakObjects()
+
+    /// The recordings open in a player, playing or paused: their files stay.
+    static var loadedIDs: Set<UUID> {
+        Set(all.allObjects.filter { $0.player != nil }.compactMap(\.source?.id))
+    }
+
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -136,6 +109,7 @@ final class RecordingPlayer {
         player.actionAtItemEnd = .pause
         player.defaultRate = Float(rate)
         self.player = player
+        Self.all.add(self)
         if position > 0 { seek(to: position, exact: true) }
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 10),

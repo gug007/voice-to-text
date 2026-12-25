@@ -137,6 +137,10 @@ final class MacRemote {
 
     let tailnet: TailnetController
     let listener = LiveListener()
+    let audio = MacAudioCache(
+        root: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("MacAudio", isDirectory: true)
+    )
 
     private(set) var links: [MacLink] = []
 
@@ -167,6 +171,7 @@ final class MacRemote {
             )
         })
         listener.onEnd = { [weak self] in self?.listeningEnded() }
+        audio.removeUnsorted()
         observeMacs()
         reconcile()
     }
@@ -265,7 +270,7 @@ final class MacRemote {
         sessions.clear()
         links.forEach { $0.stopPolling() }
         links = []
-        try? FileManager.default.removeItem(at: Self.audioDirectory)
+        try? FileManager.default.removeItem(at: audio.root)
     }
 
     func setForeground(_ active: Bool) {
@@ -294,17 +299,8 @@ final class MacRemote {
         tailnet.stop()
     }
 
-    static var audioDirectory: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("MacAudio", isDirectory: true)
-    }
-
-    func audioURL(_ id: UUID) -> URL {
-        Self.audioDirectory.appendingPathComponent("\(id.uuidString).m4a")
-    }
-
-    func hasAudio(_ id: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: audioURL(id).path)
+    func hasAudio(_ id: UUID, on macID: String) -> Bool {
+        FileManager.default.fileExists(atPath: audio.url(for: id, on: macID).path)
     }
 
     func currentTransport() throws -> MacTransport {
@@ -349,6 +345,7 @@ final class MacRemote {
             if isForeground { link.startPolling() }
         }
         if kept.map(ObjectIdentifier.init) != links.map(ObjectIdentifier.init) { links = kept }
+        audio.removeMacs(except: Set(current.map(\.id)), inUse: RecordingPlayer.loadedIDs)
     }
 
     static func complete(_ task: URLSessionDownloadTask, movingTo destination: URL) async throws {

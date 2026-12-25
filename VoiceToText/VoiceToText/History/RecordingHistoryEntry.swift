@@ -13,6 +13,10 @@ nonisolated struct TranscriptVariant: Codable, Identifiable, Hashable, Sendable 
     /// may be nil for very old entries that predate model metadata).
     let modelId: String?
     let modelName: String?
+    /// True for text the user changed before it was pasted. The model names what
+    /// heard the audio, never who wrote this text. Optional so indexes written
+    /// before edits were kept still decode (absent ⇒ the model's own output).
+    var isEdited: Bool? = nil
 }
 
 /// One saved dictation: the recorded audio (a WAV on disk) plus the transcript
@@ -128,6 +132,22 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// no export, Ask excerpt or iPhone message carries it.
     let pastedInto: PasteDestination?
 
+    /// The name of the file this recording was made from ("Interview 3.m4a"),
+    /// extension included. Set once when an imported file is filed and never
+    /// edited, so it is carried through every copy like the identity fields.
+    /// Nil for anything recorded here, and absent from every older index.
+    let sourceFileName: String?
+
+    /// True once the History cap has removed this row's audio and kept its
+    /// text. Such a row never had its audio go missing: nothing is broken, and
+    /// nothing should look for the file. Nil, and absent from every older
+    /// index, means the row has its audio.
+    let audioRemoved: Bool?
+
+    /// True when `transcript` is text the user changed before it was pasted,
+    /// rather than a model's output (see `TranscriptVariant.isEdited`).
+    let isEdited: Bool?
+
     /// An app as it was when a take was pasted into it.
     struct PasteDestination: Codable, Hashable, Sendable {
         let bundleID: String
@@ -154,10 +174,19 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// Non-optional view of `isFavorite` for call sites.
     var isFavorited: Bool { isFavorite ?? false }
 
+    /// Non-optional view of `audioRemoved`: the row keeps its text only.
+    var isTextOnly: Bool { audioRemoved ?? false }
+
+    /// Non-optional view of `isEdited`.
+    var transcriptIsEdited: Bool { isEdited ?? false }
+
     /// Every file this entry owns in the history directory: the audio, the
-    /// original beside it when one was kept, and the screen video.
+    /// original beside it when one was kept, and the screen video. A text-only
+    /// row owns none, so a file its removal left behind is an orphan the launch
+    /// sweep takes.
     var audioFileNames: [String] {
-        [audioFileName, originalAudio?.fileName, videoFileName].compactMap { $0 }
+        guard !isTextOnly else { return [] }
+        return [audioFileName, originalAudio?.fileName, videoFileName].compactMap { $0 }
     }
 
     /// The name a screen video of the entry `id` is filed under.
@@ -222,6 +251,15 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// `transcriptIsPlaceholder`).
     nonisolated static let placeholderTranscript = "⚠︎ Audio saved without a transcript."
 
+    /// What History holds for a recording a model heard no words in.
+    nonisolated static let noSpeechTranscript = "(No speech detected.)"
+
+    /// What to store for what a model wrote, and whether it wrote nothing.
+    nonisolated static func storedTranscript(_ text: String) -> (text: String, isSilent: Bool) {
+        let isSilent = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return (isSilent ? noSpeechTranscript : text, isSilent)
+    }
+
     /// What launch recovery wrote for a conversation the app quit before
     /// transcribing, in builds before `status`.
     nonisolated static let legacyRecoveredTranscript = "⚠︎ Recovered recording — the app quit before transcription finished. Audio saved without a transcript."
@@ -251,7 +289,13 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     /// reuses the entry's own id so the UI can target it for removal; alternates
     /// carry their own ids.
     var transcriptVariants: [TranscriptVariant] {
-        let active = TranscriptVariant(id: id, text: transcript, modelId: modelId, modelName: modelName)
+        let active = TranscriptVariant(
+            id: id,
+            text: transcript,
+            modelId: modelId,
+            modelName: modelName,
+            isEdited: isEdited
+        )
         return [active] + (alternates ?? [])
     }
 
@@ -298,7 +342,10 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         originalAudio: OriginalAudio? = nil,
         markers: [Double]? = nil,
         videoFileName: String? = nil,
-        pastedInto: PasteDestination? = nil
+        pastedInto: PasteDestination? = nil,
+        sourceFileName: String? = nil,
+        audioRemoved: Bool? = nil,
+        isEdited: Bool? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -321,6 +368,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         self.markers = markers
         self.videoFileName = videoFileName
         self.pastedInto = pastedInto
+        self.sourceFileName = sourceFileName
+        self.audioRemoved = audioRemoved
+        self.isEdited = isEdited
     }
 
     // MARK: - Copies
@@ -330,7 +380,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
     // the point: each call site spelling out the full initializer is how a newly
     // added field gets silently dropped by an unrelated mutation (a star click
     // erasing a summary, say). The identity fields — id, createdAt,
-    // audioFileName, durationSeconds, sampleRate, source, markers — are never
+    // audioFileName, durationSeconds, sampleRate, source, markers, sourceFileName —
+    // are never
     // copied through because nothing may ever change them.
 
     /// The single place an entry is re-assembled from its mutable fields.
@@ -350,7 +401,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         unprotectedAt: Date?,
         originalAudio: OriginalAudio?,
         videoFileName: String?,
-        pastedInto: PasteDestination?
+        pastedInto: PasteDestination?,
+        audioRemoved: Bool?,
+        isEdited: Bool?
     ) -> RecordingHistoryEntry {
         RecordingHistoryEntry(
             id: id,
@@ -373,7 +426,10 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             originalAudio: originalAudio,
             markers: markers,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            sourceFileName: sourceFileName,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -388,7 +444,8 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
         transcript: String,
         modelId: String?,
         modelName: String?,
-        alternates: [TranscriptVariant]?
+        alternates: [TranscriptVariant]?,
+        isEdited: Bool? = nil
     ) -> RecordingHistoryEntry {
         replacing(
             transcript: transcript,
@@ -404,7 +461,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -425,7 +484,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -445,7 +506,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -466,7 +529,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -490,7 +555,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -521,7 +588,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: nil
         )
     }
 
@@ -546,7 +615,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -566,7 +637,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -587,7 +660,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: nil,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -608,7 +683,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 
@@ -629,7 +706,32 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
+        )
+    }
+
+    /// Returns a copy that keeps its text only: the History cap took its audio,
+    /// and the files kept beside it, off the disk. Everything else is kept.
+    func removingAudio() -> RecordingHistoryEntry {
+        replacing(
+            transcript: transcript,
+            modelId: modelId,
+            modelName: modelName,
+            alternates: alternates,
+            speakerNames: speakerNames,
+            isFavorite: isFavorite,
+            summary: summary,
+            actionItems: actionItems,
+            customInsights: customInsights,
+            status: status,
+            unprotectedAt: unprotectedAt,
+            originalAudio: nil,
+            videoFileName: nil,
+            pastedInto: pastedInto,
+            audioRemoved: true,
+            isEdited: isEdited
         )
     }
 
@@ -652,7 +754,9 @@ nonisolated struct RecordingHistoryEntry: Codable, Identifiable, Hashable, Senda
             unprotectedAt: unprotectedAt,
             originalAudio: originalAudio,
             videoFileName: videoFileName,
-            pastedInto: pastedInto
+            pastedInto: pastedInto,
+            audioRemoved: audioRemoved,
+            isEdited: isEdited
         )
     }
 }
@@ -674,7 +778,8 @@ nonisolated enum TranscriptEditor {
             id: newAlternateID,
             text: entry.transcript,
             modelId: entry.modelId,
-            modelName: entry.modelName
+            modelName: entry.modelName,
+            isEdited: entry.isEdited
         )
         return entry.updatingTranscripts(
             transcript: transcript,
@@ -682,6 +787,51 @@ nonisolated enum TranscriptEditor {
             modelName: modelName ?? entry.modelName,
             alternates: [demoted] + (entry.alternates ?? [])
         )
+    }
+
+    /// The review card's final text as the current version, when the user
+    /// changed what the take said: marked edited, with the text it replaces
+    /// kept as the newest alternate. A second edit takes the first one's place.
+    /// Nil when there is nothing to keep: blank text, text the recording
+    /// already has, or a recording still waiting for its transcript.
+    static func keepingEdit(
+        _ text: String,
+        of entry: RecordingHistoryEntry,
+        newAlternateID: UUID
+    ) -> RecordingHistoryEntry? {
+        func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let edited = trimmed(text)
+        guard !edited.isEmpty, !entry.transcriptIsPlaceholder,
+              !entry.transcriptVariants.contains(where: { trimmed($0.text) == edited }) else { return nil }
+        let replaced = entry.transcriptIsEdited ? [] : [TranscriptVariant(
+            id: newAlternateID,
+            text: entry.transcript,
+            modelId: entry.modelId,
+            modelName: entry.modelName
+        )]
+        return entry.updatingTranscripts(
+            transcript: edited,
+            modelId: entry.modelId,
+            modelName: entry.modelName,
+            alternates: replaced + (entry.alternates ?? []),
+            isEdited: true
+        )
+    }
+
+    static let editedTitle = "Edited"
+
+    /// What a version is called above its text: the model that wrote it;
+    /// "Edited" for the user's own; "Original transcript · Parakeet TDT v3" for
+    /// the one the user edited, which sits right under it.
+    static func title(of variant: TranscriptVariant, in entry: RecordingHistoryEntry) -> String {
+        if variant.isEdited == true { return editedTitle }
+        let model = variant.modelName ?? variant.modelId
+        let versions = entry.transcriptVariants
+        if let index = versions.firstIndex(where: { $0.id == variant.id }), index > 0,
+           versions[index - 1].isEdited == true {
+            return ["Original transcript", model].compactMap { $0 }.joined(separator: " · ")
+        }
+        return model ?? "Transcript"
     }
 
     /// Removes one transcript version. Removing the active one promotes the newest
@@ -696,7 +846,8 @@ nonisolated enum TranscriptEditor {
                 transcript: promoted.text,
                 modelId: promoted.modelId,
                 modelName: promoted.modelName,
-                alternates: rest.isEmpty ? nil : rest
+                alternates: rest.isEmpty ? nil : rest,
+                isEdited: promoted.isEdited
             )
         }
         let filtered = alternates.filter { $0.id != variantID }
@@ -705,8 +856,132 @@ nonisolated enum TranscriptEditor {
             transcript: entry.transcript,
             modelId: entry.modelId,
             modelName: entry.modelName,
-            alternates: filtered.isEmpty ? nil : filtered
+            alternates: filtered.isEmpty ? nil : filtered,
+            isEdited: entry.isEdited
         )
+    }
+
+    // MARK: Undo
+
+    /// `removing(variantID:from:)`, with what `restoring` needs to take it back.
+    /// Nil when it would change nothing. `spareID` is the id a removed Current
+    /// version comes back under if it can only come back as an older one: its
+    /// own id is the entry's, which the promoted version now goes by.
+    static func takingOut(
+        variantID: UUID,
+        from entry: RecordingHistoryEntry,
+        spareID: UUID
+    ) -> (entry: RecordingHistoryEntry, piece: RemovedPiece)? {
+        let updated = removing(variantID: variantID, from: entry)
+        guard updated != entry, let index = entry.transcriptVariants.firstIndex(where: { $0.id == variantID }) else { return nil }
+        let removed = entry.transcriptVariants[index]
+        let isCurrent = variantID == entry.id
+        return (updated, .version(
+            TranscriptVariant(
+                id: isCurrent ? spareID : removed.id,
+                text: removed.text,
+                modelId: removed.modelId,
+                modelName: removed.modelName,
+                isEdited: removed.isEdited
+            ),
+            older: entry.transcriptVariants.count - index - 1,
+            promoted: isCurrent ? entry.alternates?.first : nil
+        ))
+    }
+
+    /// Discards one generated insight, with what `restoring` needs to take it
+    /// back. Nil when the recording doesn't have it.
+    static func takingOut(
+        _ kind: InsightKind,
+        from entry: RecordingHistoryEntry
+    ) -> (entry: RecordingHistoryEntry, piece: RemovedPiece)? {
+        switch kind {
+        case .summary:
+            return entry.summary.map { (entry.updatingSummary(nil), .summary($0)) }
+        case .actionItems:
+            return entry.actionItems.map { (entry.updatingActionItems(nil), .actionItems($0)) }
+        case .custom(let id):
+            var list = entry.customInsightList
+            guard let index = list.firstIndex(where: { $0.id == id }) else { return nil }
+            let removed = list.remove(at: index)
+            // Emptied back to nil rather than to `[]`, so a recording that
+            // never had a custom result and one whose last was removed
+            // encode identically — and an entry stays byte-comparable with
+            // the `[CustomInsight]?` back-compat shape on disk.
+            return (entry.updatingCustomInsights(list.isEmpty ? nil : list), .custom(removed, older: list.count - index))
+        }
+    }
+
+    /// Puts `piece` back into `entry` as it is now, in the piece's old place and
+    /// touching nothing else, so whatever changed since it was removed stays.
+    /// Nil when something newer has taken its place.
+    static func restoring(_ piece: RemovedPiece, to entry: RecordingHistoryEntry) -> RecordingHistoryEntry? {
+        switch piece {
+        case .summary(let summary):
+            return entry.summary == nil ? entry.updatingSummary(summary) : nil
+        case .actionItems(let actionItems):
+            return entry.actionItems == nil ? entry.updatingActionItems(actionItems) : nil
+        case .custom(let insight, let older):
+            var list = entry.customInsightList
+            guard list.count < RecordingHistoryEntry.maxCustomInsights,
+                  !list.contains(where: { $0.id == insight.id }) else { return nil }
+            list.insert(insight, at: max(0, list.count - older))
+            return entry.updatingCustomInsights(list)
+        case .version(let removed, let older, let promoted):
+            var alternates = entry.alternates ?? []
+            if let promoted, alternates.count + 1 == older {
+                guard entry.transcript == promoted.text else { return nil }
+                return entry.updatingTranscripts(
+                    transcript: removed.text,
+                    modelId: removed.modelId,
+                    modelName: removed.modelName,
+                    alternates: [promoted] + alternates,
+                    isEdited: removed.isEdited
+                )
+            }
+            guard alternates.count >= older, !alternates.contains(where: { $0.id == removed.id }) else { return nil }
+            alternates.insert(removed, at: alternates.count - older)
+            return entry.updatingTranscripts(
+                transcript: entry.transcript,
+                modelId: entry.modelId,
+                modelName: entry.modelName,
+                alternates: alternates,
+                isEdited: entry.isEdited
+            )
+        }
+    }
+}
+
+/// One piece taken out of a recording, held while its Undo is up. Places are
+/// counted from the old end (`older` is how many came after it): new versions
+/// and results only ever arrive in front.
+nonisolated enum RemovedPiece: Equatable, Sendable {
+    case summary(TranscriptSummary)
+    /// The user's ticks included.
+    case actionItems(TranscriptActionItems)
+    case custom(CustomInsight, older: Int)
+    /// `promoted` is the version that became Current in its place, as it was;
+    /// nil when an older version was removed.
+    case version(TranscriptVariant, older: Int, promoted: TranscriptVariant?)
+
+    /// The insight it was; nil for a transcript version.
+    var insightKind: InsightKind? {
+        switch self {
+        case .summary: return .summary
+        case .actionItems: return .actionItems
+        case .custom(let insight, _): return .custom(insight.id)
+        case .version: return nil
+        }
+    }
+
+    /// The Undo toast's line.
+    var removedTitle: String {
+        switch self {
+        case .summary: return "Summary removed"
+        case .actionItems: return "Action items removed"
+        case .custom: return "Result removed"
+        case .version: return "Version removed"
+        }
     }
 }
 
@@ -714,11 +989,13 @@ nonisolated enum TranscriptEditor {
 /// from the store so it can be unit-tested without touching the filesystem or
 /// the main actor (see `Tests/RecordingHistoryHarness.swift`).
 ///
-/// The cap is there to stop routine dictations piling up, not to throw away
-/// recordings the user has shown they care about: pruning deletes the audio
-/// and everything attached to it, with no undo. So a protected entry (see
-/// `isProtected`) is never pruned and doesn't count toward the cap; only the
-/// unprotected entries are ranked, oldest out first.
+/// The cap is there to stop routine dictations' audio piling up, not to throw
+/// away recordings the user has shown they care about: pruning has no undo. So
+/// a protected entry (see `isProtected`) is never pruned and doesn't count
+/// toward a cap; only the unprotected entries are ranked, oldest out first.
+/// Past the first cap one loses its audio and keeps its words (a transcript is
+/// about a kilobyte, its audio 32 KB a second); past the second, which keeps
+/// searching the list quick, the row goes too.
 ///
 /// Protected entries are kept even when they alone outnumber the cap. Every
 /// way into that state is deliberate (a star, a conversation, a paid insight,
@@ -732,6 +1009,11 @@ nonisolated enum RecordingHistoryPruner {
         let kept: [RecordingHistoryEntry]
         /// The unprotected overflow to delete (audio files included).
         let removed: [RecordingHistoryEntry]
+        /// Entries that are in `kept` as text only, as they were before.
+        var madeTextOnly: [RecordingHistoryEntry] = []
+
+        /// The files no entry in `kept` owns any more.
+        var unusedFileNames: [String] { (removed + madeTextOnly).flatMap(\.audioFileNames) }
     }
 
     /// Whether the cap must leave `entry` alone: a favorite (the user's own
@@ -752,13 +1034,13 @@ nonisolated enum RecordingHistoryPruner {
             || entry.source == .meeting
             || entry.hasInsights
             || !(entry.speakerNames ?? [:]).isEmpty
-            || entry.needsTranscript
+            || entry.transcriptIsPlaceholder
     }
 
     /// Where an unprotected entry stands in the cap: when it was recorded, or
     /// when it last lost protection if that's later. An unstarred dictation
     /// queues behind every newer one as if just recorded, and rolls off only
-    /// after `maxUnprotected` more.
+    /// after `maxWithAudio` more.
     static func retainedSince(_ entry: RecordingHistoryEntry) -> Date {
         max(entry.createdAt, entry.unprotectedAt ?? entry.createdAt)
     }
@@ -776,36 +1058,79 @@ nonisolated enum RecordingHistoryPruner {
         return updated.updatingUnprotectedAt(now)
     }
 
-    /// Retains every protected entry plus the `maxUnprotected` unprotected ones
-    /// ranked newest by `retainedSince`, returning the rest as `removed`.
+    /// Retains every protected entry plus the unprotected ones ranked newest by
+    /// `retainedSince`: `maxWithAudio` of them whole, then `maxTextOnly` as text
+    /// only (`removingAudio`), returning the rest as `removed`. A row that is
+    /// text-only already never takes up a place among those with audio.
     /// `pinned` names entries a job is working on right now — an insight or a
     /// regeneration whose paid result would otherwise land on a deleted row —
     /// and those are kept even past the cap, which the next prune after the
     /// job ends enforces again. They still take their place in the ranking, so
     /// pinning one never pushes another out early. Input order is irrelevant —
     /// both lists come back newest-first by `createdAt`, the order History
-    /// shows. `maxUnprotected <= 0` removes every unprotected, unpinned entry.
+    /// shows. With both limits at 0 or below, every unprotected, unpinned entry
+    /// is removed.
     static func prune(
         _ entries: [RecordingHistoryEntry],
-        maxUnprotected: Int,
+        maxWithAudio: Int,
+        maxTextOnly: Int,
         pinned: Set<UUID>
     ) -> Outcome {
         var kept: [RecordingHistoryEntry] = []
         var removed: [RecordingHistoryEntry] = []
-        var ranked = 0
+        var madeTextOnly: [RecordingHistoryEntry] = []
+        var withAudio = 0
+        var textOnly = 0
         for entry in byRetention(entries) {
             if isProtected(entry) {
                 kept.append(entry)
                 continue
             }
-            ranked += 1
-            if ranked <= maxUnprotected || pinned.contains(entry.id) {
-                kept.append(entry)
+            if !entry.isTextOnly {
+                withAudio += 1
+                if withAudio <= maxWithAudio || pinned.contains(entry.id) {
+                    kept.append(entry)
+                    continue
+                }
+            }
+            textOnly += 1
+            if textOnly <= maxTextOnly || pinned.contains(entry.id) {
+                if !entry.isTextOnly { madeTextOnly.append(entry) }
+                kept.append(entry.isTextOnly ? entry : entry.removingAudio())
             } else {
                 removed.append(entry)
             }
         }
-        return Outcome(kept: newestFirst(kept), removed: newestFirst(removed))
+        return Outcome(
+            kept: newestFirst(kept),
+            removed: newestFirst(removed),
+            madeTextOnly: newestFirst(madeTextOnly)
+        )
+    }
+
+    /// `entry` as launch should list it, `fileExists` telling which of its files
+    /// are on disk; nil to drop it. A row whose audio is gone keeps its words,
+    /// and keeps naming the file, so putting the file back brings playback
+    /// back. Only a row that never had a transcript goes with its audio, and
+    /// not while its kept original or its screen video is still there: dropped,
+    /// that file would have no owner, and the launch sweep would take it.
+    ///
+    /// A screen video on disk that its row doesn't name is put back: an older
+    /// build doesn't know the field and drops it when it rewrites the index,
+    /// and the sweep would then take the video.
+    static func reconciling(
+        _ entry: RecordingHistoryEntry,
+        fileExists: (String) -> Bool
+    ) -> RecordingHistoryEntry? {
+        guard !entry.isTextOnly else { return entry }
+        let videoName = RecordingHistoryEntry.videoFileName(for: entry.id)
+        let video = fileExists(videoName) ? videoName : nil
+        guard !entry.transcriptIsPlaceholder
+            || video != nil
+            || fileExists(entry.audioFileName)
+            || entry.originalAudio.map({ fileExists($0.fileName) }) == true
+        else { return nil }
+        return entry.videoFileName == video ? entry : entry.updatingVideo(fileName: video)
     }
 
     /// Clear All: every entry leaves for the undo window (`removed`) except
@@ -829,7 +1154,7 @@ nonisolated enum RecordingHistoryPruner {
     /// (`parked`) and into `current`, newest-first, leaving the rest of the
     /// batch parked. Nil when `parked` doesn't hold it. Together the two
     /// lists hold exactly what they held before — the set the on-disk index
-    /// lists — so a quit right after loses nothing and restores nothing twice.
+    /// lists — so a crash right after loses nothing and restores nothing twice.
     static func reclaiming(
         _ id: UUID,
         from parked: [RecordingHistoryEntry],

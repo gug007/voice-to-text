@@ -55,6 +55,9 @@ struct RootView: View {
 
     private var isSplit: Bool { sizeClass == .regular }
 
+    /// A recording is being made here: nothing arriving takes over the screen.
+    private var isRecording: Bool { showRecorder || Recorder.shared.isActive }
+
     var body: some View {
         Group {
             if isSplit {
@@ -75,7 +78,7 @@ struct RootView: View {
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.audio, .movie]) { result in
             switch result {
             case .success(let url):
-                Task { await importer.importFile(url) }
+                importer.add(url)
             case .failure(let error):
                 problem = .importFailed(error.localizedDescription)
             }
@@ -90,6 +93,20 @@ struct RootView: View {
             }
         } message: { shown in
             Text(shown.message)
+        }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            importer.add(url)
+            guard !isRecording else { return }
+            showSettings = false
+            showFilePicker = false
+            path = []
+            switchDestination(to: "")
+        }
+        .onChange(of: importer.lastImported) { _, id in
+            guard let id, !isRecording else { return }
+            switchDestination(to: "")
+            open(.recording(id))
         }
         .onChange(of: destination?.id) {
             guard let destination, destination.conversationsLoaded else { return }
@@ -261,7 +278,7 @@ struct RootView: View {
     }
 
     private var shownProblem: RootProblem? {
-        problem ?? importer.failure.map(RootProblem.importFailed)
+        problem ?? (isRecording ? nil : importer.failure.map(RootProblem.importFailed))
     }
 
     private var problemBinding: Binding<Bool> {
@@ -342,13 +359,19 @@ struct RootView: View {
 
     private var recordBar: some View {
         VStack(spacing: 10) {
-            if let fraction = importer.fraction {
+            if let current = importer.current {
                 HStack(spacing: 10) {
-                    ProgressView(value: fraction)
-                    Text("Importing \(importer.fileName ?? "file")")
+                    ProgressView(value: current.fraction)
+                    Text("Importing \(current.fileName)")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if !importer.waiting.isEmpty {
+                        Text("\(importer.waiting.count) more waiting")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
                 }
                 .padding(.horizontal, 20)
             }
@@ -728,14 +751,21 @@ struct RecordingRowLink: View {
     let entry: RecordingHistoryEntry
     let query: String
 
+    /// More than two lines on the widest iPad, its paragraphs run together so
+    /// neither line is spent on the gap between them.
+    private var preview: String { SearchSnippet.collapsed(entry.transcript.prefix(400)) }
+
     var body: some View {
         NavigationLink(value: HomeRoute.recording(entry.id)) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
+                    if let fileName = entry.sourceFileName {
+                        SourceFileLabel(name: fileName, query: query)
+                    }
                     if entry.transcriptIsPlaceholder {
                         PendingLabel(entry: entry)
                     } else {
-                        Text(HistorySearch.highlighted(entry.transcript, query: query))
+                        Text(HistorySearch.highlighted(preview, query: query))
                             .font(.body)
                             .lineLimit(2)
                     }
@@ -766,6 +796,20 @@ struct RecordingRowLink: View {
             }
             .padding(.vertical, 4)
         }
+    }
+}
+
+/// The name of the file a recording was imported from, above its transcript.
+struct SourceFileLabel: View {
+    let name: String
+    let query: String
+
+    var body: some View {
+        Text(HistorySearch.highlighted(name, query: query))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
     }
 }
 

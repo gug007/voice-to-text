@@ -58,7 +58,7 @@ struct RecordingSectionsList: View {
                     highlight: highlight,
                     selection: selection,
                     onPlay: { entry in
-                        player.toggle(url: store.audioURL(for: entry), id: entry.id)
+                        player.toggle(url: store.audioURL(for: entry), id: entry.id, expectedDuration: entry.durationSeconds)
                     },
                     onDelete: { entry in
                         if player.currentID == entry.id { player.stop() }

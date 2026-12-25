@@ -113,9 +113,29 @@ nonisolated struct RemoteStatus: Codable, Equatable, Sendable {
     /// True when this Mac answers `Path.saveConversation`. Absent from a Mac
     /// that predates Stop & Save, so the phone offers it only where it works.
     var stopAndSave: Bool? = nil
-    /// True while `.transcribing` is only filing a recording stopped with
-    /// Stop & Save, so the phone says Saving rather than Transcribing.
+    /// True while `.transcribing` is only filing a recording that has just
+    /// stopped, so the phone says Saving rather than Transcribing.
     var saving: Bool? = nil
+    /// How many recordings are being transcribed, or wait to be, while the
+    /// recorder is free for the next one. Absent when none are, and from a Mac
+    /// that reports `.transcribing` until a transcript is done.
+    var pendingTranscripts: Int? = nil
+}
+
+nonisolated extension RecordingHistoryEntry {
+    /// A recording as the phone should read it while the Mac transcribes it.
+    /// Its stored status says what went wrong should the app never finish,
+    /// which isn't true yet; a phone without `isTranscribing` then says "Not
+    /// transcribed yet" rather than show that failure.
+    var beingTranscribed: RecordingHistoryEntry {
+        updatingStatus(.init(kind: .deferred, message: "Your Mac is transcribing it.")) ?? self
+    }
+
+    /// What every reply to the phone carries for this recording.
+    /// `transcribing` are the ones being transcribed, or waiting to be.
+    func asSeenByPhone(transcribing: Set<UUID>) -> RecordingHistoryEntry {
+        transcribing.contains(id) ? beingTranscribed : self
+    }
 }
 
 /// One conversation in `GET /v1/conversations`: enough for a list row, so
@@ -133,6 +153,12 @@ nonisolated struct RemoteConversationRow: Codable, Identifiable, Hashable, Senda
     /// True when it is untranscribed by choice (Stop & Save) rather than by
     /// a failure. Optional, and absent unless true: older Macs never send it.
     let isSavedForLater: Bool?
+    /// The file it was imported from, if it was. Optional: older Macs never
+    /// send it, and an older phone ignores it.
+    let sourceFileName: String?
+    /// True while the Mac is transcribing it, or about to. Optional like
+    /// `isSavedForLater`, and only on a row with no transcript yet.
+    let isTranscribing: Bool?
 
     /// Long enough for the two lines a row shows at the largest phone width.
     static let previewLength = 160
@@ -146,7 +172,9 @@ nonisolated struct RemoteConversationRow: Codable, Identifiable, Hashable, Senda
         hasActionItems: Bool,
         isUntranscribed: Bool,
         modelName: String?,
-        isSavedForLater: Bool? = nil
+        isSavedForLater: Bool? = nil,
+        sourceFileName: String? = nil,
+        isTranscribing: Bool? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -157,9 +185,11 @@ nonisolated struct RemoteConversationRow: Codable, Identifiable, Hashable, Senda
         self.isUntranscribed = isUntranscribed
         self.modelName = modelName
         self.isSavedForLater = isSavedForLater
+        self.sourceFileName = sourceFileName
+        self.isTranscribing = isTranscribing
     }
 
-    init(entry: RecordingHistoryEntry) {
+    init(entry: RecordingHistoryEntry, isTranscribing: Bool = false) {
         let untranscribed = entry.transcriptIsPlaceholder
         self.init(
             id: entry.id,
@@ -170,7 +200,9 @@ nonisolated struct RemoteConversationRow: Codable, Identifiable, Hashable, Senda
             hasActionItems: !(entry.actionItems?.items.isEmpty ?? true),
             isUntranscribed: untranscribed,
             modelName: entry.modelName,
-            isSavedForLater: entry.isSavedForLater ? true : nil
+            isSavedForLater: entry.isSavedForLater ? true : nil,
+            sourceFileName: entry.sourceFileName,
+            isTranscribing: untranscribed && isTranscribing ? true : nil
         )
     }
 
@@ -188,12 +220,18 @@ nonisolated struct RemoteConversationRow: Codable, Identifiable, Hashable, Senda
 nonisolated struct RemoteConversationList: Codable, Equatable, Sendable {
     let conversations: [RemoteConversationRow]
 
-    /// Only conversations: dictations stay on the Mac.
-    static func make(from entries: [RecordingHistoryEntry]) -> RemoteConversationList {
+    /// Only conversations: dictations stay on the Mac. `transcribing` are the
+    /// ones being transcribed, or waiting to be.
+    static func make(from entries: [RecordingHistoryEntry], transcribing: Set<UUID> = []) -> RemoteConversationList {
         RemoteConversationList(conversations: entries
             .filter { $0.source == .meeting }
             .sorted { $0.createdAt > $1.createdAt }
-            .map(RemoteConversationRow.init(entry:)))
+            .map {
+                RemoteConversationRow(
+                    entry: $0.asSeenByPhone(transcribing: transcribing),
+                    isTranscribing: transcribing.contains($0.id)
+                )
+            })
     }
 }
 
@@ -209,7 +247,7 @@ nonisolated struct RemoteSearchHit: Codable, Identifiable, Hashable, Sendable {
         case actionItems
         case customResult
         /// The match is in something without a passage to show (the date,
-        /// the model, a speaker's name); the snippet is empty.
+        /// the model, a speaker's name, the file's name); the snippet is empty.
         case other
 
         init(from decoder: Decoder) throws {

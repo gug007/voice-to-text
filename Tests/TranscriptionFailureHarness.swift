@@ -47,6 +47,7 @@ struct TranscriptionFailureHarness {
     static func main() throws {
         try refusedKeysAreUnauthorized()
         try otherForbiddensKeepTheEngineMessage()
+        try aMissingModelIsItsOwnFailure()
         try rateLimitsCarryRetryAfter()
         try absurdRetryAftersAreBounded()
         try exhaustedQuotaIsNotARateLimit()
@@ -70,9 +71,26 @@ struct TranscriptionFailureHarness {
     /// OpenAI's 403s are mostly not about the key, and the engine's own
     /// message for them is the useful one.
     private static func otherForbiddensKeepTheEngineMessage() throws {
-        try expect(httpFailure(403, code: "model_not_found"), .other, "a model the project can't use")
         try expect(httpFailure(403, code: "unsupported_country_region_territory"), .other, "a region block")
         try expect(httpFailure(403), .other, "an unexplained 403")
+    }
+
+    private static func aMissingModelIsItsOwnFailure() throws {
+        for status in [400, 403, 404] {
+            try expect(httpFailure(status, code: "model_not_found"), .modelUnavailable, "HTTP \(status) for a missing model")
+        }
+        try expect(httpFailure(404), .other, "a 404 alone is not about a model")
+        try expect(TranscriptionFailure.modelUnavailable.message(provider: "OpenAI", fallback: "engine"), "engine",
+                   "the engine's words name what to use instead")
+        for message in [
+            "The model `whisper-1` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations",
+            "The model `gpt-4o-transcribe` does not exist or you do not have access to it.",
+        ] {
+            try expect(CloudTranscriptionError.namesMissingModel(code: nil, message: message), true, message)
+        }
+        for message in ["Rate limit reached for gpt-4o-transcribe on requests per min", "The model produced invalid content.", nil] {
+            try expect(CloudTranscriptionError.namesMissingModel(code: nil, message: message), false, message ?? "no message")
+        }
     }
 
     private static func rateLimitsCarryRetryAfter() throws {

@@ -20,12 +20,14 @@ private func expect(_ condition: Bool, _ message: String) throws {
 
 private func entry(
     transcript: String,
-    status: RecordingHistoryEntry.Status? = nil
+    status: RecordingHistoryEntry.Status? = nil,
+    sourceFileName: String? = nil,
+    createdAt: Date = Date(timeIntervalSince1970: 1_790_000_000)
 ) -> RecordingHistoryEntry {
     let id = UUID()
     return RecordingHistoryEntry(
         id: id,
-        createdAt: Date(timeIntervalSince1970: 1_790_000_000),
+        createdAt: createdAt,
         transcript: transcript,
         audioFileName: "\(id.uuidString).wav",
         durationSeconds: 12,
@@ -33,7 +35,8 @@ private func entry(
         modelId: "gpt-4o-transcribe",
         modelName: "GPT-4o Transcribe",
         source: .dictation,
-        status: status
+        status: status,
+        sourceFileName: sourceFileName
     )
 }
 
@@ -52,7 +55,27 @@ struct HistorySearchHarness {
         try legacyPlaceholderRowsReadAsNotTranscribed()
         try savedForLaterRowsAreFoundByWhatTheySay()
         try takesAreFoundByTheAppTheyWentInto()
+        try importedFilesAreFoundByName()
+        try caseAndAccentsDontMatter()
+        try takesAreFoundByTheirDate()
         print("History search harness passed")
+    }
+
+    private static func caseAndAccentsDontMatter() throws {
+        for (text, query) in [
+            ("Wir fahren nach München.", "munchen"), ("Munchen liegt im Süden.", "MÜNCHEN"),
+            ("Отчёт готов.", "отчет"), ("ПЯТНИЦА", "пятница"), ("Cafe\u{301} at noon", "café"),
+        ] {
+            try expect(!HistorySearch.filter([entry(transcript: text)], query: query).isEmpty, "\(query) finds \(text)")
+        }
+        try expect(HistorySearch.filter([entry(transcript: "Отчёт готов.")], query: "отпуск").isEmpty, "another word doesn't")
+    }
+
+    private static func takesAreFoundByTheirDate() throws {
+        let take = entry(transcript: "On my way.")
+        let other = entry(transcript: "Later.", createdAt: take.createdAt.addingTimeInterval(-90 * 86_400))
+        let month = RecordingDateFormat.monthLabel(take.createdAt).split(separator: " ")[0]
+        try expect(HistorySearch.filter([take, other], query: String(month)).map(\.id) == [take.id], "found by its month")
     }
 
     private static func takesAreFoundByTheAppTheyWentInto() throws {
@@ -60,6 +83,17 @@ struct HistorySearchHarness {
             .updatingPastedInto(.init(bundleID: "com.tinyspeck.slackmacgap", name: "Slack"))
         try expect(!HistorySearch.filter([take], query: "slack way").isEmpty, "the app's name matches beside the words")
         try expect(HistorySearch.filter([take], query: "tinyspeck").isEmpty, "its bundle ID, which no row shows, doesn't")
+    }
+
+    /// Above all a file that failed or is waiting, which has no words yet.
+    private static func importedFilesAreFoundByName() throws {
+        for (transcript, status) in [("Tell me about it.", nil), (placeholder, RecordingHistoryEntry.Status.savedForLater)] {
+            let row = entry(transcript: transcript, status: status, sourceFileName: "Interview-Anna.m4a")
+            for query in ["anna", "interview-anna.m4a", "m4a interview"] {
+                try expect(!HistorySearch.filter([row], query: query).isEmpty, "\"\(query)\" finds the file")
+            }
+            try expect(HistorySearch.filter([row], query: "ben").isEmpty, "another file's name doesn't")
+        }
     }
 
     private static func failedRowsAreFoundByTheirReason() throws {

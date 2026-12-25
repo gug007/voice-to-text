@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A minimal, iOS-style "Undo" toast shown briefly after a recording (or a Clear
-/// All) is deleted. A floating glass pill at the bottom of the History /
+/// All) is deleted, or an insight or transcript version removed from one. A
+/// floating glass pill at the bottom of the History /
 /// Conversations panes: a label and a single Undo action. Tapping Undo restores
 /// the recording; otherwise the deletion commits when the store's grace window
 /// elapses. The only countdown chrome is a small ring inside Undo that drains
@@ -99,24 +100,32 @@ extension View {
     }
 }
 
-/// Bottom overlay that surfaces the store's current `pendingDeletion` as an
-/// `UndoDeletionToast`. Drop it on a pane via `.overlay { UndoDeletionBar(store:) }`.
-/// It fills the pane but only intercepts hits while a toast is showing, so it
-/// never blocks the list underneath. Honors Reduce Motion.
+/// Bottom overlay that surfaces the store's current `pendingDeletion`, or the
+/// insight or version just removed from a recording (`undoableRemoval`), as an
+/// `UndoDeletionToast`: one at a time, the newer. Drop it on a pane as an
+/// `.overlay`. It fills the pane but only intercepts hits while a toast is
+/// showing, so it never blocks the list underneath. Honors Reduce Motion.
 struct UndoDeletionBar: View {
     let store: RecordingHistoryStore
+    /// The pane's rows, so bringing an insight back also shows it.
+    @Binding var insightTabs: [UUID: InsightTab]
+    @Binding var expandedID: UUID?
     /// Off while a newer undo on the pane holds ⌘Z (see `UndoButton`).
     var takesCommandZ = true
+    @Environment(\.motion) private var motion
 
     var body: some View {
-        let pending = store.pendingDeletion
-        return FloatingBottomBar(item: pending, animationValue: pending != nil) { pending in
-            UndoDeletionToast(
-                title: Self.title(for: pending),
-                countdown: store.pendingDeletionCountdown,
-                takesCommandZ: takesCommandZ
-            ) {
-                store.undoPendingDeletion()
+        let removal = store.undoableRemoval
+        let title = store.pendingDeletion.map { Self.title(for: $0) } ?? removal?.piece.removedTitle
+        return FloatingBottomBar(item: title, animationValue: title != nil) { title in
+            UndoDeletionToast(title: title, countdown: store.undoCountdown, takesCommandZ: takesCommandZ) {
+                if let removal {
+                    store.undoPendingRemoval()
+                    insightTabs[removal.entryID] = removal.piece.insightKind?.tab ?? .transcript
+                    withAnimation(motion.layout) { expandedID = removal.entryID }
+                } else {
+                    store.undoPendingDeletion()
+                }
             }
         }
     }

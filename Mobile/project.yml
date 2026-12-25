@@ -24,9 +24,11 @@ targets:
           - Meetings/MeetingTranscriber.swift
           - Meetings/MeetingChunkRecovery.swift
           - Meetings/MeetingTranscriptJoiner.swift
+          - Meetings/TranscriptParagraphs.swift
           - Audio/AudioChunkReader.swift
           - Audio/AudioChunker.swift
           - Audio/AudioFileExtractor.swift
+          - Audio/AudioTrackMix.swift
           - Audio/SpeechEnergy.swift
           - Audio/VAD.swift
           - Audio/VadTuning.swift
@@ -40,6 +42,9 @@ targets:
           - History/RecordingHistoryEntry.swift
           - History/HistoryIndexCodec.swift
           - History/HistorySearch.swift
+          - History/ImportedFileName.swift
+          - History/PlaybackMemory.swift
+          - History/SpeakerRelabeler.swift
           - History/TranscriptInsight.swift
           - History/TranscriptInsightRequest.swift
           - Remote/RemoteProtocol.swift
@@ -66,6 +71,19 @@ targets:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
         UIBackgroundModes: [audio]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio or video recording
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+              - com.apple.m4a-audio
+              - public.mpeg-4-audio
+              - com.apple.quicktime-audio
+              - public.movie
+        # iOS hands over a copy, which stays readable while it waits its turn;
+        # the importer deletes it.
+        LSSupportsOpeningDocumentsInPlace: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

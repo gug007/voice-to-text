@@ -14,6 +14,10 @@ set -euo pipefail
 #   Sources/TailscaleKit          the bindings, copied from the same commit
 #                                 and patched (see apply_patches below)
 #
+# The library is built with Tailscale's log uploads turned off (no_logs.go
+# below): the nodes talk to each other and to Tailscale's servers, and send no
+# logs anywhere.
+#
 # The Mac project references the package by path (project.pbxproj) and the
 # iPhone project through `packages:` in Mobile/project.yml, so the package has
 # to exist before either project resolves its packages: run this once after a
@@ -91,6 +95,22 @@ else
     fi
 fi
 
+# Tailscale's own opt-out from log uploads (`--no-logs-no-support`), set before
+# any node can start: every uploader in the library asks for it when it creates
+# its transport. An environment variable set from Swift would be too late, since
+# Go copies the environment when it loads. Added as an overlay, so a
+# TAILSCALE_SRC checkout stays untouched.
+cat >"$WORK_DIR/no_logs.go" <<'EOF'
+package main
+
+import "tailscale.com/envknob"
+
+func init() { envknob.SetNoLogsNoSupport() }
+EOF
+cat >"$WORK_DIR/overlay.json" <<EOF
+{"Replace": {"$SRC/voicetotext_no_logs.go": "$WORK_DIR/no_logs.go"}}
+EOF
+
 ARCHIVES="$WORK_DIR/archives"
 mkdir -p "$ARCHIVES"
 
@@ -104,7 +124,7 @@ go_archive() {
         env GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=1 CC="$cc" \
             CGO_CFLAGS="$cflags" CGO_LDFLAGS="$cflags" \
             MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
-            go build -trimpath -ldflags=-w -tags "$( [ "$goos" = ios ] && echo ios )" \
+            go build -overlay "$WORK_DIR/overlay.json" -trimpath -ldflags=-w -tags "$( [ "$goos" = ios ] && echo ios )" \
             -buildmode=c-archive -o "$out" . >"$out.log" 2>&1
     ) || {
         cat "$out.log" >&2

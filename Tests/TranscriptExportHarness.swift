@@ -29,7 +29,8 @@ private func entry(
     speakerNames: [String: String]? = nil,
     summary: TranscriptSummary? = nil,
     actionItems: TranscriptActionItems? = nil,
-    customInsights: [CustomInsight]? = nil
+    customInsights: [CustomInsight]? = nil,
+    sourceFileName: String? = nil
 ) -> RecordingHistoryEntry {
     let id = UUID()
     return RecordingHistoryEntry(
@@ -45,7 +46,8 @@ private func entry(
         speakerNames: speakerNames,
         summary: summary,
         actionItems: actionItems,
-        customInsights: customInsights
+        customInsights: customInsights,
+        sourceFileName: sourceFileName
     )
 }
 
@@ -70,6 +72,7 @@ struct TranscriptExportHarness {
         try staleInsightsSaySo()
         try plainTextIsJustTheWords()
         try fileNames()
+        try importedFilesNameTheirDocuments()
         try checklistShape()
         try formats()
         try batchesKeepWhatQualifiesInOrder()
@@ -88,6 +91,12 @@ struct TranscriptExportHarness {
             "a dictation is one unlabeled turn, its own newlines kept"
         )
         try expect(TranscriptExport.turns(in: " \n ", speakerNames: [:]), [], "nothing said is no turns")
+
+        let paragraphs = "Draft a reply. Then send it.\n\nNext, the budget."
+        let turns = TranscriptExport.turns(of: entry(transcript: paragraphs))
+        try expect(TranscriptExport.plainText(turns), paragraphs + "\n", "a conversation's paragraphs are kept in the text file")
+        let markdown = TranscriptExport.markdown(entry(transcript: paragraphs), header: header, turns: turns)
+        try expect(markdown.hasSuffix("## Transcript\n\n" + paragraphs + "\n"), true, "and in the Markdown")
     }
 
     private static func labelsBecomeNamedTurns() throws {
@@ -321,6 +330,42 @@ struct TranscriptExportHarness {
         try expect(name.contains(":") || name.contains("/"), false, "filesystem-safe in any time zone")
     }
 
+    private static func importedFilesNameTheirDocuments() throws {
+        func title(_ fileName: String) -> String? { entry(transcript: "Hi.", sourceFileName: fileName).sourceTitle }
+        let imported = entry(transcript: "Hi.", sourceFileName: "interview-anna.m4a")
+        try expect(
+            TranscriptExport.Format.allCases.map { TranscriptExport.documentName(for: imported, as: $0, timeZone: utc) },
+            ["interview-anna.md", "interview-anna.txt"],
+            "a document takes the file's name, without its extension"
+        )
+        try expect(
+            TranscriptExport.documentName(for: entry(transcript: "Hi."), as: .markdown, timeZone: utc),
+            "Conversation 2026-11-26 at 10.02.15.md",
+            "a recording made here keeps the dated name"
+        )
+        try expect(
+            TranscriptExport.markdown(imported, header: header, turns: []).hasPrefix(
+                "# interview-anna · Thursday, 26 November 2026 at 10:02\n"
+            ),
+            true,
+            "the heading names the file too"
+        )
+
+        try expect(title("Talk v1.2.mp3"), "Talk v1.2", "only the extension goes")
+        try expect(title("..hidden.wav"), "hidden", "never a hidden file")
+        try expect(title(""), nil, "an empty name is no name")
+        try expect(ImportedFileName.sanitized("a/b:c\nd"), "a-b-c-d", "nothing a file name can't hold")
+        try expect(ImportedFileName.sanitized("  "), nil, "nor is a blank one")
+        let long = title(String(repeating: "\u{0444}", count: 120) + ".m4a") ?? ""
+        try expect(long.utf8.count, ImportedFileName.maxBytes, "a long name leaves room for its extension")
+
+        var taken: Set<String> = []
+        let names = [imported, imported].map {
+            TranscriptExport.availableName(TranscriptExport.documentName(for: $0, as: .markdown), taken: &taken)
+        }
+        try expect(names, ["interview-anna.md", "interview-anna 2.md"], "a file transcribed twice exports twice")
+    }
+
     // MARK: - Checklist and formats
 
     private static func checklistShape() throws {
@@ -354,11 +399,11 @@ struct TranscriptExportHarness {
         let waiting = row(RecordingHistoryEntry.placeholderTranscript, minutesLater: 9, status: .savedForLater)
         let list = [waiting, row("late", minutesLater: 5, video: "v.mp4"), row("early", minutesLater: 1), row("twin", minutesLater: 1)]
         func names(_ kind: TranscriptExport.BatchKind) -> [String] {
-            TranscriptExport.batch(list, as: kind).map(\.transcript)
+            TranscriptExport.batch(list, as: kind, hasAudio: { $0.transcript != "twin" }).map(\.transcript)
         }
         try expect(names(.oneMarkdown), ["early", "twin", "late"], "one document reads oldest first, without what has no transcript")
         try expect(names(.markdownFiles), ["late", "early", "twin"], "a file each follows the list")
-        try expect(names(.audio).count, 4, "every recording has audio")
+        try expect(names(.audio), [RecordingHistoryEntry.placeholderTranscript, "late", "early"], "only what still has its audio")
         try expect(names(.screenVideo), ["late"], "only what was filmed has a video")
     }
 
@@ -398,6 +443,7 @@ struct TranscriptExportHarness {
         try expect(message(of: 10, exported: 10), "Exported 10 recordings.", "all")
         try expect(message(of: 10, exported: 9, skipped: 1), "Exported 9 of 10. 1 has no transcript yet.", "one left out")
         try expect(message(.screenVideo, of: 5, exported: 2, skipped: 3), "Exported 2 of 5. 3 have no screen video.", "no video")
+        try expect(message(.audio, of: 5, exported: 4, skipped: 1), "Exported 4 of 5. 1 has no audio.", "no audio")
         try expect(message(.audio, of: 3, exported: 2, failed: 1), "Exported 2 of 3. 1 couldn't be saved.", "one failed")
         try expect(message(.audio, of: 8, exported: 3, stopped: true), "Stopped. Exported 3 of 8.", "stopped")
     }

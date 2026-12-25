@@ -6,6 +6,8 @@ struct VoiceToTextMobileApp: App {
         WindowGroup {
             RootView()
                 .task {
+                    ModelBackup.exclude()
+                    SharedInbox.app.removeLeftovers(arrivedBefore: Date(timeIntervalSinceNow: -600))
                     Transcriber.shared.resumePendingWork()
                     #if DEBUG
                     await DebugLaunch.run()
@@ -26,7 +28,7 @@ enum DebugLaunch {
             Transcriber.shared.prepareModel()
         }
         if let path = defaults.string(forKey: "debugImport") {
-            await Importer.shared.importFile(URL(fileURLWithPath: path))
+            Importer.shared.add(URL(fileURLWithPath: path))
         }
         if defaults.bool(forKey: "debugRemoteListen") {
             Task { await listenWhenRecording() }

@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import OSLog
 import WhisperKit
@@ -35,7 +36,7 @@ actor WhisperKitEngine: TranscriptionEngine {
             if WhisperKitModelFiles.hasRequiredModels(in: installed) {
                 progress?(0.95, "Loading model into memory…")
                 do {
-                    pipe = try await WhisperKit(loadConfig(modelFolder: installed))
+                    pipe = try await load(from: installed)
                     progress?(1.0, "Ready")
                     return
                 } catch {
@@ -62,7 +63,7 @@ actor WhisperKitEngine: TranscriptionEngine {
 
             progress?(0.95, "Loading model into memory…")
 
-            let loaded = try await WhisperKit(loadConfig(modelFolder: modelFolder))
+            let loaded = try await load(from: modelFolder)
             try Task.checkCancellation()
             pipe = loaded
 
@@ -70,6 +71,14 @@ actor WhisperKitEngine: TranscriptionEngine {
         } catch {
             throw TranscriptionEngineError.modelLoadFailed(error.localizedDescription, underlying: error)
         }
+    }
+
+    private func load(from modelFolder: URL) async throws -> WhisperKit {
+        let pipe = try await WhisperKit(loadConfig(modelFolder: modelFolder))
+        if let tokens = pipe.tokenizer?.specialTokens {
+            pipe.textDecoder.logitsFilters = [PromptEndFilter(tokens)]
+        }
+        return pipe
     }
 
     /// Loads from `modelFolder` and never downloads. `downloadBase` still
@@ -137,6 +146,7 @@ actor WhisperKitEngine: TranscriptionEngine {
         let speechThreshold = VadTuning.current.sileroSpeechThreshold
         var chunks: [AudioChunk] = []
         for range in WhisperChunkCheck.coveringRemainder(cuts, sampleCount: samples.count, maxLength: windowSamples) {
+            try Task.checkCancellation()
             let audio = Array(samples[range])
             let probabilities = await VoiceActivityGate.shared.speechProbabilities(audio)
             guard WhisperChunkCheck.shouldDecode(speechProbabilities: probabilities, threshold: speechThreshold) else {
@@ -149,9 +159,11 @@ actor WhisperKitEngine: TranscriptionEngine {
         guard !chunks.isEmpty else { return [] }
         let outcomes = await pipe.transcribeWithOptions(
             audioArrays: chunks.map(\.audioSamples),
-            decodeOptionsArray: Array(repeating: options, count: chunks.count),
+            decodeOptionsArray: Array(repeating: options.withoutRepetitionCheck, count: chunks.count),
             seekOffsets: chunks.map(\.seekOffsetIndex)
         )
+        // A cancel comes back as failed parts, which must not be retried.
+        try Task.checkCancellation()
         guard outcomes.count == chunks.count else {
             throw TranscriptionEngineError.transcriptionFailed(
                 "Whisper returned \(outcomes.count) results for \(chunks.count) parts of the audio."
@@ -161,49 +173,102 @@ actor WhisperKitEngine: TranscriptionEngine {
         var pieces: [String] = []
         for (index, outcome) in outcomes.enumerated() {
             let audio = chunks[index].audioSamples
-            let text = outcome.map { $0.map(\.text).joined(separator: " ") }
-            switch checkedAction(for: text, audio: audio, options: options) {
-            case .accept(let text):
-                pieces.append(text)
-            case .retryWithoutPrompt:
-                pieces.append(try await decode(pipe: pipe, audio: audio, options: options.withoutPrompt))
-            case .retry:
-                if case .failure(let error) = outcome {
-                    AppLog.engine.warning("Whisper part \(index + 1)/\(chunks.count) failed (\(error.localizedDescription, privacy: .public)); retrying it alone")
-                }
+            switch outcome {
+            case .success(let results):
+                pieces.append(try await checked(results, pipe: pipe, audio: audio, options: options))
+            case .failure(let error):
+                AppLog.engine.warning("Whisper part \(index + 1)/\(chunks.count) failed (\(error.localizedDescription, privacy: .public)); retrying it alone")
                 pieces.append(try await transcribeWindow(pipe: pipe, audio: audio, options: options))
             }
         }
         return pieces
     }
 
-    /// One window's worth of audio, with the same empty-under-a-prompt check
-    /// the chunked path applies. A failure here throws: there is no smaller
-    /// piece left to retry.
+    /// One window's worth of audio, with the same checks the chunked path
+    /// applies. A failure here throws: there is no smaller piece left to retry.
     private func transcribeWindow(pipe: WhisperKit, audio: [Float], options: DecodingOptions) async throws -> String {
-        let text = try await decode(pipe: pipe, audio: audio, options: options)
-        switch checkedAction(for: .success(text), audio: audio, options: options) {
-        case .accept(let text):
-            return text
-        case .retryWithoutPrompt, .retry:
-            return try await decode(pipe: pipe, audio: audio, options: options.withoutPrompt)
-        }
+        let results = try await pipe.transcribe(audioArray: audio, decodeOptions: options.withoutRepetitionCheck)
+        return try await checked(results, pipe: pipe, audio: audio, options: options)
     }
 
-    private func checkedAction(
-        for outcome: Result<String, any Error>,
+    /// The text of one decoded window, heard again where the first decode
+    /// can't be right: it repeats itself (`WhisperRepetition`), it is empty or
+    /// thin over speech under a prompt (`WhisperChunkCheck`), or it ran out of
+    /// tokens before the audio ended (`WhisperPartBudget`). `results` come
+    /// from `options.withoutRepetitionCheck`.
+    private func checked(
+        _ results: [TranscriptionResult],
+        pipe: WhisperKit,
         audio: [Float],
         options: DecodingOptions
-    ) -> WhisperChunkCheck.Action {
-        WhisperChunkCheck.action(for: outcome, prompted: options.promptTokens != nil) {
-            SpeechEnergy.voicedSpan(in: audio, sampleRate: WhisperKit.sampleRate) != nil
+    ) async throws -> String {
+        let results = try await repetitionChecked(results, pipe: pipe, audio: audio, options: options)
+        let hasSpeech = { SpeechEnergy.voicedSpan(in: audio, sampleRate: WhisperKit.sampleRate) != nil }
+        switch WhisperChunkCheck.action(for: results.joinedText, prompted: options.promptTokens != nil, hasSpeech: hasSpeech) {
+        case .retryWithoutPrompt:
+            return try await transcribeWindow(pipe: pipe, audio: audio, options: options.withoutPrompt)
+        case .accept(let text):
+            guard results.wereCutShort(options: options) else {
+                return try await skipChecked(text, tokens: results.tokenCount, pipe: pipe, audio: audio, options: options)
+            }
+            return try await inHalves(pipe: pipe, audio: audio, options: options.withoutPrompt, cutShort: text)
         }
     }
 
-    private func decode(pipe: WhisperKit, audio: [Float], options: DecodingOptions) async throws -> String {
-        let results = try await pipe.transcribe(audioArray: audio, decodeOptions: options)
-        return results.map(\.text).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    /// `text`, or what the same audio gives without the prompt when the prompt
+    /// seems to have made Whisper skip part of it (`WhisperChunkCheck.isThin`).
+    private func skipChecked(
+        _ text: String,
+        tokens: Int,
+        pipe: WhisperKit,
+        audio: [Float],
+        options: DecodingOptions
+    ) async throws -> String {
+        guard options.promptTokens != nil, !text.isEmpty else { return text }
+        let speech = SpeechEnergy.voicedSeconds(in: audio, sampleRate: WhisperKit.sampleRate)
+        guard WhisperChunkCheck.isThin(tokens: tokens, voicedSeconds: speech) else { return text }
+        let unprompted = try await transcribeWindow(pipe: pipe, audio: audio, options: options.withoutPrompt)
+        AppLog.engine.notice("Whisper wrote \(tokens) tokens for \(speech, format: .fixed(precision: 0)) s of speech under a prompt; heard it again without: \(text.count) characters before, \(unprompted.count) after")
+        return WhisperChunkCheck.fuller(prompted: text, unprompted: unprompted)
+    }
+
+    /// WhisperKit's own answer to a decode that repeats itself, asked for only
+    /// when it does: the next temperatures up, this time with its check on.
+    private func repetitionChecked(
+        _ results: [TranscriptionResult],
+        pipe: WhisperKit,
+        audio: [Float],
+        options: DecodingOptions
+    ) async throws -> [TranscriptionResult] {
+        guard options.temperatureFallbackCount > 0, results.repeatThemselves(options: options) else { return results }
+        var warmer = options
+        warmer.temperature += options.temperatureIncrementOnFallback
+        warmer.temperatureFallbackCount -= 1
+        return try await pipe.transcribe(audioArray: audio, decodeOptions: warmer)
+    }
+
+    /// A window that ran out of tokens, heard again as two, each with a whole
+    /// budget and no prompt taking from it. One level only, so a part Whisper
+    /// can't settle on costs two more decodes and no more.
+    private func inHalves(
+        pipe: WhisperKit,
+        audio: [Float],
+        options: DecodingOptions,
+        cutShort: String
+    ) async throws -> String {
+        let cut = WhisperPartBudget.cut(in: audio, sampleRate: WhisperKit.sampleRate)
+        var pieces: [String] = []
+        var stillShort = 0
+        for half in [Array(audio[..<cut]), Array(audio[cut...])] {
+            let first = try await pipe.transcribe(audioArray: half, decodeOptions: options.withoutRepetitionCheck)
+            let results = try await repetitionChecked(first, pipe: pipe, audio: half, options: options)
+            if results.wereCutShort(options: options) { stillShort += 1 }
+            pieces.append(results.joinedText)
+        }
+        let text = pieces.filter { !$0.isEmpty }.joined(separator: " ")
+        let seconds = Double(audio.count) / Double(WhisperKit.sampleRate)
+        AppLog.engine.notice("Whisper ran out of tokens on a \(seconds, format: .fixed(precision: 1)) s part; heard it again in two halves cut at \(Double(cut) / Double(WhisperKit.sampleRate), format: .fixed(precision: 1)) s: \(cutShort.count) characters before, \(text.count) after, \(stillShort) of the halves still cut short")
+        return text.count > cutShort.count ? text : cutShort
     }
 
     /// Detects the take's language once and pins it for every chunk and every
@@ -240,39 +305,23 @@ actor WhisperKitEngine: TranscriptionEngine {
     private func buildDecodingOptions(pipe: WhisperKit, contextPrompt: String?) -> DecodingOptions {
         let opts = TranscriptionDecoderOptions.current
 
-        // Combine user-supplied vocabulary hint with rolling context tail.
         // User prompt first so proper-noun spellings stay authoritative, then
-        // the committed-tail context so Whisper keeps punctuation / casing.
-        // The vocabulary list goes after the user's prompt, in what Whisper's
-        // prompt budget leaves (`VocabularyHint`): WhisperKit keeps only the
-        // end of an over-long prompt, so a list that overran would cut the
-        // user's own words.
-        let standingPrompt = VocabularyHint.prompt(
-            initial: opts.initialPrompt,
-            vocabulary: opts.vocabulary,
-            context: contextPrompt
-        )
-        let combinedPrompt: String?
-        switch (standingPrompt, contextPrompt) {
-        case let (user?, ctx?):
-            combinedPrompt = user + " " + ctx
-        case let (user?, nil):
-            combinedPrompt = user
-        case let (nil, ctx?):
-            combinedPrompt = ctx
-        case (nil, nil):
-            combinedPrompt = nil
-        }
-
-        // A blank prompt still takes WhisperKit's prompt path (an empty
-        // `<|startofprev|>` block, and no prefill cache), so treat it as none.
-        let promptTokens: [Int]?
-        if let text = combinedPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !text.isEmpty,
-           let tokenizer = pipe.tokenizer {
-            promptTokens = tokenizer.encode(text: text)
-        } else {
-            promptTokens = nil
+        // the vocabulary list, then the committed-tail context so Whisper
+        // keeps punctuation / casing. A blank prompt still takes WhisperKit's
+        // prompt path (an empty `<|startofprev|>` block, and no prefill
+        // cache), so it is passed as none.
+        let promptTokens = pipe.tokenizer.flatMap { tokenizer in
+            // `encode` wraps the text in special tokens, which WhisperKit
+            // drops from a prompt.
+            let encode = { (text: String) in
+                tokenizer.encode(text: text).filter { $0 < tokenizer.specialTokens.specialTokenBegin }
+            }
+            return WhisperPartBudget.prompt(
+                initial: opts.initialPrompt,
+                vocabulary: opts.vocabulary,
+                context: contextPrompt,
+                count: { encode($0).count }
+            ).map(encode)
         }
 
         return DecodingOptions(
@@ -290,6 +339,10 @@ actor WhisperKitEngine: TranscriptionEngine {
             supressTokens: opts.suppressTokens.isEmpty ? nil : opts.suppressTokens,
             compressionRatioThreshold: opts.compressionRatioThreshold,
             logProbThreshold: opts.logProbThreshold,
+            // WhisperKit judges the first token it predicts, which under a
+            // prompt is a guess at the prompt's own first word: good decodes
+            // were thrown away for it (upstream 1.2.0 has this off).
+            firstTokenLogProbThreshold: promptTokens == nil ? DecodingOptions().firstTokenLogProbThreshold : nil,
             noSpeechThreshold: opts.noSpeechThreshold,
             concurrentWorkerCount: Self.parallelChunks
         )
@@ -302,10 +355,73 @@ actor WhisperKitEngine: TranscriptionEngine {
     private nonisolated static let parallelChunks = 2
 }
 
-private extension DecodingOptions {
+private nonisolated extension DecodingOptions {
     var withoutPrompt: DecodingOptions {
         var options = self
         options.promptTokens = nil
+        options.firstTokenLogProbThreshold = DecodingOptions().firstTokenLogProbThreshold
         return options
+    }
+
+    /// For a first decode, which `WhisperRepetition` judges instead.
+    var withoutRepetitionCheck: DecodingOptions {
+        var options = self
+        options.compressionRatioThreshold = nil
+        return options
+    }
+}
+
+private nonisolated extension [TranscriptionResult] {
+    var joinedText: String {
+        map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var tokenCount: Int {
+        flatMap(\.segments).reduce(0) { $0 + $1.tokens.count }
+    }
+
+    func repeatThemselves(options: DecodingOptions) -> Bool {
+        flatMap(\.segments).contains {
+            WhisperRepetition.isSuspect(
+                tokens: $0.tokens,
+                compressionRatio: $0.compressionRatio,
+                threshold: options.compressionRatioThreshold,
+                avgLogProb: $0.avgLogprob
+            )
+        }
+    }
+
+    /// Whether words after the last one were never written down. With
+    /// timestamps on, WhisperKit goes on from the last one it wrote, so
+    /// nothing is lost; and a loop runs to the limit whatever was said.
+    func wereCutShort(options: DecodingOptions) -> Bool {
+        options.withoutTimestamps && flatMap(\.segments).contains {
+            WhisperPartBudget.ranOut(promptTokens: options.promptTokens?.count ?? 0, returnedTokens: $0.tokens.count)
+                && !WhisperRepetition.loops($0.tokens)
+        }
+    }
+}
+
+/// Keeps a prompt from ending the decode it is only the lead-in to.
+///
+/// WhisperKit feeds the prompt in one token at a time and stops if the model
+/// would end the text at any of them (fixed upstream in 1.1.0), which the
+/// Large models do nearly every time, so their prompt cost a decode and hinted
+/// nothing. While the prompt goes in, `tokens` is all of it, ending on the
+/// timestamp token; the first word is chosen on the same `tokens`, so that
+/// can't be an end either, as in OpenAI's own decoder.
+private nonisolated final class PromptEndFilter: LogitsFiltering {
+    private let specialTokens: SpecialTokens
+
+    init(_ specialTokens: SpecialTokens) {
+        self.specialTokens = specialTokens
+    }
+
+    func filterLogits(_ logits: MLMultiArray, withTokens tokens: [Int]) -> MLMultiArray {
+        if tokens.first == specialTokens.startOfPreviousToken,
+           tokens.last == specialTokens.noTimestampsToken || tokens.last == specialTokens.timeTokenBegin {
+            logits[[0, 0, specialTokens.endToken as NSNumber]] = NSNumber(value: -Float.infinity)
+        }
+        return logits
     }
 }

@@ -135,8 +135,13 @@ actor OpenAIRealtimeEngine: StreamingTranscriptionEngine {
     /// or the re-send behind it, once the caller has cancelled.
     private var sessionGeneration = 0
 
-    init(modelId: String, inputSampleRate: Double = AudioConfig.targetSampleRate) {
+    /// What a refusal for a missing model says, without "Transcription failed: ".
+    private let modelUnavailableReason: String
+
+    /// `closedReason` as for `OpenAITranscriptionEngine`.
+    init(modelId: String, closedReason: String? = nil, inputSampleRate: Double = AudioConfig.targetSampleRate) {
         self.modelId = modelId
+        self.modelUnavailableReason = closedReason ?? OpenAICompatibleService.openAI.modelUnavailableReason
         let capabilities = OpenAIModelCapabilities.forModel(modelId)
         self.capabilities = capabilities
         self.usesManualCommit = capabilities.realtimeUsesManualCommit
@@ -289,7 +294,12 @@ actor OpenAIRealtimeEngine: StreamingTranscriptionEngine {
             return try await transcribeBuffered(samples: take, contextPrompt: contextPrompt, deadline: deadline)
         case .fail(let degradation):
             AppLog.dictation.error("OpenAI realtime session incomplete: \(degradation.summary, privacy: .public)")
-            throw RealtimeFinishPolicy.failureError(provider: "OpenAI", degradation, transport: transport)
+            throw RealtimeFinishPolicy.failureError(
+                provider: "OpenAI",
+                degradation,
+                transport: transport,
+                modelUnavailableReason: modelUnavailableReason
+            )
         }
     }
 
@@ -675,7 +685,9 @@ actor OpenAIRealtimeEngine: StreamingTranscriptionEngine {
                 finish.commitFoundEmptyBuffer()
             } else if let refusal = sessionConfigured
                 ? RealtimeRefusal.openAI(type: errorType, code: code, message: message)
-                : RealtimeRefusal.openAIBeforeConfig(type: errorType, code: code, message: message) {
+                : RealtimeRefusal.openAIBeforeConfig(
+                    type: errorType, code: code, message: message, param: error?["param"] as? String
+                ) {
                 // Not a config problem the ladder could fix, and not one a
                 // re-send could either.
                 finish.refused(refusal, err)

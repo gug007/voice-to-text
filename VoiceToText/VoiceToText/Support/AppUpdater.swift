@@ -59,6 +59,8 @@ final class AppUpdater {
     /// A conversation ended in an error since the wish was made. Kept, because
     /// the error itself is dismissed as soon as its pane is left.
     @ObservationIgnored private var conversationFailed = false
+    /// One whose transcript had already failed when the wish was made.
+    @ObservationIgnored private var oldFailedConversation: UUID?
 
     var currentVersion: String { Self.runningVersion }
 
@@ -73,6 +75,8 @@ final class AppUpdater {
     nonisolated static let releasesPageURL = URL(string: "https://github.com/\(repo)/releases/latest")!
 
     private static let skippedVersionKey = "updater.skippedVersion"
+    private static let postponedVersionKey = "updater.postponedVersion"
+    private static let postponedAtKey = "updater.postponedAt"
     private static let lastCheckedKey = "updater.lastCheckedAt"
     private static let automaticChecksKey = "updater.automaticChecks"
 
@@ -103,8 +107,10 @@ final class AppUpdater {
         )
     }
 
-    /// Versions the modal prompt has already been shown for this session.
-    @ObservationIgnored private var promptedVersions: Set<String> = []
+    /// What the floating card offers (`UpdateCardPanel`), from the check that
+    /// found it until it is answered.
+    private(set) var cardOffer: UpdateOffer?
+    @ObservationIgnored private var postponement: UpdateCheckPolicy.Postponement?
     /// Whether any check this session has had an answer from GitHub. Only
     /// the first answer may prompt.
     @ObservationIgnored private var hasAnsweredCheck = false
@@ -120,6 +126,10 @@ final class AppUpdater {
     private init() {
         let defaults = UserDefaults.standard
         skippedVersion = defaults.string(forKey: Self.skippedVersionKey)
+        if let version = defaults.string(forKey: Self.postponedVersionKey),
+           let date = defaults.object(forKey: Self.postponedAtKey) as? Date {
+            postponement = UpdateCheckPolicy.Postponement(version: version, date: date)
+        }
         lastCheckedAt = defaults.object(forKey: Self.lastCheckedKey) as? Date
         automaticallyChecksForUpdates = defaults.object(forKey: Self.automaticChecksKey) as? Bool ?? true
     }
@@ -134,6 +144,16 @@ final class AppUpdater {
         // bundle's backup beside the app; this runs once per launch.
         await Task.detached(priority: .utility) { Self.removeInstallLeftovers() }.value
         #if DEBUG
+        // `-debugUpdateOffer 9.9.9`: the card, with nothing behind it to install.
+        if let version = UserDefaults.standard.string(forKey: "debugUpdateOffer") {
+            availableVersion = version
+            status = .available(
+                latestVersion: version,
+                assetURL: Self.releasesPageURL,
+                notes: "### New\n- Searching History shows how many matches an open transcript has, and steps through them."
+            )
+            offerAvailableUpdate(isFirstAnsweredCheck: true)
+        }
         return
         #else
         startNetworkMonitor()
@@ -144,7 +164,7 @@ final class AppUpdater {
             }
             let isFirstAnsweredCheck = !hasAnsweredCheck
             if await checkForUpdate(silent: true) == .answered {
-                await offerAvailableUpdate(isFirstAnsweredCheck: isFirstAnsweredCheck)
+                offerAvailableUpdate(isFirstAnsweredCheck: isFirstAnsweredCheck)
             }
             let delay = UpdateCheckPolicy.nextCheckDelay(
                 after: lastFailure,
@@ -200,102 +220,77 @@ final class AppUpdater {
         pendingSleep.cancel()
     }
 
-    // MARK: - Prompt
+    // MARK: - Offer
 
-    /// Shows the modal for an update a background check just found, when the
-    /// policy says this is the moment: the session's first answered check,
-    /// once per version. Everything else is left to the indicators.
-    private func offerAvailableUpdate(isFirstAnsweredCheck: Bool) async {
-        guard case .available(let latest, _, _) = status else { return }
+    /// Puts the update a background check just found on the floating card, when
+    /// the policy says this is the moment. Everything else is left to the
+    /// indicators.
+    private func offerAvailableUpdate(isFirstAnsweredCheck: Bool) {
+        guard !installIsScheduled, case .available(let latest, _, let notes) = status else { return }
         let offer = UpdateCheckPolicy.offer(
             latest: latest,
             running: currentVersion,
             skippedVersion: skippedVersion,
-            promptedVersions: promptedVersions,
-            isFirstAnsweredCheck: isFirstAnsweredCheck
+            postponement: postponement,
+            isFirstAnsweredCheck: isFirstAnsweredCheck,
+            now: Date()
         )
         guard offer == .prompt else { return }
+        cardOffer = UpdateOffer(version: latest, notes: notes)
+        UpdateCardPanel.shared.follow()
+    }
 
-        // A retry of the launch check can land mid-dictation or mid-meeting,
-        // where a modal would steal focus from the text field or the call —
-        // or sit over a HUD card the user still has to act on.
-        var notes = ""
-        repeat {
-            await waitUntilUserIsFree()
-            // Installed, skipped or superseded from the Updates pane meanwhile.
-            // Or already asked for, and about to install by itself.
-            guard case .available(let current, _, let currentNotes) = status,
-                  current == latest, skippedVersion != latest, !installIsScheduled, !Task.isCancelled else {
-                return
-            }
-            notes = currentNotes
-            // Looked at again in the same main-actor turn as the alert, so
-            // nothing that took the HUD after the wait can end up under it.
-        } while isUserBusy
-        promptedVersions.insert(latest)
-
-        switch presentUpdateAlert(latestVersion: latest, notes: notes) {
-        case .install:
+    /// Install on the card: the Updates pane shows the progress, and the
+    /// reason if it fails.
+    func installFromCard() {
+        cardOffer = nil
+        WindowOpener.shared.showMain(section: .updates)
+        Task {
+            // A background check holds the update back while it asks again.
+            while status == .checking { try? await Task.sleep(for: .milliseconds(200)) }
             await installUpdate()
-            // Unlike the Updates pane, the prompt has nowhere to show a failure,
-            // and an install that ends without a relaunch would look ignored.
-            if case .error(let message) = status {
-                presentInstallFailureAlert(message)
-            }
-        case .skip:
-            skipVersion(latest)
-        case .later:
-            break
         }
     }
 
-    private func waitUntilUserIsFree() async {
-        while isUserBusy, !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(5))
-        }
+    /// Later on the card. The indicators stay.
+    func postponeOffer() {
+        guard let version = cardOffer?.version else { return }
+        cardOffer = nil
+        let now = Date()
+        postponement = UpdateCheckPolicy.Postponement(version: version, date: now)
+        UserDefaults.standard.set(version, forKey: Self.postponedVersionKey)
+        UserDefaults.standard.set(now, forKey: Self.postponedAtKey)
+    }
+
+    /// Skip This Version on the card.
+    func skipOffer() {
+        guard let version = cardOffer?.version else { return }
+        cardOffer = nil
+        skipVersion(version)
+    }
+
+    /// Whether the card has to stay out of the way: a dictation, a
+    /// conversation, a call prompt, or setup in the window.
+    var cardMustWait: Bool {
+        isUserBusy
+            || ExternalDictationSession.shared.isActive
+            || CallPromptController.shared.prompt != nil
+            || isSetupShowing
+    }
+
+    private var isSetupShowing: Bool {
+        guard !MicPermission.isGranted || FirstRunSetupStore.shared.plan != nil else { return false }
+        return NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
     }
 
     /// Recording, transcribing, reviewing — or idle with a card still up that
-    /// the alert would block: a discard's Undo, whose window runs out under a
-    /// modal and takes the audio with it, or a failure card's Retry.
+    /// the user can act on: a discard's Undo, or a failure card's Retry.
     private var isUserBusy: Bool {
-        if MeetingController.shared.isBusy { return true }
+        if MeetingController.shared.hasPendingWork { return true }
         if DictationController.shared.isHoldingUserAttention { return true }
         switch DictationController.shared.state {
         case .idle, .error: return false
         case .preparing, .recording, .transcribing, .reviewing, .delivering: return true
-        }
-    }
-
-    private enum PromptResponse { case install, later, skip }
-
-    private func presentUpdateAlert(latestVersion: String, notes: String) -> PromptResponse {
-        let alert = NSAlert()
-        alert.messageText = "VoiceToText \(latestVersion) is available"
-        alert.informativeText = Self.promptBody(currentVersion: currentVersion, notes: notes)
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Install Update")
-        alert.addButton(withTitle: "Later")
-        alert.addButton(withTitle: "Skip This Version")
-
-        NSApp.activate(ignoringOtherApps: true)
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: return .install
-        case .alertThirdButtonReturn: return .skip
-        default: return .later
-        }
-    }
-
-    private func presentInstallFailureAlert(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = "The update wasn't installed"
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Download Manually")
-        alert.addButton(withTitle: "Close")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(Self.releasesPageURL)
         }
     }
 
@@ -305,21 +300,6 @@ final class AppUpdater {
         // The later answer wins. An older skip doesn't stand in the way of
         // asking for that version afterwards.
         cancelScheduledInstall()
-    }
-
-    /// NSAlert's informativeText wraps but isn't scrollable, so long release
-    /// notes get truncated visually. Preview-cap here and let the Updates
-    /// pane show the full text. The alert can't style Markdown, so the notes
-    /// go in as plain text.
-    private static func promptBody(currentVersion: String, notes: String) -> String {
-        let header = "You're running \(currentVersion)."
-        let trimmed = ReleaseNotes.plainText(from: notes).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return header }
-        let previewLimit = 400
-        let preview = trimmed.count > previewLimit
-            ? trimmed.prefix(previewLimit).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
-            : trimmed
-        return "\(header)\n\n\(preview)"
     }
 
     // MARK: - Check
@@ -360,6 +340,7 @@ final class AppUpdater {
                 recordAnswer()
                 availableVersion = nil
                 availableReleasePage = nil
+                cardOffer = nil
                 status = .upToDate
                 return .answered
             }
@@ -376,11 +357,13 @@ final class AppUpdater {
                 assetURL: asset.browserDownloadURL,
                 notes: release.body ?? ""
             )
+            if cardOffer != nil { cardOffer = UpdateOffer(version: latest, notes: release.body ?? "") }
             return .answered
         } catch {
             recordFailure(Self.checkFailure(for: error))
             AppLog.app.notice("Update check failed (\(self.consecutiveFailures, privacy: .public) in a row): \(error.localizedDescription, privacy: .public)")
             status = silent ? previous : .error(error.localizedDescription)
+            if !silent { cardOffer = nil }
             return .failed
         }
     }
@@ -422,9 +405,11 @@ final class AppUpdater {
         guard case .available(let version, _, _) = status, !installIsScheduled else { return }
         scheduledInstall = ScheduledInstallPolicy(version: version)
         conversationFailed = false
+        oldFailedConversation = TranscriptRegenerator.shared.failedConversation?.id
         installIsScheduled = true
         watchForFailedConversation()
         AppLog.app.notice("Update \(version, privacy: .public) will install when the conversation ends")
+        cardOffer = nil
         // A clock rather than observation: a dictation over the local API and
         // an open dialog have nothing to observe, and one clock covers all.
         scheduledInstallWatch = Task { [weak self] in
@@ -466,7 +451,7 @@ final class AppUpdater {
             // Still on offer: a conversation started during the download, and
             // the wish waits for that one too. Anything else is the end of
             // it, a failure included, so this never tries twice on its own.
-            guard case .available(let version, _, _) = status, MeetingController.shared.isBusy else {
+            guard case .available(let version, _, _) = status, MeetingController.shared.hasPendingWork else {
                 cancelScheduledInstall()
                 return false
             }
@@ -485,9 +470,12 @@ final class AppUpdater {
 
     private var conversationOutcome: ScheduledInstallPolicy.Conversation {
         if conversationFailed { return .failed }
+        if let failed = TranscriptRegenerator.shared.failedConversation, failed.id != oldFailedConversation {
+            return .failed
+        }
         let meeting = MeetingController.shared
         // Before the state: an error stays on it while the next one starts.
-        if meeting.isBusy { return .inProgress }
+        if meeting.hasPendingWork { return .inProgress }
         if case .error = meeting.state { return .failed }
         return .over
     }
@@ -511,14 +499,14 @@ final class AppUpdater {
     private var isClearForInstall: Bool {
         !isUserBusy
             && !ExternalDictationSession.shared.isActive
-            && !TranscriptRegenerator.shared.isRunning
             && TranscriptInsightGenerator.shared.running.isEmpty
             && RecordingHistoryStore.shared.inFlightIDs.isEmpty
             // A copy cut short would leave half a file behind.
             && RecordingExport.running == 0
             && ModelRegistry.shared.downloads.downloading.isEmpty
-            // Quitting would make a discard final before its Undo is up.
+            // Quitting would make what was just thrown away final before its Undo is up.
             && MeetingController.shared.discarded == nil
+            && !RecordingHistoryStore.shared.hasOpenUndo
             && NSApp.modalWindow == nil
             // An open editor or question.
             && !NSApp.windows.contains { $0.attachedSheet != nil }
@@ -535,15 +523,16 @@ final class AppUpdater {
         guard case .available(let version, let url, _) = status else { return }
         let available = status
         if scheduled {
-            guard !MeetingController.shared.isBusy else { return }
+            guard !MeetingController.shared.hasPendingWork else { return }
         } else {
             guard !conversationBlocksInstall() else { return }
             // Installing now; a wish for later is answered by it.
             cancelScheduledInstall()
+            cardOffer = nil
         }
         // stageUpdate enforces this before anything is copied; checking here as
         // well saves a download that could never be installed.
-        guard CodeSigning.runningDesignatedRequirement() != nil else {
+        guard CodeSigning.runningIdentity() != nil else {
             status = .error(Self.withManualDownloadHint(UpdaterError.unverifiableBuild.localizedDescription))
             return
         }
@@ -557,7 +546,7 @@ final class AppUpdater {
             // A conversation started while the update downloaded. The Updates
             // pane already says why Install is unavailable; an alert here would
             // steal focus in the middle of the meeting.
-            if MeetingController.shared.isBusy {
+            if MeetingController.shared.hasPendingWork {
                 try? FileManager.default.removeItem(at: dmgURL)
                 status = available
                 return
@@ -573,7 +562,7 @@ final class AppUpdater {
                 var quiet = ScheduledInstallPolicy.Quiet()
                 // A conversation isn't waited out here: `finishInstall` puts
                 // the update back on offer, and the wish with it.
-                while installIsScheduled, !MeetingController.shared.isBusy,
+                while installIsScheduled, !MeetingController.shared.hasPendingWork,
                       !quiet.hasSettled(isClear: isClearForInstall, now: ProcessInfo.processInfo.systemUptime) {
                     try? await Task.sleep(for: .seconds(1))
                 }
@@ -598,7 +587,7 @@ final class AppUpdater {
     /// On success the process exits; returning means the swap was called off
     /// or the quit was cancelled.
     private func finishInstall(staged: URL, version: String, available: Status) throws {
-        guard !MeetingController.shared.isBusy else {
+        guard !MeetingController.shared.hasPendingWork else {
             // Started while the update was being copied and checked. Keep the
             // running app as it is; the update stays available.
             try? FileManager.default.removeItem(at: staged)
@@ -612,8 +601,9 @@ final class AppUpdater {
             isFinishingInstall = false
             throw error
         }
-        let relaunches = Self.armRelaunch()
+        let relaunches = BundleInstaller.openAfterExit(Bundle.main.bundleURL)
         if !relaunches {
+            AppLog.app.error("Couldn't start the relaunch helper")
             // Installed all the same; it just can't reopen itself.
             let alert = NSAlert()
             alert.messageText = "VoiceToText \(version) is installed"
@@ -629,16 +619,18 @@ final class AppUpdater {
     }
 
     /// Installing quits and relaunches the app, which would cut off a
-    /// conversation that is recording or transcribing, so it's refused with a
-    /// word of why, and the offer to do it afterwards. Never deferred without
-    /// asking: an app that quits by itself the moment a meeting ends is a
-    /// surprise unless it was asked to. The update stays available. Returns
-    /// true when the install must not go ahead.
+    /// conversation that is recording or a transcript under way, so it's
+    /// refused with a word of why, and the offer to do it afterwards. Never
+    /// deferred without asking: an app that quits by itself the moment a
+    /// meeting ends is a surprise unless it was asked to. The update stays
+    /// available. Returns true when the install must not go ahead.
     private func conversationBlocksInstall() -> Bool {
-        guard MeetingController.shared.isBusy else { return false }
+        guard MeetingController.shared.hasPendingWork else { return false }
         let alert = NSAlert()
-        alert.messageText = "Finish the conversation first"
-        alert.informativeText = "Installing the update quits and relaunches VoiceToText, which would cut off the conversation that's recording or transcribing. It can install once the conversation is saved and transcribed, or later from Settings → Updates."
+        alert.messageText = MeetingController.shared.isRecorderBusy
+            ? "Finish the conversation first"
+            : "A recording is still being transcribed"
+        alert.informativeText = "Installing the update quits and relaunches VoiceToText, which would cut off what's recording or being transcribed. It can install once everything is saved and transcribed, or later from Settings → Updates."
         alert.addButton(withTitle: "Install When It Ends")
         alert.addButton(withTitle: "Later")
         NSApp.activate(ignoringOtherApps: true)
@@ -723,16 +715,6 @@ final class AppUpdater {
 
     // MARK: - Install
 
-    /// Beside the running bundle, on the same volume so the swap is a rename.
-    private nonisolated static var stagingURL: URL {
-        Bundle.main.bundleURL.appendingPathExtension("new")
-    }
-
-    /// Where the swap keeps the old bundle until the new one passes its check.
-    private nonisolated static var backupURL: URL {
-        Bundle.main.bundleURL.appendingPathExtension("old")
-    }
-
     /// Mounts the DMG, copies its app beside the running one and verifies the
     /// copy. Returns the verified staging copy; leaves nothing behind (mount,
     /// DMG, partial or rejected copy) when it throws.
@@ -740,17 +722,16 @@ final class AppUpdater {
         let fm = FileManager.default
         defer { try? fm.removeItem(at: dmgURL) }
 
-        // If Gatekeeper is running the app from a randomized read-only translocation
-        // location (first-launch-from-DMG path), we can't overwrite the bundle in place.
-        // Fail fast with a message the user can actually act on.
-        if Bundle.main.bundlePath.contains("/AppTranslocation/") {
+        // Running from the disk image, or from macOS's hidden copy of it, we
+        // can't overwrite the bundle in place. Fail fast with a message the
+        // user can actually act on.
+        if AppRelocation.isOnReadOnlyVolume {
             throw UpdaterError.install(
                 "VoiceToText is running from a read-only location. Move it to /Applications and relaunch, then try updating again."
             )
         }
 
-        guard let requirement = CodeSigning.runningDesignatedRequirement(),
-              let team = CodeSigning.runningTeamIdentifier else {
+        guard let identity = CodeSigning.runningIdentity() else {
             throw UpdaterError.unverifiableBuild
         }
 
@@ -759,12 +740,12 @@ final class AppUpdater {
         try fm.createDirectory(at: mountPoint, withIntermediateDirectories: true)
 
         defer {
-            _ = try? Self.run("/usr/bin/hdiutil", ["detach", mountPoint.path, "-quiet"])
+            _ = try? BundleInstaller.run("/usr/bin/hdiutil", ["detach", mountPoint.path, "-quiet"])
             try? fm.removeItem(at: mountPoint)
         }
 
         // Mount the DMG
-        try Self.run("/usr/bin/hdiutil", [
+        try BundleInstaller.run("/usr/bin/hdiutil", [
             "attach", dmgURL.path,
             "-nobrowse",
             "-mountpoint", mountPoint.path
@@ -778,99 +759,27 @@ final class AppUpdater {
             throw UpdaterError.install("No .app found inside the DMG")
         }
 
-        let srcApp = mountPoint.appendingPathComponent(newAppName)
-        let staging = stagingURL
-        try? fm.removeItem(at: staging)
-        do {
-            try Self.run("/usr/bin/ditto", [srcApp.path, staging.path])
-            // Verify the copy, the exact bytes the swap installs.
-            try verifyUpdate(at: staging, requirement: requirement, team: team)
-        } catch {
-            // A partial copy or a rejected bundle never stays beside the app.
-            try? fm.removeItem(at: staging)
-            throw error
+        return try BundleInstaller.stage(mountPoint.appendingPathComponent(newAppName), for: Bundle.main.bundleURL) {
+            try verifyUpdate(at: $0, against: identity)
         }
-        return staging
     }
 
-    /// Swaps the verified staging copy in over the running bundle, keeping the
-    /// old one as a backup until the installed bundle passes the check again:
-    /// the copy sat in a user-writable folder after its check, and
-    /// `replaceItemAt` moves whatever is at that path by then. A failure puts
-    /// the old bundle back.
     private nonisolated static func swapIn(staged: URL) throws {
-        let fm = FileManager.default
-        let appURL = Bundle.main.bundleURL
-        let backup = backupURL
-        guard let requirement = CodeSigning.runningDesignatedRequirement(),
-              let team = CodeSigning.runningTeamIdentifier else {
-            try? fm.removeItem(at: staged)
+        guard let identity = CodeSigning.runningIdentity() else {
+            try? FileManager.default.removeItem(at: staged)
             throw UpdaterError.unverifiableBuild
         }
-
-        do {
-            _ = try fm.replaceItemAt(
-                appURL,
-                withItemAt: staged,
-                backupItemName: backup.lastPathComponent,
-                options: .withoutDeletingBackupItem
-            )
-        } catch {
-            try? fm.removeItem(at: staged)
-            // Should the swap have failed halfway, never leave the app missing.
-            if !fm.fileExists(atPath: appURL.path), fm.fileExists(atPath: backup.path) {
-                try? fm.moveItem(at: backup, to: appURL)
-            }
-            throw error
+        try BundleInstaller.swapIn(staged, over: Bundle.main.bundleURL) {
+            try verifyUpdate(at: $0, against: identity)
         }
-
-        do {
-            try verifyUpdate(at: appURL, requirement: requirement, team: team)
-        } catch {
-            do {
-                _ = try fm.replaceItemAt(appURL, withItemAt: backup)
-            } catch {
-                AppLog.app.fault("Couldn't restore the previous app after the installed update failed its check: \(error.localizedDescription, privacy: .public)")
-                throw UpdaterError.install(
-                    "The update failed its final check, and the previous version couldn't be put back. Reinstall VoiceToText by hand."
-                )
-            }
-            throw error
-        }
-        try? fm.removeItem(at: backup)
-    }
-
-    /// Starts a detached helper that waits for this process to exit, then
-    /// opens the updated bundle. The child survives our exit because it's
-    /// re-parented to launchd. The pid and path arrive as positional arguments
-    /// ($1, $2), so a path with quotes or `$` in it can't change what the script
-    /// runs. False when the helper couldn't start: the update is installed all
-    /// the same, it just won't reopen by itself.
-    private nonisolated static func armRelaunch() -> Bool {
-        let pid = String(ProcessInfo.processInfo.processIdentifier)
-        let script = #"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; sleep 0.5; /usr/bin/open "$2""#
-        let relaunch = Process()
-        relaunch.launchPath = "/bin/bash"
-        relaunch.arguments = ["-c", script, "vtt-relaunch", pid, Bundle.main.bundlePath]
-        relaunch.standardInput = FileHandle.nullDevice
-        relaunch.standardOutput = FileHandle.nullDevice
-        relaunch.standardError = FileHandle.nullDevice
-        do {
-            try relaunch.run()
-        } catch {
-            AppLog.app.error("Couldn't start the relaunch helper: \(error.localizedDescription, privacy: .public)")
-            return false
-        }
-        // Give the relaunch helper a moment to start before we die.
-        Thread.sleep(forTimeInterval: 0.3)
-        return true
     }
 
     /// Removes a staging copy or backup left beside the app by an install
     /// that crashed or failed partway. The running bundle is never touched.
     private nonisolated static func removeInstallLeftovers() {
         let fm = FileManager.default
-        for leftover in [stagingURL, backupURL] where fm.fileExists(atPath: leftover.path) {
+        let app = Bundle.main.bundleURL
+        for leftover in [BundleInstaller.stagingURL(for: app), BundleInstaller.backupURL(for: app)] where fm.fileExists(atPath: leftover.path) {
             do {
                 try fm.removeItem(at: leftover)
             } catch {
@@ -884,11 +793,7 @@ final class AppUpdater {
     /// requirement (an Apple-issued chain and the same identifier) by the same
     /// team. Anyone able to swap a release asset, but without the signing key,
     /// gets stopped here, and so does a genuine older release.
-    private nonisolated static func verifyUpdate(
-        at url: URL,
-        requirement: SecRequirement,
-        team: String
-    ) throws {
+    private nonisolated static func verifyUpdate(at url: URL, against identity: CodeSigning.Identity) throws {
         let infoURL = url.appendingPathComponent("Contents/Info.plist")
         let info = NSDictionary(contentsOf: infoURL) as? [String: Any]
         let verdict = UpdateEligibility.verdict(
@@ -910,34 +815,12 @@ final class AppUpdater {
             )
         }
 
-        if let failure = CodeSigning.validationFailure(ofBundleAt: url, against: requirement, teamIdentifier: team) {
+        if let failure = CodeSigning.validationFailure(ofBundleAt: url, against: identity) {
             AppLog.app.error("Update signature check failed: \(failure, privacy: .public)")
             throw UpdaterError.install(
                 "The downloaded update isn't signed by the VoiceToText developer, so it wasn't installed."
             )
         }
-    }
-
-    // MARK: - Subprocess helper
-
-    @discardableResult
-    private nonisolated static func run(_ tool: String, _ args: [String]) throws -> String {
-        let process = Process()
-        process.launchPath = tool
-        process.arguments = args
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        process.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8) ?? ""
-        if process.terminationStatus != 0 {
-            throw UpdaterError.install(
-                "\(tool) failed: \(output.trimmingCharacters(in: .whitespacesAndNewlines))"
-            )
-        }
-        return output
     }
 
     // MARK: - Errors

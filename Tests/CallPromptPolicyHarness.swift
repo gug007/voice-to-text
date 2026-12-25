@@ -177,10 +177,10 @@ struct CallPromptPolicyHarness {
     static func busyConversationHoldsBack() throws {
         var policy = CallPromptPolicy()
         let webex = app("webex")
-        try expect(policy.update(onMic: [webex], activity: .conversationBusy, now: 0), .none, "never while the last conversation transcribes")
+        try expect(policy.update(onMic: [webex], activity: .conversationBusy, now: 0), .none, "never while the last conversation is saved")
         try expect(policy.hasWaiting, "the call waits")
-        try expect(policy.update(onMic: [webex], activity: .conversationBusy, now: 90), .none, "still transcribing")
-        try expect(policy.update(onMic: [webex], activity: .free, now: 120), .show(webex), "asks once the conversation is done")
+        try expect(policy.update(onMic: [webex], activity: .conversationBusy, now: 90), .none, "still being saved")
+        try expect(policy.update(onMic: [webex], activity: .free, now: 120), .show(webex), "asks once the recorder is free, its transcript still running")
 
         var shownFirst = CallPromptPolicy()
         try expect(shownFirst.update(onMic: [webex], activity: .free, now: 0), .show(webex), "Webex asks")

@@ -7,8 +7,9 @@ import Foundation
 nonisolated enum MeetingHotkeyState {
     case idle
     case recording
-    /// Transcribing, importing, or mid start/stop transition — a press here
-    /// would race work already in flight, so it is swallowed.
+    /// Saving, importing, or mid start/stop transition — a press here would
+    /// race work already in flight, so it is swallowed. A transcript running
+    /// for an earlier conversation is `idle` here: the recorder is free.
     case busy
 }
 

@@ -23,7 +23,10 @@ final class LoginItemController {
     /// back off is never overridden on the next launch — and a one-shot attempt
     /// means a failure can't turn into a login item we keep re-forcing.
     func applyDefaultIfNeeded() {
-        guard !UserDefaults.standard.bool(forKey: Self.defaultAppliedKey) else { return }
+        // A login item for the disk image's copy would point at nothing after a
+        // restart, and the one attempt would be spent.
+        guard !AppRelocation.isOnReadOnlyVolume,
+              !UserDefaults.standard.bool(forKey: Self.defaultAppliedKey) else { return }
         UserDefaults.standard.set(true, forKey: Self.defaultAppliedKey)
         // Only `.notRegistered` is ours to change. `.enabled` is already there,
         // and `.requiresApproval` means the user turned it off in System
@@ -42,6 +45,10 @@ final class LoginItemController {
 
     func setEnabled(_ enabled: Bool) {
         lastError = nil
+        guard !enabled || !AppRelocation.isOnReadOnlyVolume else {
+            lastError = "Move VoiceToText to your Applications folder first."
+            return
+        }
         do {
             if enabled {
                 try SMAppService.mainApp.register()

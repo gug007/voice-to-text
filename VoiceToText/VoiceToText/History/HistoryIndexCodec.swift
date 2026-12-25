@@ -20,6 +20,12 @@ nonisolated enum HistoryIndexCodec {
     struct PassthroughRow: Sendable, Equatable {
         let json: JSONValue
 
+        /// The recording's id, when the row has a readable one.
+        var id: UUID? {
+            guard case .object(let fields) = json, case .string(let id)? = fields["id"] else { return nil }
+            return UUID(uuidString: id)
+        }
+
         /// The row's audio file, when it names one, so its WAV counts as
         /// referenced and is never reaped as an orphan.
         var audioFileName: String? {
@@ -72,6 +78,11 @@ nonisolated enum HistoryIndexCodec {
     /// passthrough rows included.
     static func referencedAudio(entries: [RecordingHistoryEntry], passthrough: [PassthroughRow]) -> Set<String> {
         Set(entries.flatMap(\.audioFileNames)).union(passthrough.flatMap(\.audioFileNames))
+    }
+
+    /// Every recording the index still lists, passthrough rows included.
+    static func listedIDs(entries: [RecordingHistoryEntry], passthrough: [PassthroughRow]) -> Set<UUID> {
+        Set(entries.map(\.id)).union(passthrough.compactMap(\.id))
     }
 
     // MARK: - Quarantine

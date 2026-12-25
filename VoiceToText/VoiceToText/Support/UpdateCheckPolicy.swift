@@ -8,8 +8,8 @@ import Foundation
 /// failed (offline at login, GitHub's unauthenticated rate limit on a shared
 /// IP) went quiet for a full day. Someone stayed six releases behind that way.
 /// These rules keep that from happening: failures retry on a short backoff,
-/// any answered check can surface an update, and the modal prompt still comes
-/// at most once per version per session.
+/// any answered check can surface an update, and the floating card comes at
+/// most once per launch, and not again for days after "Later".
 ///
 /// Foundation-only and `nonisolated` so the updater and the harness share one
 /// definition.
@@ -153,21 +153,33 @@ nonisolated enum UpdateCheckPolicy {
         case nothing
         /// The persistent indicator only (menu bar item, sidebar badge).
         case indicate
-        /// The modal prompt, plus the indicator.
+        /// The floating card, plus the indicator.
         case prompt
     }
 
+    /// "Later" on the card, kept across launches.
+    struct Postponement: Equatable {
+        let version: String
+        let date: Date
+    }
+
+    /// How long "Later" holds for that version. Long enough that an app opened
+    /// at every login doesn't ask daily; releases often come sooner than this,
+    /// and a newer one asks right away.
+    static let postponeInterval: TimeInterval = 3 * 24 * 60 * 60
+
     /// What an answered background check that found `latest` should do.
-    /// The modal belongs to the session's first answered check, which is
+    /// The card belongs to the session's first answered check, which is
     /// the launch check or the retry that stands in for it when that failed;
-    /// later finds wait quietly behind the indicator. Either way one version
-    /// is prompted for at most once a session, and a skipped one never.
+    /// later finds wait quietly behind the indicator. A postponed version
+    /// waits out its days there too, and a skipped one is never offered.
     static func offer(
         latest: String,
         running: String,
         skippedVersion: String?,
-        promptedVersions: Set<String>,
-        isFirstAnsweredCheck: Bool
+        postponement: Postponement?,
+        isFirstAnsweredCheck: Bool,
+        now: Date
     ) -> Offer {
         let latest = UpdateEligibility.stripV(latest)
         guard UpdateEligibility.isNewer(latest: latest, current: UpdateEligibility.stripV(running)) else {
@@ -176,8 +188,15 @@ nonisolated enum UpdateCheckPolicy {
         if let skippedVersion, UpdateEligibility.stripV(skippedVersion) == latest {
             return .nothing
         }
-        guard isFirstAnsweredCheck, !promptedVersions.contains(latest) else { return .indicate }
+        guard isFirstAnsweredCheck, !holds(postponement, for: latest, now: now) else { return .indicate }
         return .prompt
+    }
+
+    private static func holds(_ postponement: Postponement?, for version: String, now: Date) -> Bool {
+        guard let postponement, UpdateEligibility.stripV(postponement.version) == version else { return false }
+        // A date in the future is a clock that was wrong then or is now, and
+        // must not silence the version until it comes round.
+        return (0..<postponeInterval).contains(now.timeIntervalSince(postponement.date))
     }
 
     /// The version the menu bar and the sidebar point at, if any. Hidden once
@@ -194,8 +213,9 @@ nonisolated enum UpdateCheckPolicy {
             latest: available,
             running: running,
             skippedVersion: skippedVersion,
-            promptedVersions: [],
-            isFirstAnsweredCheck: false
+            postponement: nil,
+            isFirstAnsweredCheck: false,
+            now: .now
         )
         return offer == .nothing ? nil : UpdateEligibility.stripV(available)
     }

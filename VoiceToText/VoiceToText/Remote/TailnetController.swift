@@ -244,12 +244,16 @@ final class TailnetController {
             authURL: status.authURL,
             browseURL: browseURL,
             loginRequested: loginRequested,
-            accountName: status.accountName
+            accountName: status.accountName,
+            requiresLogging: status.requiresLogging
         )
-        if derived.isRunning {
+        switch derived {
+        case .running, .refused:
             loginRequested = false
             loginStarted = false
             browseURL = nil
+        case .off, .starting, .signedOut, .needsLogin, .connecting, .failed:
+            break
         }
         setState(derived)
     }

@@ -28,7 +28,8 @@ nonisolated enum DictationRescue {
     /// as Retry <provider>, for once the connection is back. The lasting
     /// "Use for Dictation" is the card's alone: the banner has no room for a
     /// second action, and the take, not the dictation model, is what the
-    /// banner is about. Every other card fits as it is: Retry, and what sits
+    /// banner is about. A closed model's Retry goes too, for its replacement.
+    /// Every other card fits as it is: Retry, and what sits
     /// beside it.
     static func resumeBanner(
         failure: TranscriptionFailure,
@@ -40,6 +41,8 @@ nonisolated enum DictationRescue {
                 retry: failure == .quotaExhausted ? nil : actions.secondary,
                 action: actions.primary
             )
+        case .useReplacement:
+            return ResumeBanner(retry: nil, action: actions.primary)
         case .retry, .retryCloud, .useForDictation, .chooseModel, .checkAPIKey:
             return ResumeBanner(retry: actions.primary, action: actions.secondary)
         }

@@ -44,14 +44,18 @@ final class Transcriber {
     }
 
     func resumePendingWork() {
-        for entry in Library.shared.entries.reversed() where entry.needsTranscript && !entry.isSavedForLater {
+        for entry in Library.shared.entries.reversed() where entry.resumesAtLaunch {
             enqueue(entry.id)
         }
     }
 
     func enqueue(_ id: UUID) {
         guard !isWaiting(id) else { return }
-        Library.shared.update(id: id) { $0.isSavedForLater ? $0.updatingStatus(Library.waitingStatus) : nil }
+        // Back to waiting, so a retry the app was closed in the middle of
+        // resumes at the next launch whatever the recording said before.
+        Library.shared.update(id: id) {
+            $0.needsTranscript && $0.status != Library.waitingStatus ? $0.updatingStatus(Library.waitingStatus) : nil
+        }
         queue.append(id)
         if modelState == .ready {
             drain()
@@ -69,6 +73,7 @@ final class Transcriber {
         guard modelState != .ready else { return }
         let downloaded = Self.isModelDownloaded
         modelState = .preparing(fraction: 0, message: downloaded ? "Loading model…" : "Starting…")
+        ModelBackup.exclude()
         prepareTask = Task {
             let background = UIApplication.shared.beginBackgroundTask(withName: "model")
             defer { UIApplication.shared.endBackgroundTask(background) }
@@ -123,15 +128,14 @@ final class Transcriber {
             let text = try await MeetingTranscriber.transcribe(
                 url: library.audioURL(for: entry),
                 engine: engine,
-                corrections: []
+                corrections: [],
+                inParagraphs: true
             ) { done, total in
                 Transcriber.shared.progress = Progress(done: done, total: total)
             }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
-                library.update(id: id) {
-                    $0.updatingStatus(.init(kind: .failed, message: "No speech was found in this recording."))
-                }
+                library.update(id: id) { $0.updatingStatus(.noSpeech) }
                 return
             }
             library.update(id: id) {

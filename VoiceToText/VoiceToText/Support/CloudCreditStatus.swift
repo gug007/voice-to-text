@@ -85,7 +85,7 @@ nonisolated struct CloudCreditLedger: Equatable, Sendable {
 /// Set where a take's transcription fails with `.quotaExhausted` — the
 /// dictation pipeline and `TranscriptRegenerator` — and cleared where one
 /// succeeds on a cloud model of that provider, or when its API key changes.
-/// v1 leaves Meetings, Actions and Insights out of both. The failure card
+/// Imported files, Actions and Insights are left out of both. The failure card
 /// reads it to tell a first refusal from a repeat one; History and the Models
 /// pane read it to lead with the model on this Mac and to
 /// say "Out of credit" where they would say "Connected". Persisted, so the

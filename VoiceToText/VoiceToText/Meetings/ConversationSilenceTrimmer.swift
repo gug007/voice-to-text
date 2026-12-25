@@ -47,7 +47,7 @@ nonisolated enum ConversationSilenceTrimmer {
 
     /// Trims the WAV at `url` — in place, or with `keepingOriginal` into a
     /// separate file, the caller's to file or delete. Nil when nothing was
-    /// cut and `url` is untouched.
+    /// cut and `url` is untouched, which includes being cancelled.
     static func trim(url: URL, keepingOriginal: Bool) async -> Result? {
         let partial = url.deletingLastPathComponent()
             .appendingPathComponent(scratchFolderName, isDirectory: true)
@@ -81,6 +81,7 @@ nonisolated enum ConversationSilenceTrimmer {
             return result
         } catch {
             try? FileManager.default.removeItem(at: partial)
+            guard !(error is CancellationError) else { return nil }
             AppLog.audio.error("Silence removal failed, keeping the full recording: \(String(describing: error), privacy: .public)")
             return nil
         }
@@ -113,6 +114,7 @@ nonisolated enum ConversationSilenceTrimmer {
         var sileroUnits = 0
         var start = 0
         while start < reader.totalFrames {
+            try Task.checkCancellation()
             let from = start
             let count = min(blockSamples, reader.totalFrames - from)
             // Detached for the same reason as `MeetingTranscriber`'s reads:

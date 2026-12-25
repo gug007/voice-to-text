@@ -3,17 +3,18 @@ import Foundation
 /// The user's vocabulary (Settings → Corrections → Vocabulary) as a prompt:
 /// a list after their own standing prompt, "Claude Code, GitHub, Tailscale.",
 /// for the engines whose hint is a prompt — Whisper on this Mac
-/// (`WhisperKitEngine`, `WhisperRunOptions`) and the OpenAI and Groq models
+/// (`WhisperPartBudget`, `WhisperRunOptions`) and the OpenAI and Groq models
 /// that take one (`OpenAIModelCapabilities.batchPrompt`). A model that takes
 /// `keywords` gets the words there instead (`OpenAIModelCapabilities.keywords`).
 ///
 /// The list is the part of a prompt spent last. The rolling context keeps a
 /// transcript consistent across a cut, and `decoder.initialPrompt` is the
 /// user's own words, so the list only takes what the prompt budget leaves
-/// once both are in. Whisper reads 224 tokens of prompt and keeps the end of
-/// a longer one, so a list that overran would push the user's prompt out the
-/// front — a cost the user never chose. Terms go in whole and in order; the
-/// first that doesn't fit ends the list.
+/// once both are in. Whisper keeps the end of a prompt that is too long, so a
+/// list that overran would push the user's prompt out the front — a cost the
+/// user never chose. Terms go in whole and in order; the first that doesn't
+/// fit ends the list. WhisperKit counts its prompt in tokens, against a
+/// smaller budget of its own (`WhisperPartBudget`).
 ///
 /// Foundation-only and `nonisolated` so the harnesses can compile it
 /// standalone (see `Tests/GroqRequestHarness.swift`).
@@ -58,12 +59,18 @@ nonisolated enum VocabularyHint {
     /// fits. Ending on a period keeps Whisper, which writes in the style of
     /// its prompt, punctuating what follows.
     static func list(of terms: [String], maxUTF8Bytes: Int) -> String? {
+        list(of: terms) { $0.utf8.count <= maxUTF8Bytes }
+    }
+
+    /// The same list, up to the first term it no longer `fits` with. `fits`
+    /// is asked about the list as it would be sent, period included.
+    static func list(of terms: [String], fits: (String) -> Bool) -> String? {
         var list = ""
         for term in terms {
             let term = term.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             guard !term.isEmpty else { continue }
             let next = list.isEmpty ? term : list + ", " + term
-            guard next.utf8.count + 1 <= maxUTF8Bytes else { break }
+            guard fits(next + ".") else { break }
             list = next
         }
         guard !list.isEmpty else { return nil }

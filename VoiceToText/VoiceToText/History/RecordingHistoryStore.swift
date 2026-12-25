@@ -34,6 +34,12 @@ final class RecordingHistoryStore {
     /// the pane header the same way the Models pane shows model disk usage.
     private(set) var totalDiskUsageBytes: Int64 = 0
 
+    /// Names of files the rows own that aren't on disk: deleted or moved in
+    /// Finder, left out of a restored backup, or never written because the disk
+    /// was full. Only ever held in memory, so a file put back plays again. Found
+    /// in the same pass as `totalDiskUsageBytes`.
+    private(set) var missingFileNames: Set<String> = []
+
     /// When off, new dictations aren't saved — except one whose transcription
     /// fails or is cancelled, whose audio exists nowhere else (`recordFailed`).
     /// Existing history is kept until the user clears it. Persisted so the
@@ -45,13 +51,17 @@ final class RecordingHistoryStore {
         }
     }
 
-    /// Cap on retained *unprotected* recordings: plain dictations nobody
-    /// starred, ran an insight on or named speakers in. Older ones are pruned
-    /// (audio deleted too) so routine dictations can't pile up without bound;
-    /// protected recordings don't count and are never pruned (see
+    /// Cap on the audio kept for *unprotected* recordings: plain dictations
+    /// nobody starred, ran an insight on or named speakers in. Older ones keep
+    /// their text only, so routine dictations' audio can't pile up without
+    /// bound; protected recordings don't count and are never pruned (see
     /// `RecordingHistoryPruner`). `nonisolated` so the off-main index loader
     /// can read it.
-    nonisolated static let maxEntries = 200
+    nonisolated static let maxEntriesWithAudio = 200
+
+    /// Cap on those text-only rows. History's search reads every row at each
+    /// key typed, so this is what keeps it quick.
+    nonisolated static let maxTextOnlyEntries = 1_000
 
     /// How long a deleted recording stays recoverable before the deletion is
     /// committed and its audio removed from disk. The Undo toast is shown for
@@ -75,10 +85,26 @@ final class RecordingHistoryStore {
     /// Undo toast in the History / Conversations panes.
     private(set) var pendingDeletion: PendingDeletion?
 
-    /// Fires after `undoGraceSeconds` to commit the pending deletion. Kept out of
-    /// observation (and off `PendingDeletion`) so the toast re-renders on the
-    /// shown value, not when the timer handle is stored.
-    @ObservationIgnored private(set) var pendingDeletionCountdown: UndoCountdown?
+    /// A summary, checklist, result or transcript version just taken out of a
+    /// recording. The removal is already stored; this is only what Undo needs to
+    /// put it back.
+    struct PendingRemoval: Sendable {
+        let entryID: UUID
+        let piece: RemovedPiece
+    }
+
+    /// The removal inside its undo window, or nil. Never up together with
+    /// `pendingDeletion`: whichever is newer replaces the other.
+    private(set) var pendingRemoval: PendingRemoval?
+
+    /// Fires after `undoGraceSeconds` to close the window of whichever is up,
+    /// committing a pending deletion. Kept out of observation (and off
+    /// `PendingDeletion`) so the toast re-renders on the shown value, not when
+    /// the timer handle is stored. Replacing it stops the one before, which
+    /// must not close the newer window.
+    @ObservationIgnored private(set) var undoCountdown: UndoCountdown? {
+        didSet { oldValue?.cancel() }
+    }
 
     private enum Keys {
         static let enabled = "history.saveEnabled"
@@ -100,7 +126,7 @@ final class RecordingHistoryStore {
         passthroughRows = loaded.passthrough
         refreshUntranscribedCount()
         // One launch-time directory scan both totals disk usage and sweeps orphan
-        // WAVs no surviving row references (see `computeDiskUsage`) — but only
+        // WAVs no surviving row references (see `scanFiles`) — but only
         // after a clean load with no quarantined index beside it. Otherwise the
         // WAVs' owners are unknown, and reaping would delete the very audio a
         // recovered index points at.
@@ -108,11 +134,22 @@ final class RecordingHistoryStore {
             loadWasClean: loaded.isClean,
             directoryFileNames: (try? FileManager.default.contentsOfDirectory(atPath: Self.directory.path)) ?? []
         )
+        if mayReap {
+            let listed = HistoryIndexCodec.listedIDs(entries: entries, passthrough: passthroughRows)
+            enqueueIO { _ in RemoteAudioCache.removeAll(except: listed) }
+        }
+        // What the caps just let go of is still in the index on disk, so the
+        // sweep leaves it for `persistIndex` below, which writes the index first.
         refreshDiskUsage(
             reapingUnreferenced: mayReap
                 ? HistoryIndexCodec.referencedAudio(entries: entries, passthrough: passthroughRows)
+                    .union(loaded.unusedFileNames)
                 : nil
         )
+        if loaded.wasPruned {
+            persistIndex(thenRemoving: loaded.unusedFileNames)
+            refreshDiskUsage()
+        }
     }
 
     // MARK: - Locations
@@ -124,6 +161,11 @@ final class RecordingHistoryStore {
 
     private nonisolated static var indexURL: URL {
         directory.appendingPathComponent("index.json", isDirectory: false)
+    }
+
+    /// The recording with `id`; nil once it is deleted, even while Undo is up.
+    func entry(_ id: UUID) -> RecordingHistoryEntry? {
+        entries.first { $0.id == id }
     }
 
     func audioURL(for entry: RecordingHistoryEntry) -> URL {
@@ -138,6 +180,17 @@ final class RecordingHistoryStore {
     /// The screen video recorded with a conversation, if any.
     func videoURL(for entry: RecordingHistoryEntry) -> URL? {
         entry.videoFileName.map { Self.directory.appendingPathComponent($0, isDirectory: false) }
+    }
+
+    /// Whether the recording can be played, transcribed again or exported as
+    /// audio: false for a text-only row, and for one whose file is missing.
+    func hasPlayableAudio(_ entry: RecordingHistoryEntry) -> Bool {
+        !entry.isTextOnly && !missingFileNames.contains(entry.audioFileName)
+    }
+
+    /// The same for the untouched recording kept beside a silence-trimmed one.
+    func hasOriginalAudio(_ entry: RecordingHistoryEntry) -> Bool {
+        entry.originalAudio.map { !missingFileNames.contains($0.fileName) } ?? false
     }
 
     /// What a conversation's screen video takes on disk; 0 without one.
@@ -167,10 +220,7 @@ final class RecordingHistoryStore {
             model: model,
             source: .dictation
         )
-        return insert(entry) { dest in
-            let data = WAVEncoder.encode(samples: samples, sampleRate: sampleRate)
-            try? data.write(to: dest, options: .atomic)
-        }
+        return insert(entry) { Self.writeWAV(samples, sampleRate: sampleRate, to: $0) }
     }
 
     /// Stands in for the transcript of a dictation saved without one. Same
@@ -225,9 +275,14 @@ final class RecordingHistoryStore {
             source: .dictation,
             status: status
         )
-        return insert(entry) { dest in
-            let data = WAVEncoder.encode(samples: samples, sampleRate: sampleRate)
-            try? data.write(to: dest, options: .atomic)
+        return insert(entry) { Self.writeWAV(samples, sampleRate: sampleRate, to: $0) }
+    }
+
+    private nonisolated static func writeWAV(_ samples: [Float], sampleRate: Int, to dest: URL) {
+        do {
+            try WAVEncoder.encode(samples: samples, sampleRate: sampleRate).write(to: dest, options: .atomic)
+        } catch {
+            AppLog.history.error("Couldn't save a recording's audio: \(error.localizedDescription)")
         }
     }
 
@@ -235,6 +290,7 @@ final class RecordingHistoryStore {
     /// plus `<id>-original.wav` for a kept original of `originalDurationSeconds`
     /// and `<id>.mp4` for a screen video.
     private func makeEntry(
+        id: UUID = UUID(),
         transcript: String,
         durationSeconds: Double,
         sampleRate: Int,
@@ -243,9 +299,9 @@ final class RecordingHistoryStore {
         createdAt: Date = Date(),
         status: RecordingHistoryEntry.Status? = nil,
         originalDurationSeconds: Double? = nil,
-        hasVideo: Bool = false
+        hasVideo: Bool = false,
+        sourceFileName: String? = nil
     ) -> RecordingHistoryEntry {
-        let id = UUID()
         return RecordingHistoryEntry(
             id: id,
             createdAt: createdAt,
@@ -260,12 +316,13 @@ final class RecordingHistoryStore {
             originalAudio: originalDurationSeconds.map {
                 RecordingHistoryEntry.OriginalAudio(fileName: "\(id.uuidString)-original.wav", durationSeconds: $0)
             },
-            videoFileName: hasVideo ? RecordingHistoryEntry.videoFileName(for: id) : nil
+            videoFileName: hasVideo ? RecordingHistoryEntry.videoFileName(for: id) : nil,
+            sourceFileName: sourceFileName
         )
     }
 
     /// Shared insert pipeline: prune + publish the list, then (off the main
-    /// actor) land the audio and delete the pruned files, then persist + refresh.
+    /// actor) land the audio, persist, delete the pruned files and refresh.
     /// `landAudio` writes the entry's audio into `dest` — encode-and-write for
     /// `record`, move-with-fallback for `ingest`.
     private func insert(
@@ -274,29 +331,29 @@ final class RecordingHistoryStore {
     ) -> UUID {
         let outcome = RecordingHistoryPruner.prune(
             [entry] + entries,
-            maxUnprotected: Self.maxEntries,
+            maxWithAudio: Self.maxEntriesWithAudio,
+            maxTextOnly: Self.maxTextOnlyEntries,
             pinned: entriesInUse
         )
         entries = outcome.kept
-        let prunedFiles = outcome.removed.flatMap(\.audioFileNames)
         let fileName = entry.audioFileName
         enqueueIO { dir in
             Self.ensureDirectoryExists(dir)
             landAudio(dir.appendingPathComponent(fileName, isDirectory: false))
         }
         // Serial IO queue: this lands after the write above, preserving order.
-        removeAudioFiles(prunedFiles)
-        persistIndex()
+        persistIndex(thenRemoving: outcome.unusedFileNames)
         refreshDiskUsage()
         return entry.id
     }
 
-    /// Dictation takes saved the moment recording stopped whose transcription
-    /// is still running. Each row's stored status already says what to do if
-    /// the app never comes back to it (it quit or crashed mid-request), so
-    /// this set only changes how the row reads in this session: "Transcribing…"
-    /// instead of that failure, and no "Transcribe Again" racing the request
-    /// in flight. Owned by `DictationController`; never persisted.
+    /// Dictation takes and conversations saved the moment recording stopped
+    /// whose transcript is still to come. Each row's stored status already says
+    /// what to do if the app never comes back to it (it quit or crashed
+    /// mid-request), so this set only changes how the row reads in this
+    /// session: "Transcribing…" instead of that failure, and no "Transcribe
+    /// Again" racing the request in flight. Owned by `DictationController` and,
+    /// for conversations, `TranscriptRegenerator`; never persisted.
     private(set) var inFlightIDs: Set<UUID> = [] {
         didSet { refreshUntranscribedCount() }
     }
@@ -314,16 +371,14 @@ final class RecordingHistoryStore {
         if count != untranscribedCount { untranscribedCount = count }
     }
 
-    /// Recordings a job is working on right now: an insight being generated or
-    /// a transcript being regenerated. Pruning one mid-request would delete the
+    /// Recordings a job is working on or waiting for: an insight being
+    /// generated or a transcript being regenerated. Pruning one mid-request would delete the
     /// row its paid result is about to land on, and `mutateEntry` would drop
     /// the result, so the cap leaves them alone until the job ends.
     private var entriesInUse: Set<UUID> {
-        var ids = Set(TranscriptInsightGenerator.shared.running.map(\.entryID))
-        if let regenerating = TranscriptRegenerator.shared.activeID {
-            ids.insert(regenerating)
-        }
-        return ids.union(inFlightIDs)
+        Set(TranscriptInsightGenerator.shared.running.map(\.entryID))
+            .union(TranscriptRegenerator.shared.queue.ids)
+            .union(inFlightIDs)
     }
 
     // MARK: - Mutation
@@ -367,23 +422,34 @@ final class RecordingHistoryStore {
 
     /// Moves `removed` into the brief recoverable state and starts the commit
     /// timer. Any deletion still in its window is superseded (committed now) so
-    /// only one undo toast is ever live — deleting B finalizes A. The new pending
+    /// only one undo toast is ever live — deleting B finalizes A, and an insight
+    /// or version removed just before it is final too. The new pending
     /// is established *before* the superseded one's index write, so the index
     /// never momentarily drops B (which would lose it on a crash mid-window).
     private func beginPendingDeletion(_ removed: [RecordingHistoryEntry], isClearAll: Bool = false) {
         guard !removed.isEmpty else { return }
         let superseded = pendingDeletion?.entries ?? []
-        pendingDeletionCountdown?.cancel()
+        pendingRemoval = nil
         pendingDeletion = PendingDeletion(entries: removed, isClearAll: isClearAll)
         // Commit the superseded deletion now that the new pending is in place (a
         // no-op when nothing was superseded — the on-disk index already lists
         // these entries, since persistIndex writes the union of visible + pending,
-        // so a quit inside the window just restores them on the next launch).
+        // so a crash inside the window just restores them on the next launch).
         commitRemoval(superseded)
         let ids = removed.map(\.id)
-        pendingDeletionCountdown = UndoCountdown(duration: Self.undoGraceSeconds) { [weak self] in
+        undoCountdown = UndoCountdown(duration: Self.undoGraceSeconds) { [weak self] in
             self?.finalizePendingDeletion(expecting: ids)
         }
+    }
+
+    /// Makes a deletion still in its undo window final now. Called at quit,
+    /// before `flush`: the toast goes with the app, and what was deleted must
+    /// not be back at the next launch.
+    func commitPendingDeletion() {
+        guard let pending = pendingDeletion else { return }
+        undoCountdown = nil
+        pendingDeletion = nil
+        commitRemoval(pending.entries)
     }
 
     /// Timer hand-off: commit the pending deletion once the window elapses, but
@@ -394,9 +460,7 @@ final class RecordingHistoryStore {
     private func finalizePendingDeletion(expecting ids: [UUID]) {
         guard let pending = pendingDeletion,
               Set(pending.entries.map(\.id)).isSubset(of: ids) else { return }
-        pendingDeletion = nil
-        pendingDeletionCountdown = nil
-        commitRemoval(pending.entries)
+        commitPendingDeletion()
     }
 
     /// Restores the recording(s) inside the undo window, back in their original
@@ -408,8 +472,7 @@ final class RecordingHistoryStore {
     /// `RecordingHistoryPruner.restoring` for why.
     func undoPendingDeletion() {
         guard let pending = pendingDeletion else { return }
-        pendingDeletionCountdown?.cancel()
-        pendingDeletionCountdown = nil
+        undoCountdown = nil
         pendingDeletion = nil
         entries = RecordingHistoryPruner.restoring(pending.entries, into: entries)
         persistIndex()
@@ -433,8 +496,7 @@ final class RecordingHistoryStore {
         else { return false }
         entries = reclaimed.entries
         if reclaimed.parked.isEmpty {
-            pendingDeletionCountdown?.cancel()
-            pendingDeletionCountdown = nil
+            undoCountdown = nil
             pendingDeletion = nil
         } else {
             pendingDeletion?.entries = reclaimed.parked
@@ -442,11 +504,12 @@ final class RecordingHistoryStore {
         return true
     }
 
-    /// Finalizes a deletion: removes the audio from disk and rewrites the index
-    /// without these entries. Idempotent — an already-missing file is success.
+    /// Finalizes a deletion: rewrites the index without these entries, then
+    /// removes their audio from disk, and the copy made to play one on the
+    /// iPhone. Idempotent — an already-missing file is success.
     private func commitRemoval(_ removed: [RecordingHistoryEntry]) {
         guard !removed.isEmpty else { return }
-        removeAudioFiles(removed.flatMap(\.audioFileNames))
+        let ids = removed.map(\.id)
         // Nothing can be written back to a recording that is gone for good, so
         // whatever the insight generator is still holding for it — half-finished
         // chunk results, failure notes, progress — is dead weight that would
@@ -455,17 +518,22 @@ final class RecordingHistoryStore {
         for entry in removed {
             TranscriptInsightGenerator.shared.forgetRecording(entryID: entry.id)
         }
-        persistIndex()
+        PlaybackMemory.forget(ids)
+        Task { await RemoteAudioCache.shared.cancel(ids) }
+        persistIndex(thenRemoving: removed.flatMap(\.audioFileNames))
+        enqueueIO { _ in RemoteAudioCache.remove(ids) }
         refreshDiskUsage()
     }
 
     /// Best-effort delete of history WAVs by file name, on the serial IO queue.
     private func removeAudioFiles(_ fileNames: [String]) {
         guard !fileNames.isEmpty else { return }
-        enqueueIO { dir in
-            for file in fileNames {
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent(file, isDirectory: false))
-            }
+        enqueueIO { Self.removeFiles(fileNames, in: $0) }
+    }
+
+    private nonisolated static func removeFiles(_ fileNames: [String], in dir: URL) {
+        for file in fileNames {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(file, isDirectory: false))
         }
     }
 
@@ -526,6 +594,15 @@ final class RecordingHistoryStore {
         persistIndex()
     }
 
+    /// Keeps the text a take was pasted or copied as, when the user changed it
+    /// on the review card (see `TranscriptEditor.keepingEdit`). A no-op when
+    /// nothing changed or the row is gone, and with saving turned off, when
+    /// the latest words may belong to no row at all.
+    func keepEditedText(_ text: String, entryID: UUID) {
+        guard isEnabled else { return }
+        mutateEntry(entryID) { TranscriptEditor.keepingEdit(text, of: $0, newAlternateID: UUID()) }
+    }
+
     /// Fills in the transcript of a recording saved without one (see
     /// `recordFailed`): the text replaces the placeholder outright — no
     /// alternate is kept for it — and the status clears. Returns false,
@@ -577,12 +654,62 @@ final class RecordingHistoryStore {
     /// Removes one transcript version from an entry. Removing the active one
     /// promotes the newest alternate into its place; a recording always keeps at
     /// least one transcript. No-op if nothing changed (only one left, or no match).
+    /// Undoable, like `removeInsight`.
     func removeTranscriptVariant(entryID: UUID, variantID: UUID) {
-        guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
-        let updated = TranscriptEditor.removing(variantID: variantID, from: entries[index])
-        guard updated != entries[index] else { return }
-        entries[index] = updated
-        persistIndex()
+        takeOut(of: entryID) { TranscriptEditor.takingOut(variantID: variantID, from: $0, spareID: UUID()) }
+    }
+
+    /// Stores a recording without the piece `transform` takes out of it, and
+    /// opens the piece's undo window. A deletion still in its own is committed,
+    /// as a newer deletion would commit it.
+    private func takeOut(
+        of entryID: UUID,
+        _ transform: (RecordingHistoryEntry) -> (entry: RecordingHistoryEntry, piece: RemovedPiece)?
+    ) {
+        var piece: RemovedPiece?
+        mutateEntry(entryID) { entry in
+            let taken = transform(entry)
+            piece = taken?.piece
+            return taken?.entry
+        }
+        guard let piece else { return }
+        commitPendingDeletion()
+        pendingRemoval = PendingRemoval(entryID: entryID, piece: piece)
+        undoCountdown = UndoCountdown(duration: Self.undoGraceSeconds) { [weak self] in
+            self?.pendingRemoval = nil
+            self?.undoCountdown = nil
+        }
+    }
+
+    /// The removal the toast can still take back. Nil once something newer is
+    /// in its place, so the toast never offers an Undo that would do nothing.
+    var undoableRemoval: PendingRemoval? {
+        guard let removal = pendingRemoval,
+              let entry = entry(removal.entryID),
+              restoring(removal.piece, to: entry) != nil else { return nil }
+        return removal
+    }
+
+    /// True while the toast has something to take back.
+    var hasOpenUndo: Bool { pendingDeletion != nil || undoableRemoval != nil }
+
+    /// Puts the piece just removed back into its recording as it is now.
+    func undoPendingRemoval() {
+        guard let removal = pendingRemoval else { return }
+        undoCountdown = nil
+        pendingRemoval = nil
+        mutateEntry(removal.entryID) { restoring(removal.piece, to: $0) }
+    }
+
+    /// `TranscriptEditor.restoring`, but a result stays out when one being
+    /// generated has taken its slot: that one is paid for, and would be refused.
+    private func restoring(_ piece: RemovedPiece, to entry: RecordingHistoryEntry) -> RecordingHistoryEntry? {
+        guard let restored = TranscriptEditor.restoring(piece, to: entry) else { return nil }
+        if case .custom = piece,
+           TranscriptInsightGenerator.shared.usedCustomSlots(for: restored) > RecordingHistoryEntry.maxCustomInsights {
+            return nil
+        }
+        return restored
     }
 
     // MARK: - Insights
@@ -717,28 +844,16 @@ final class RecordingHistoryStore {
 
     /// Discards one generated insight, taking the row back to transcript-only.
     /// The audio and the transcript are untouched — this is the "I don't want
-    /// this summary" escape hatch, not a delete.
+    /// this summary" escape hatch, not a delete — and undoable for
+    /// `undoGraceSeconds`.
     func removeInsight(entryID: UUID, kind: InsightKind) {
-        mutateEntry(entryID) { entry in
-            guard entry.hasInsight(kind) else { return nil }
-            switch kind {
-            case .summary: return entry.updatingSummary(nil)
-            case .actionItems: return entry.updatingActionItems(nil)
-            case .custom(let id):
-                // Emptied back to nil rather than to `[]`, so a recording that
-                // never had a custom result and one whose last was removed
-                // encode identically — and an entry stays byte-comparable with
-                // the `[CustomInsight]?` back-compat shape on disk.
-                let list = entry.customInsightList.filter { $0.id != id }
-                return entry.updatingCustomInsights(list.isEmpty ? nil : list)
-            }
-        }
+        takeOut(of: entryID) { TranscriptEditor.takingOut(kind, from: $0) }
     }
 
     /// Removes every saved recording, deferred behind the undo window like a
     /// single delete (the pane still confirms first). Audio is removed from disk
     /// only when the window commits, so an accidental Clear All is recoverable.
-    /// A dictation still being transcribed stays (`inFlightIDs`), as it has no
+    /// A recording still being transcribed stays (`inFlightIDs`), as it has no
     /// trash button of its own; see `RecordingHistoryPruner.clearingAll`.
     func clearAll() {
         let outcome = RecordingHistoryPruner.clearingAll(entries, sparing: inFlightIDs)
@@ -757,7 +872,8 @@ final class RecordingHistoryStore {
     /// transcription failed — exactly as `recordFailed` does for a dictation.
     /// `original` is the untouched recording "Remove silence" kept beside a
     /// trimmed `fileURL`; it is filed with the same row. So is `video`, the
-    /// screen video recorded with a conversation.
+    /// screen video recorded with a conversation. `sourceFileName` is the name
+    /// of the file it was imported from.
     @discardableResult
     func ingest(
         fileURL: URL,
@@ -768,15 +884,24 @@ final class RecordingHistoryStore {
         createdAt: Date = Date(),
         status: RecordingHistoryEntry.Status? = nil,
         original: (fileURL: URL, durationSeconds: Double)? = nil,
-        video: URL? = nil
+        video: URL? = nil,
+        sourceFileName: String? = nil
     ) -> UUID? {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
         let original = original.flatMap { FileManager.default.fileExists(atPath: $0.fileURL.path) ? $0 : nil }
         let video = video.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        // Filed under the id its working file is named for, so should that file
+        // never make it into History, launch recovery knows whose it is
+        // (`reclaimStrandedFiles`).
+        let working = original?.fileURL ?? fileURL
+        let id = Self.recordingID(ofWorkingFile: working).flatMap { id in
+            HistoryIndexCodec.listedIDs(entries: indexSnapshot, passthrough: passthroughRows).contains(id) ? nil : id
+        }
 
         let entry = makeEntry(
+            id: id ?? UUID(),
             transcript: trimmed,
             durationSeconds: durationSeconds,
             sampleRate: Int(AudioConfig.targetSampleRate),
@@ -785,7 +910,8 @@ final class RecordingHistoryStore {
             createdAt: createdAt,
             status: status,
             originalDurationSeconds: original?.durationSeconds,
-            hasVideo: video != nil
+            hasVideo: video != nil,
+            sourceFileName: sourceFileName
         )
         // What is filed beside the row's own audio: its name there, and where
         // it is now.
@@ -806,6 +932,32 @@ final class RecordingHistoryStore {
                 )
             }
         }
+    }
+
+    private static func recordingID(ofWorkingFile url: URL) -> UUID? {
+        UUID(uuidString: url.deletingPathExtension().lastPathComponent)
+    }
+
+    /// Files a conversation's audio found in MeetingsTemp with the row it
+    /// already has: its transcript was saved, but moving the file into History
+    /// failed. Returns false when there is no such row, and it needs one.
+    func reclaimStrandedFiles(audio: URL, video: URL?) -> Bool {
+        guard let id = Self.recordingID(ofWorkingFile: audio),
+              let entry = entry(id) else { return false }
+        // The untouched recording, when silence was removed: the trimmed one
+        // was only a copy, and launch has already deleted it.
+        let audioName = entry.originalAudio?.fileName ?? entry.audioFileName
+        let videoName = RecordingHistoryEntry.videoFileName(for: id)
+        enqueueIO { dir in
+            Self.ensureDirectoryExists(dir)
+            Self.landFile(from: audio, to: dir.appendingPathComponent(audioName, isDirectory: false))
+            if let video {
+                Self.landFile(from: video, to: dir.appendingPathComponent(videoName, isDirectory: false))
+            }
+        }
+        if video != nil { mutateEntry(id) { $0.updatingVideo(fileName: videoName) } }
+        refreshDiskUsage()
+        return true
     }
 
     /// Moves `source` to `dest`, falling back to copy-then-remove for a
@@ -862,10 +1014,15 @@ final class RecordingHistoryStore {
 
     // MARK: - Persistence
 
-    private func persistIndex() {
+    /// Writes the index, then deletes `fileNames`: files no row it lists owns any
+    /// more. In that order, so a crash in between leaves orphans the launch
+    /// sweep reaps, never a row that lost its audio or one that was deleted and
+    /// comes back as text.
+    private func persistIndex(thenRemoving fileNames: [String] = []) {
         // Persist the visible entries plus anything inside the undo window, so a
         // recording that's mid-undo stays in the on-disk index and reappears
-        // (rather than being lost) if the app is quit before the window commits.
+        // (rather than being lost) if the app crashes before the window commits;
+        // a quit commits it (`commitPendingDeletion`).
         // Committing clears `pendingDeletion`, which drops the entries here and
         // makes the deletion permanent. No need to sort/cap here — `entries` is
         // already newest-first and pruned (bar a brief overflow after an Undo or
@@ -876,6 +1033,12 @@ final class RecordingHistoryStore {
         let passthrough = passthroughRows
         enqueueIO { dir in
             Self.writeIndex(entries: snapshot, passthrough: passthrough, in: dir)
+            guard !fileNames.isEmpty else { return }
+            Self.removeFiles(fileNames, in: dir)
+            // On a full disk the index may only fit once they are gone.
+            if Self.lastIndexWriteFailed {
+                Self.writeIndex(entries: snapshot, passthrough: passthrough, in: dir)
+            }
         }
     }
 
@@ -899,6 +1062,15 @@ final class RecordingHistoryStore {
             if Self.lastIndexWriteFailed {
                 Self.writeIndex(entries: snapshot, passthrough: passthrough, in: dir)
             }
+        }
+    }
+
+    /// Returns once every disk write queued so far has run, without blocking:
+    /// a row's audio is moved in after the row itself appears, and a job that
+    /// reads it has to wait for that.
+    func waitForWrites() async {
+        await withCheckedContinuation { continuation in
+            Self.ioQueue.async { continuation.resume() }
         }
     }
 
@@ -931,6 +1103,10 @@ final class RecordingHistoryStore {
         /// False when index.json existed but couldn't be read or parsed. A
         /// missing index (a fresh install) is clean.
         let isClean: Bool
+        /// Whether the caps took anything the index on disk still lists, and the
+        /// files that leaves without an owner.
+        var wasPruned = false
+        var unusedFileNames: [String] = []
     }
 
     private nonisolated static func loadIndex() -> LoadedIndex {
@@ -951,33 +1127,26 @@ final class RecordingHistoryStore {
         if !decoded.passthrough.isEmpty {
             AppLog.history.notice("History index: kept \(decoded.passthrough.count) row(s) this build can't decode")
         }
-        // Drop entries whose WAV never landed on disk (an interrupted or failed
-        // write) so a dangling, unplayable row self-heals instead of lingering
-        // forever; the on-disk index is rewritten on the next mutation. Also
+        // Rows that never got a transcript go when their audio did (see
+        // `RecordingHistoryPruner.reconciling`); the rest stay without it. Also
         // re-sort to the newest-first invariant the rest of the store relies on.
-        // A kept original that is gone only loses the original, not the row, and
-        // so does a screen video. One on disk that its row doesn't name is put
-        // back: an older build doesn't know the field and drops it when it
-        // rewrites the index, and the sweep would then take the video.
         let dir = directory
         let exists = { (name: String) in
             FileManager.default.fileExists(atPath: dir.appendingPathComponent(name, isDirectory: false).path)
         }
-        let present = decoded.entries.compactMap { entry -> RecordingHistoryEntry? in
-            guard exists(entry.audioFileName) else { return nil }
-            var entry = entry
-            if let original = entry.originalAudio, !exists(original.fileName) {
-                entry = entry.removingOriginalAudio()
-            }
-            let videoName = RecordingHistoryEntry.videoFileName(for: entry.id)
-            let video = exists(videoName) ? videoName : nil
-            return entry.videoFileName == video ? entry : entry.updatingVideo(fileName: video)
-        }
-        return LoadedIndex(
+        let outcome = RecordingHistoryPruner.prune(
+            decoded.entries.compactMap { RecordingHistoryPruner.reconciling($0, fileExists: exists) },
+            maxWithAudio: maxEntriesWithAudio,
+            maxTextOnly: maxTextOnlyEntries,
             // Nothing can be running before the store exists, so nothing is pinned.
-            entries: RecordingHistoryPruner.prune(present, maxUnprotected: maxEntries, pinned: []).kept,
+            pinned: []
+        )
+        return LoadedIndex(
+            entries: outcome.kept,
             passthrough: decoded.passthrough,
-            isClean: true
+            isClean: true,
+            wasPruned: !outcome.removed.isEmpty || !outcome.madeTextOnly.isEmpty,
+            unusedFileNames: outcome.unusedFileNames
         )
     }
 
@@ -997,15 +1166,26 @@ final class RecordingHistoryStore {
         }
     }
 
-    /// Recomputes saved-audio disk usage. When `referenced` is supplied (only at
-    /// launch), the same directory pass also sweeps orphan WAVs — see
-    /// `computeDiskUsage`.
+    /// Recomputes saved-audio disk usage and which of the rows' files are
+    /// missing. Called when a pane that shows them appears or the app comes to
+    /// the front, too, as Finder may have changed the folder. When `referenced`
+    /// is supplied (only at launch), the same directory pass also sweeps orphan
+    /// WAVs — see `scanFiles`.
     func refreshDiskUsage(reapingUnreferenced referenced: Set<String>? = nil) {
+        // Taken before the scan is queued: the audio of every row in it has
+        // landed, or failed to, by the time the scan runs.
+        let owned = Set(indexSnapshot.flatMap(\.audioFileNames))
         enqueueIO { dir in
-            let bytes = Self.computeDiskUsage(dir, reapingUnreferenced: referenced)
+            let scan = Self.scanFiles(dir, reapingUnreferenced: referenced)
+            let missing = owned.subtracting(scan.names)
             // Reference the singleton rather than capturing `self` across the
             // queue → Task hop, which Swift 6 flags as a concurrent capture.
-            Task { @MainActor in RecordingHistoryStore.shared.totalDiskUsageBytes = bytes }
+            Task { @MainActor in
+                let store = RecordingHistoryStore.shared
+                store.totalDiskUsageBytes = scan.bytes
+                // Every row reads it.
+                if store.missingFileNames != missing { store.missingFileNames = missing }
+            }
         }
     }
 
@@ -1025,18 +1205,17 @@ final class RecordingHistoryStore {
     /// a screen video too: one lands, and is orphaned, in exactly the same way.
     private nonisolated static let mediaExtensions: Set<String> = ["wav", RecordingHistoryEntry.videoExtension]
 
-    /// Sums the allocated size of every history WAV. When `referenced` is given
-    /// (launch only), WAVs no surviving row — entry or passthrough — references
+    /// Sums the allocated size of every history WAV, and names them. When
+    /// `referenced` is given (launch only), WAVs no surviving row — entry or passthrough — references
     /// are deleted in the same pass instead of counted, if old enough (below);
     /// init passes nil when `HistoryIndexCodec.mayReapOrphans` says the load
     /// can't be trusted.
-    /// Orphans accrue when an entry is pruned by the cap or when the on-disk
-    /// index lists more than the cap allows — the app quit during a delete's
-    /// undo window, or after an Undo or an unstar pushed it over but before the
-    /// next recording trimmed it — so loading trims it and strands the dropped
-    /// entry's audio. At launch there's no in-flight recording or pending
+    /// Orphans accrue when the app goes away between an index write and the
+    /// deletion of the files it no longer lists (`persistIndex(thenRemoving:)`):
+    /// a deleted recording's, a pruned one's, or the audio of one that now keeps
+    /// its text only. At launch there's no in-flight recording or pending
     /// deletion, and this runs on the serial IO queue, ahead of any later
-    /// write — self-healing a crash mid-window.
+    /// write.
     ///
     /// An unreferenced WAV is only a true orphan if it's older than index.json
     /// (`HistoryIndexCodec.mayReapOrphanWAV`); a newer one is kept and counted.
@@ -1052,18 +1231,17 @@ final class RecordingHistoryStore {
     /// or fail to set it. So an index write that ran before the landing is
     /// older than the WAV, and every one after it was snapshotted with the
     /// entry present. A WAV older than the last successful write was therefore
-    /// dropped from that write on purpose (pruned by the cap, or trimmed on
-    /// load after a quit mid-undo), and those are exactly the orphans reaped
-    /// here. The one ordering this can't see is the wall clock stepping back
-    /// between the last successful write and a landing.
+    /// dropped from that write on purpose (deleted, or let go by a cap), and
+    /// those are exactly the orphans reaped here. The one ordering this can't
+    /// see is the wall clock stepping back between the last successful write and a landing.
     ///
     /// This only keeps the file until the next successful index write, which
     /// won't list it; the launch after that reaps it. The recovery path is
     /// `flush()` retrying the failed write at quit.
-    private nonisolated static func computeDiskUsage(
+    private nonisolated static func scanFiles(
         _ dir: URL,
         reapingUnreferenced referenced: Set<String>?
-    ) -> Int64 {
+    ) -> (bytes: Int64, names: Set<String>) {
         // Read once, before any WAV is judged; nil (no index) reaps nothing.
         let indexModified = referenced == nil
             ? nil
@@ -1073,8 +1251,9 @@ final class RecordingHistoryStore {
             at: dir,
             includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles]
-        ) else { return 0 }
+        ) else { return (0, []) }
         var total: Int64 = 0
+        var names: Set<String> = []
         for case let fileURL as URL in enumerator where mediaExtensions.contains(fileURL.pathExtension) {
             let values = try? fileURL.resourceValues(forKeys: keys)
             let landed = [values?.contentModificationDate, values?.attributeModificationDate].compactMap { $0 }.max()
@@ -1084,7 +1263,8 @@ final class RecordingHistoryStore {
                 continue
             }
             total += Int64(values?.totalFileAllocatedSize ?? 0)
+            names.insert(fileURL.lastPathComponent)
         }
-        return total
+        return (total, names)
     }
 }

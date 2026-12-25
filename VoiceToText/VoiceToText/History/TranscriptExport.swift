@@ -47,7 +47,8 @@ nonisolated enum TranscriptExport {
         let dateLine: String
         /// "32 min".
         let duration: String
-        /// "GPT-4o Transcribe · OpenAI"; nil when the recording never said.
+        /// "GPT-4o Transcribe · OpenAI"; nil when the recording never said, or
+        /// the user edited its text.
         let model: String?
     }
 
@@ -99,9 +100,10 @@ nonisolated enum TranscriptExport {
 
     // MARK: - Markdown
 
-    /// "Conversation · Thursday, 26 November 2026 at 10:02".
-    static func title(_ header: Header) -> String {
-        "\(header.source.displayName) · \(header.dateLine)"
+    /// "Conversation · Thursday, 26 November 2026 at 10:02", or an imported
+    /// file's name in place of the kind.
+    static func title(of entry: RecordingHistoryEntry, header: Header) -> String {
+        "\(entry.sourceTitle ?? header.source.displayName) · \(header.dateLine)"
     }
 
     /// The whole recording as one document: title, facts, then whichever of
@@ -109,7 +111,7 @@ nonisolated enum TranscriptExport {
     /// row's tabs show them), then the transcript. An insight written before
     /// the transcript last changed says so, as its tab does.
     static func markdown(_ entry: RecordingHistoryEntry, header: Header, turns: [Turn]) -> String {
-        var blocks = ["# \(title(header))"]
+        var blocks = ["# \(title(of: entry, header: header))"]
 
         var facts = ["- Duration: \(header.duration)"]
         if let model = header.model { facts.append("- Model: \(model)") }
@@ -172,6 +174,32 @@ nonisolated enum TranscriptExport {
 
     // MARK: - File names
 
+    /// What a document of `entry` is saved as: an imported file's own name
+    /// ("interview-anna.md"), else the dated one. Audio always gets the dated
+    /// one: named after its source, it could be saved over the user's original.
+    static func documentName(
+        for entry: RecordingHistoryEntry,
+        as format: Format,
+        timeZone: TimeZone = .current
+    ) -> String {
+        if let title = entry.sourceTitle { return "\(title).\(format.fileExtension)" }
+        return fileName(for: entry, fileExtension: format.fileExtension, timeZone: timeZone)
+    }
+
+    /// The dated name for one of `entry`'s own files.
+    static func fileName(
+        for entry: RecordingHistoryEntry,
+        fileExtension: String,
+        timeZone: TimeZone = .current
+    ) -> String {
+        fileName(
+            source: entry.source ?? .dictation,
+            createdAt: entry.createdAt,
+            fileExtension: fileExtension,
+            timeZone: timeZone
+        )
+    }
+
     /// "Conversation 2026-11-26 at 10.02.15.md" — the macOS screenshot
     /// pattern: sorts by date in Finder, and no ":" or "/", which a file name
     /// can't hold. Fixed digits rather than the user's locale, so the name
@@ -204,13 +232,23 @@ nonisolated enum TranscriptExport {
         case audio
         case screenVideo
 
-        /// Whether `entry` has what this exports. The rest of the selection is
-        /// left out, and `BatchResult.message` says so.
-        func includes(_ entry: RecordingHistoryEntry) -> Bool {
+        /// Whether `entry` has what this exports, `hasAudio` telling whether its
+        /// audio is still on this Mac. The rest of the selection is left out,
+        /// and `BatchResult.message` says so.
+        func includes(_ entry: RecordingHistoryEntry, hasAudio: (RecordingHistoryEntry) -> Bool) -> Bool {
             switch self {
             case .oneMarkdown, .markdownFiles: return !entry.transcriptIsPlaceholder
-            case .audio: return true
+            case .audio: return hasAudio(entry)
             case .screenVideo: return entry.videoFileName != nil
+            }
+        }
+
+        /// What a recording it leaves out doesn't have.
+        fileprivate var lack: String {
+            switch self {
+            case .oneMarkdown, .markdownFiles: return "transcript yet"
+            case .audio: return "audio"
+            case .screenVideo: return "screen video"
             }
         }
     }
@@ -218,8 +256,12 @@ nonisolated enum TranscriptExport {
     /// The recordings a batch writes: those that qualify, in the list's order
     /// for a file each, oldest first inside one document, which reads from top
     /// to bottom the way Copy's text does.
-    static func batch(_ entries: [RecordingHistoryEntry], as kind: BatchKind) -> [RecordingHistoryEntry] {
-        let kept = entries.filter(kind.includes)
+    static func batch(
+        _ entries: [RecordingHistoryEntry],
+        as kind: BatchKind,
+        hasAudio: (RecordingHistoryEntry) -> Bool
+    ) -> [RecordingHistoryEntry] {
+        let kept = entries.filter { kind.includes($0, hasAudio: hasAudio) }
         guard kind == .oneMarkdown else { return kept }
         return kept.enumerated()
             .sorted { ($0.element.createdAt, $0.offset) < ($1.element.createdAt, $1.offset) }
@@ -275,7 +317,7 @@ nonisolated enum TranscriptExport {
             if wasStopped { sentences.insert("Stopped.", at: 0) }
             if skipped > 0 {
                 let verb = skipped == 1 ? "has" : "have"
-                sentences.append("\(skipped) \(verb) no \(kind == .screenVideo ? "screen video" : "transcript yet").")
+                sentences.append("\(skipped) \(verb) no \(kind.lack).")
             }
             if failed > 0 { sentences.append("\(failed) couldn't be saved.") }
             return sentences.joined(separator: " ")

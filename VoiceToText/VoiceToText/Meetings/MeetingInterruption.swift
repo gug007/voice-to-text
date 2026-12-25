@@ -60,19 +60,14 @@ nonisolated enum MeetingInterruption {
     }
 
     /// The error card's text after an interrupted conversation. Leads with when
-    /// and why it stopped, then says whether anything survived and — because
-    /// the card is the only feedback — what went wrong transcribing it.
-    static func message(
-        for interruption: Error,
-        capturedSeconds: Double,
-        transcriptionIssue: MeetingTranscriptionIssue?
-    ) -> String {
+    /// and why it stopped, then says whether anything survived. Its transcript
+    /// is queued like any other's, and reports its own failure.
+    static func message(for interruption: Error, capturedSeconds: Double) -> String {
         let reason = reason(for: interruption)
         guard shouldSalvage(capturedSeconds: capturedSeconds) else {
             return "Recording stopped — \(reason). Nothing was captured."
         }
-        var text = "Recording stopped at \(clock(capturedSeconds)) — \(reason). Everything up to then was saved to History"
-        text += transcriptionIssue.map { ", but " + $0.clause } ?? "."
+        var text = "Recording stopped at \(clock(capturedSeconds)) — \(reason). Everything up to then was saved to History."
         // History's index is rewritten on the same full disk, and that write can
         // fail too — the transcript only sticks once a later write gets through.
         if isOutOfSpace(interruption) {
@@ -199,17 +194,6 @@ nonisolated enum MeetingTranscriptionIssue: Equatable {
         case .failed(let reason), .noModel(let reason):
             let subject = fileName.map { "“\($0)”" } ?? "the conversation"
             return "Couldn't transcribe \(subject): \(reason) The audio is saved in History, so you can transcribe it from there."
-        }
-    }
-
-    /// Continues "…was saved to History, but " after an interruption, which has
-    /// already said the audio was kept. Ends the sentence itself.
-    var clause: String {
-        switch self {
-        case .noSpeech:
-            return "no speech was detected."
-        case .failed(let reason), .noModel(let reason):
-            return "it couldn't be transcribed: \(reason) You can transcribe it from History."
         }
     }
 

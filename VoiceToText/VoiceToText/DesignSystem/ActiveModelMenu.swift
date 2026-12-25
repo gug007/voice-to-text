@@ -88,7 +88,7 @@ struct ActiveModelMenuItems: View {
             Divider()
         }
         let canChange = ModelSwitchPolicy.canChangeDictationModel
-        let ready = ModelCatalog.all.filter {
+        let ready = ModelCatalog.choices(keeping: registry.activeModelId).filter {
             $0.id == registry.activeModelId || ModelSwitchPolicy.isUsable($0, registry: registry)
         }
         ForEach(ModelGroup.sections(of: ready), id: \.group.id) { section in

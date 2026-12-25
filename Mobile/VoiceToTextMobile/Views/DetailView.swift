@@ -105,7 +105,7 @@ struct DetailView: View {
     }
 
     private func subtitle(_ entry: RecordingHistoryEntry) -> String {
-        var parts = [DurationFormat.clock(entry.durationSeconds)]
+        var parts = [entry.sourceFileName, DurationFormat.clock(entry.durationSeconds)].compactMap { $0 }
         if let model = entry.modelName { parts.append("\(model) · on this \(ThisDevice.name)") }
         return parts.joined(separator: " · ")
     }
@@ -147,12 +147,13 @@ enum MeetingNotes {
         )
     }
 
+    /// The date, after an imported file's name.
     static func title(of entry: RecordingHistoryEntry) -> String {
-        RecordingDateFormat.rowLabel(entry.createdAt)
+        [entry.sourceTitle, RecordingDateFormat.rowLabel(entry.createdAt)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Plain text with a single part is just that part, as Share used to
-    /// send it; more parts get the recording's date and a heading each.
+    /// send it; more parts get the recording's title and a heading each.
     static func compose(_ entry: RecordingHistoryEntry, parts: Parts, markdown: Bool) -> String {
         var sections: [(heading: String, body: String)] = []
         if parts.summary, let summary = entry.summary {
@@ -166,14 +167,14 @@ enum MeetingNotes {
         }
         guard !sections.isEmpty else { return "" }
 
-        let date = title(of: entry)
+        let title = title(of: entry)
         let length = DurationFormat.clock(entry.durationSeconds)
         if markdown {
             let body = sections.map { "## \($0.heading)\n\n\($0.body)" }.joined(separator: "\n\n")
-            return "# \(date)\n\n\(length)\n\n\(body)\n"
+            return "# \(title)\n\n\(length)\n\n\(body)\n"
         }
         if sections.count == 1 { return sections[0].body }
-        return (["\(date) · \(length)"] + sections.map { "\($0.heading)\n\($0.body)" }).joined(separator: "\n\n")
+        return (["\(title) · \(length)"] + sections.map { "\($0.heading)\n\($0.body)" }).joined(separator: "\n\n")
     }
 
     static func line(for item: ActionItem, markdown: Bool) -> String {
@@ -382,7 +383,7 @@ struct ShareNotesSheet: View {
         guard !notes.isEmpty else { return nil }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SharedNotes", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = MeetingNotes.title(of: entry)
+        let name = entry.sourceTitle ?? RecordingDateFormat.rowLabel(entry.createdAt)
             .replacingOccurrences(of: ":", with: ".")
             .replacingOccurrences(of: "/", with: "-")
         let url = folder.appendingPathComponent(name).appendingPathExtension(format == .markdown ? "md" : "txt")

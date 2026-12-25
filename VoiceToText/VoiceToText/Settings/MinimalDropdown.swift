@@ -368,19 +368,3 @@ private struct DropdownRow: View {
         return .clear
     }
 }
-
-// MARK: - Presentation helpers
-
-extension ModelDescriptor {
-    /// Display name with a trailing " (Provider)" removed — for showing a model
-    /// under a provider section header, where the suffix would be redundant.
-    /// Presentation-only; the catalog is never mutated. Local models (no cloud
-    /// provider) are returned unchanged.
-    var sectionedDisplayName: String {
-        guard let provider = backend.cloudProvider else { return displayName }
-        let suffix = " (\(provider.displayName))"
-        return displayName.hasSuffix(suffix)
-            ? String(displayName.dropLast(suffix.count))
-            : displayName
-    }
-}

@@ -140,6 +140,48 @@ extension View {
     }
 }
 
+// MARK: - Prompt header
+
+/// What a card that asks something says over its buttons: whose question it is,
+/// a headline and two lines under it. `HUDMetrics.callPromptTextHeight` tall
+/// whatever it says.
+struct HUDPromptHeader: View {
+    let icon: NSImage?
+    /// What VoiceOver calls the icon; nil where the title names it already.
+    var iconLabel: String?
+    let title: String
+    let caption: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.s4) {
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    // One control tall.
+                    .frame(width: HUDMetrics.controlRowHeight, height: HUDMetrics.controlRowHeight)
+                    // A rim so a dark icon keeps its silhouette on dark glass.
+                    .shadow(color: Palette.iconEdge, radius: 1, x: 0, y: 0.5)
+                    .accessibilityLabel(iconLabel ?? "")
+                    .accessibilityHidden(iconLabel == nil)
+            }
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text(title)
+                    .typo(.headline)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Text(caption)
+                    .typo(.caption)
+                    .foregroundStyle(Palette.inkMuted)
+                    .lineLimit(2, reservesSpace: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .frame(height: HUDMetrics.callPromptTextHeight, alignment: .topLeading)
+    }
+}
+
 // MARK: - Key hints
 
 /// The keys a live card's controls advertise. One place, so the full cards,

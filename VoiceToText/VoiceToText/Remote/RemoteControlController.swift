@@ -153,6 +153,10 @@ final class RemoteControlController {
             browserRequested = false
             openedLoginURL = nil
             startListening()
+        case .refused:
+            browserRequested = false
+            openedLoginURL = nil
+            stopListening()
         case .needsLogin(let url):
             stopListening()
             if browserRequested, openedLoginURL != url { openLoginPage(url) }
@@ -247,8 +251,8 @@ final class RemoteControlController {
 @MainActor
 enum RemoteRequestRouter {
     /// How long a stop waits for the recorder to leave `.recording` before
-    /// answering with whatever it is now. It answers as soon as the recorder
-    /// is transcribing, not when the transcript is done.
+    /// answering with whatever it is now. It answers as soon as the recording
+    /// is being saved, not when the transcript is done.
     static let commandWait: Duration = .seconds(10)
 
     static func respond(to route: RemoteRoute, request: RemoteHTTPRequest) async -> RemoteHTTPResponse {
@@ -264,7 +268,10 @@ enum RemoteRequestRouter {
         case .liveAudio:
             return liveAudio(client: request.queryValue("client"))
         case .conversations:
-            return .json(RemoteConversationList.make(from: RecordingHistoryStore.shared.entries))
+            return .json(RemoteConversationList.make(
+                from: RecordingHistoryStore.shared.entries,
+                transcribing: TranscriptRegenerator.shared.queue.ids
+            ))
         case .searchConversations:
             guard let query = RemoteProtocol.searchText(fromQueryValue: request.queryValue("q")) else {
                 return .error(400, "There's nothing to search for.")
@@ -272,7 +279,10 @@ enum RemoteRequestRouter {
             return await searchConversations(query)
         case .conversation(let id):
             guard let entry = conversation(id) else { return .error(404, "That conversation isn't on this Mac.") }
-            return .json(entry)
+            let row = entry.asSeenByPhone(transcribing: TranscriptRegenerator.shared.queue.ids)
+            // Sent as a row that keeps its text only, so the iPhone doesn't
+            // offer to play it. An older app ignores that and is told on asking.
+            return .json(audioFile(of: entry) == nil ? row.removingAudio() : row)
         case .audio(let id):
             return await audio(id)
         }
@@ -280,6 +290,7 @@ enum RemoteRequestRouter {
 
     static func status() -> RemoteStatus {
         let controller = MeetingController.shared
+        let pending = TranscriptRegenerator.shared.queue.recordingCount
         let state: RemoteStatus.State
         var message: String?
         switch controller.state {
@@ -288,7 +299,7 @@ enum RemoteRequestRouter {
             message = controller.lastSavedSummary
         case .recording:
             state = .recording
-        case .transcribing:
+        case .saving:
             state = .transcribing
         case .importing:
             state = .importing
@@ -306,7 +317,8 @@ enum RemoteRequestRouter {
             liveListen: RemoteControlController.shared.isLiveListenAllowed,
             listeners: LiveAudioHub.shared.listenerCount,
             stopAndSave: true,
-            saving: controller.isSavingWithoutTranscript ? true : nil
+            saving: controller.state == .saving ? true : nil,
+            pendingTranscripts: pending > 0 ? pending : nil
         )
     }
 
@@ -378,7 +390,10 @@ enum RemoteRequestRouter {
     /// on the main actor; reading every transcript, the snippets and the
     /// JSON run off it, since the phone often searches while the Mac records.
     private static func searchConversations(_ query: String) async -> RemoteHTTPResponse {
-        let conversations = RecordingHistoryStore.shared.entries.filter { $0.source == .meeting }
+        let transcribing = TranscriptRegenerator.shared.queue.ids
+        let conversations = RecordingHistoryStore.shared.entries
+            .filter { $0.source == .meeting }
+            .map { $0.asSeenByPhone(transcribing: transcribing) }
         return await Task.detached(priority: .userInitiated) {
             let terms = HistorySearch.terms(in: query)
             let found = HistorySearch.filter(conversations, query: query)
@@ -390,10 +405,16 @@ enum RemoteRequestRouter {
         RecordingHistoryStore.shared.entries.first { $0.id == id && $0.source == .meeting }
     }
 
+    /// Asked of the disk, not of `hasPlayableAudio`: the window that keeps that
+    /// current may not have been open for days.
+    private static func audioFile(of entry: RecordingHistoryEntry) -> URL? {
+        let url = RecordingHistoryStore.shared.audioURL(for: entry)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     private static func audio(_ id: UUID) async -> RemoteHTTPResponse {
         guard let entry = conversation(id) else { return .error(404, "That conversation isn't on this Mac.") }
-        let source = RecordingHistoryStore.shared.audioURL(for: entry)
-        guard FileManager.default.fileExists(atPath: source.path) else {
+        guard let source = audioFile(of: entry) else {
             return .error(404, "This conversation's audio is no longer on the Mac.")
         }
         do {

@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import CoreMedia
 import Foundation
 import OSLog
@@ -20,6 +21,9 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     /// display reconfigured, …) or the WAV writer fails, so the controller can
     /// stop and save what was captured.
     var onStopWithError: (@MainActor @Sendable (Error) -> Void)?
+    /// Fired when the microphone stops delivering audio while the other side
+    /// still does, and with nil when it is back.
+    var onMicrophoneLoss: (@MainActor @Sendable (MicrophoneLoss?) -> Void)?
 
     private let sampleRate = Int(AudioConfig.targetSampleRate)
     private let processingQueue = DispatchQueue(label: "MeetingRecorder.audio")
@@ -41,6 +45,12 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     /// frames are dated by (touched only on processingQueue).
     private var micEnd = CMTime.invalid
     private var systemEnd = CMTime.invalid
+    /// Fills in for a microphone that stops, so the FIFOs stay in step
+    /// (touched only on processingQueue).
+    private var continuity = MicrophoneContinuity(sampleRate: AudioConfig.targetSampleRate)
+    /// The microphone this recording started with (touched only on
+    /// processingQueue).
+    private var microphoneName: String?
     /// Takes the mix for a screen video's soundtrack (touched only on
     /// processingQueue). Nil for an audio-only conversation.
     private var video: ScreenVideoRecorder?
@@ -68,10 +78,11 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     // MARK: - Lifecycle
 
     /// Begins capture, writing the mixed audio to `outputURL`. Throws if Screen
-    /// Recording permission is missing or no display is available.
-    func start(outputURL: URL) async throws {
+    /// Recording permission is missing or no display is available. Returns the
+    /// name of the microphone being recorded, if it has one.
+    func start(outputURL: URL) async throws -> String? {
         // Started first so the HAL lookup overlaps the shareable-content one.
-        async let microphoneUID = Self.pinnedMicrophoneUID()
+        async let microphoneLookup = Self.resolveMicrophone()
         let content = try await SCShareableContent.current
         guard let display = content.displays.first else {
             throw MeetingRecorderError.noDisplayAvailable
@@ -90,10 +101,11 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         config.width = 128
         config.height = 128
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+        let microphone = await microphoneLookup
         if #available(macOS 15.0, *) {
             config.captureMicrophone = true
             // `nil` is ScreenCaptureKit's own default: the system default input.
-            config.microphoneCaptureDeviceID = await microphoneUID
+            config.microphoneCaptureDeviceID = microphone.pinnedUID
         }
 
         let writer = try StreamingWAVWriter(url: outputURL, sampleRate: sampleRate)
@@ -103,6 +115,8 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             self.systemQueue.removeAll(keepingCapacity: true)
             self.micEnd = .invalid
             self.systemEnd = .invalid
+            self.continuity = MicrophoneContinuity(sampleRate: AudioConfig.targetSampleRate)
+            self.microphoneName = microphone.name
             self.video = nil
             self.reportedWriteFailure = false
         }
@@ -122,6 +136,7 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         // cancel() can't race it off the main actor.
         processingQueue.sync { self.stream = stream }
         AppLog.audio.info("Meeting recording started → \(outputURL.lastPathComponent, privacy: .public)")
+        return microphone.name
     }
 
     /// Feeds the mix to `video` from here on, as its soundtrack.
@@ -162,17 +177,20 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     /// the same CoreAudio device UID the dictation recorder binds — when it is
     /// connected; `nil` to follow the system default, including when the
     /// pinned mic is unplugged, so a conversation never fails to start over it.
+    /// With it, the name of whichever of the two that is.
     ///
     /// Detached: the lookup is a HAL read, which can block for seconds, and
     /// this async method otherwise runs on its caller's executor — the main
     /// actor.
-    private static func pinnedMicrophoneUID() async -> String? {
+    private static func resolveMicrophone() async -> (pinnedUID: String?, name: String?) {
         await Task.detached(priority: .userInitiated) {
-            let uid = InputDeviceCatalog.resolvePinnedInput(logMissingFor: "the conversation").pinned?.uid
-            if let uid {
-                AppLog.audio.notice("Conversation microphone: pinned uid=\(uid, privacy: .public)")
+            let pinned = InputDeviceCatalog.resolvePinnedInput(logMissingFor: "the conversation").pinned
+            if let pinned {
+                AppLog.audio.notice("Conversation microphone: pinned uid=\(pinned.uid, privacy: .public)")
             }
-            return uid
+            let device = pinned?.device ?? InputDeviceCatalog.defaultInputDevice()
+            let name = device.flatMap { InputDeviceCatalog.stringProperty($0, kAudioObjectPropertyName) }
+            return (pinned?.uid, MicrophonePreference.normalized(name))
         }.value
     }
 
@@ -207,22 +225,35 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        let wasLost = continuity.isLost
         switch type {
         case .audio:
             if let samples = convertToTarget(sampleBuffer, isMic: false) {
                 systemQueue.append(contentsOf: samples)
                 systemEnd = Self.endTime(of: sampleBuffer)
+                let silence = continuity.systemArrived(
+                    count: samples.count,
+                    from: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+                )
+                micQueue.append(contentsOf: repeatElement(0, count: silence))
                 drainMix()
             }
         case .microphone:
             if let samples = convertToTarget(sampleBuffer, isMic: true) {
-                micQueue.append(contentsOf: samples)
                 micEnd = Self.endTime(of: sampleBuffer)
+                let adjustment = continuity.microphoneArrived(
+                    count: samples.count,
+                    from: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds,
+                    to: micEnd.seconds
+                )
+                micQueue.append(contentsOf: repeatElement(0, count: adjustment.silence))
+                micQueue.append(contentsOf: samples.dropFirst(adjustment.dropped))
                 drainMix()
             }
         default:
             break
         }
+        if continuity.isLost != wasLost { reportMicrophoneLoss() }
     }
 
     // MARK: - SCStreamDelegate
@@ -251,10 +282,13 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             systemQueue.removeFirst(paired)
             emit(mixed, at: time)
         }
-        // One source stalled: don't let the other back up forever.
-        if micQueue.isEmpty, systemQueue.count > starveThresholdSamples {
-            emit(systemQueue, at: startTime(of: systemQueue, endingAt: systemEnd))
-            systemQueue.removeAll(keepingCapacity: true)
+        // One source fell behind: don't let the other back up forever. System
+        // audio still waiting for a stalled microphone isn't backed up: silence
+        // comes for it, and writing it here too would put the microphone late.
+        let backlog = systemQueue.count - continuity.unfilled
+        if micQueue.isEmpty, backlog > starveThresholdSamples {
+            emit(Array(systemQueue.prefix(backlog)), at: startTime(of: systemQueue, endingAt: systemEnd))
+            systemQueue.removeFirst(backlog)
         } else if systemQueue.isEmpty, micQueue.count > starveThresholdSamples {
             emit(micQueue, at: startTime(of: micQueue, endingAt: micEnd))
             micQueue.removeAll(keepingCapacity: true)
@@ -305,6 +339,23 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let callback = onStopWithError
         let error: MeetingRecorderError = failure is WAVLengthLimitError ? .lengthLimitReached : .diskWriteFailed(failure)
         Task { @MainActor in callback?(error) }
+    }
+
+    private func reportMicrophoneLoss() {
+        let name = microphoneName ?? "unnamed"
+        var loss: MicrophoneLoss?
+        if continuity.isLost {
+            let stoppedAt = Date(timeIntervalSinceNow: -continuity.missingSeconds)
+            loss = MicrophoneLoss(
+                microphoneName: microphoneName,
+                stoppedAt: continuity.hasHeardMicrophone ? stoppedAt : nil
+            )
+            AppLog.audio.error("Conversation microphone \(name, privacy: .public) stopped delivering audio; recording the other side alone")
+        } else {
+            AppLog.audio.notice("Conversation microphone \(name, privacy: .public) is delivering audio again")
+        }
+        let callback = onMicrophoneLoss
+        Task { @MainActor [loss] in callback?(loss) }
     }
 
     private func emitLevelIfNeeded(_ samples: [Float]) {

@@ -228,8 +228,9 @@ export default function PrivacyPage() {
                 <p>
                   Recordings and transcripts are saved on your Mac, in{" "}
                   <code>~/Library/Application Support/VoiceToText</code>. They stay there until you delete them,
-                  except that the app removes the oldest routine dictations once there are more than 200. To stop
-                  saving dictations, turn off History → History Options → Save New Dictations.
+                  except for routine dictations: past the newest 200 the app deletes the audio and keeps the text,
+                  and past 1,000 of those it deletes the oldest text too. To stop saving dictations, turn off
+                  History → History Options → Save New Dictations.
                 </p>
 
                 <h3>Speech models</h3>

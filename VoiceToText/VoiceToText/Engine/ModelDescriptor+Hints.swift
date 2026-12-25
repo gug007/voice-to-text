@@ -11,15 +11,21 @@ extension ModelDescriptor {
         case prompt
         /// Sent as `keywords` (`OpenAIModelCapabilities.keywords`).
         case keywords
-        /// Not sent: only the corrections apply.
+        /// Not sent, but a listed word the model got wrong only in its
+        /// capitals, spaces or hyphens is put right (`VocabularySpelling`).
+        case spelling
+        /// Not used: only the corrections apply.
         case none
     }
 
     /// How this model's engine is sent the vocabulary.
     ///
     /// - Whisper, through WhisperKit or transcribe.cpp on Intel: the prompt.
-    /// - Parakeet: none. FluidAudio's own custom-vocabulary rescoring needs
-    ///   a second, CTC model alongside the one the app downloads.
+    /// - Parakeet: spelling only. FluidAudio can bias the decode towards the
+    ///   words (0.18.7 and up), but on saved recordings that changed more
+    ///   ordinary words than it fixed names, at any strength; its other way
+    ///   needs a second, English-only model alongside the one the app
+    ///   downloads.
     /// - ElevenLabs: none; its session is opened with no prompt or terms.
     /// - OpenAI and Groq batch: keywords on the models that take them, the
     ///   prompt on the others, none on the diarizing model, which takes
@@ -30,7 +36,9 @@ extension ModelDescriptor {
         switch backend {
         case .whisperKit:
             return .prompt
-        case .fluidAudio, .elevenLabs:
+        case .fluidAudio:
+            return .spelling
+        case .elevenLabs:
             return .none
         case .openAI, .groq:
             let capabilities = OpenAIModelCapabilities.forModel(backendModelId)

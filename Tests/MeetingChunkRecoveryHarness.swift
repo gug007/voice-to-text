@@ -103,6 +103,9 @@ struct MeetingChunkRecoveryHarness {
         let burst = SpeechEnergy.voicedSpan(in: signal(seconds: 30, tone: 11..<14), sampleRate: rate)
         try expect(burst == 10...15,
                    "a 3 s burst inside a long quiet chunk is found by its 5 s window: \(String(describing: burst))")
+        let spoken = SpeechEnergy.voicedSeconds(in: signal(seconds: 32, tone: 11..<32), sampleRate: rate)
+        try expect(spoken == 22, "only the voiced windows count, the short last one for its own length: \(spoken)")
+        try expect(SpeechEnergy.voicedSeconds(in: [], sampleRate: rate) == 0, "empty audio has no speech")
     }
 
     /// A window is voiced by a share of its frames, not by the dictation

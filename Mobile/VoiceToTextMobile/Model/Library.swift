@@ -67,7 +67,8 @@ final class Library {
         durationSeconds: Double,
         createdAt: Date = Date(),
         status: RecordingHistoryEntry.Status = Library.waitingStatus,
-        markers: [Double] = []
+        markers: [Double] = [],
+        sourceFileName: String? = nil
     ) -> RecordingHistoryEntry {
         let entry = RecordingHistoryEntry(
             id: id,
@@ -80,7 +81,8 @@ final class Library {
             modelName: nil,
             source: .meeting,
             status: status,
-            markers: markers.isEmpty ? nil : markers
+            markers: markers.isEmpty ? nil : markers,
+            sourceFileName: sourceFileName
         )
         entries.insert(entry, at: 0)
         entries.sort { $0.createdAt > $1.createdAt }
@@ -134,8 +136,8 @@ final class Library {
         let doomed = entries.filter { ids.contains($0.id) }
         guard !doomed.isEmpty else { return }
         entries.removeAll { ids.contains($0.id) }
+        PlaybackMemory.forget(doomed.map(\.id))
         for entry in doomed {
-            PlaybackMemory.forget(entry.id)
             Transcriber.shared.forget(entry.id)
             try? FileManager.default.removeItem(at: audioURL(for: entry))
         }

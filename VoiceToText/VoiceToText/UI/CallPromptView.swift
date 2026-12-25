@@ -23,41 +23,20 @@ struct CallPromptContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HUDMetrics.gap) {
             header
-                .frame(height: HUDMetrics.callPromptTextHeight, alignment: .topLeading)
             controls
                 .frame(height: HUDMetrics.controlRowHeight)
         }
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: Space.s4) {
-            if let icon = prompt.icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .interpolation(.high)
-                    // One control tall.
-                    .frame(width: HUDMetrics.controlRowHeight, height: HUDMetrics.controlRowHeight)
-                    // A rim so a dark icon keeps its silhouette on dark glass.
-                    .shadow(color: Palette.iconEdge, radius: 1, x: 0, y: 0.5)
-                    // A browser call's title doesn't name the browser, so
-                    // there the icon speaks; a call app's title already
-                    // says its name.
-                    .accessibilityLabel(prompt.app.name)
-                    .accessibilityHidden(prompt.app.kind == .callApp)
-            }
-            VStack(alignment: .leading, spacing: Space.s1) {
-                Text(prompt.title)
-                    .typo(.headline)
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                Text(prompt.caption)
-                    .typo(.caption)
-                    .foregroundStyle(Palette.inkMuted)
-                    .lineLimit(2, reservesSpace: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
+        HUDPromptHeader(
+            icon: prompt.icon,
+            // A browser call's title doesn't name the browser, so there the
+            // icon speaks; a call app's title already says its name.
+            iconLabel: prompt.app.kind == .callApp ? nil : prompt.app.name,
+            title: prompt.title,
+            caption: prompt.caption
+        )
     }
 
     @ViewBuilder

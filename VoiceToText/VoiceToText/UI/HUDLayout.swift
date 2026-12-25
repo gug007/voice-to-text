@@ -76,11 +76,12 @@ nonisolated enum HUDMetrics {
     /// Control row: one 28pt control, which is the macOS 26 regular metric.
     static let controlRowHeight: CGFloat = 28
 
-    /// The call prompt's text: a 16pt headline line, `Space.s1`, and two 14pt
-    /// caption lines held open whether the sentence wraps or not — so the
-    /// card is one height whichever app it names, and the panel's estimate
-    /// is exact.
-    static let callPromptTextHeight: CGFloat = 46
+    /// The call prompt's text: a 16pt headline line, `Space.s1`, and two
+    /// caption lines, 30pt with the leading between them, held open whether
+    /// the sentence wraps or not — so the card is one height whichever app it
+    /// names, and the panel's estimate is exact. Any less and the caption is
+    /// cut to one line.
+    static let callPromptTextHeight: CGFloat = 48
     /// The call prompt card: as wide as the Large conversation card Record
     /// can turn it into, and exactly its text and its control row tall.
     static let callPromptCardSize = CGSize(

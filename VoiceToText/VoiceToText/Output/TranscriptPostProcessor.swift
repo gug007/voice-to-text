@@ -88,7 +88,7 @@ nonisolated enum TranscriptPostProcessor {
 
     /// Abbreviations whose trailing period rarely ends a sentence. Kept short on
     /// purpose: each entry suppresses a real sentence break when it does.
-    private static let abbreviations: Set<String> = [
+    static let abbreviations: Set<String> = [
         "etc", "vs", "mr", "mrs", "ms", "dr", "st", "jr", "sr", "approx", "incl",
         "inc", "ltd", "co", "corp",
     ]

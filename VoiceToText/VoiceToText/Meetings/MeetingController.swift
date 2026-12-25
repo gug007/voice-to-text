@@ -4,9 +4,11 @@ import Observation
 import OSLog
 
 /// Drives meeting recording: start/stop capture (mic + system audio) in the
-/// background, then transcribe the finished recording in chunks and save it to
-/// History. Independent of the dictation hotkey flow — a meeting never pastes
-/// anywhere; it's archived for later.
+/// background and file the finished recording in History, where
+/// `TranscriptRegenerator` transcribes it while the next one can already
+/// record. Imports files too, transcribing those itself. Independent of the
+/// dictation hotkey flow — a meeting never pastes anywhere; it's archived for
+/// later.
 @Observable
 @MainActor
 final class MeetingController {
@@ -15,7 +17,8 @@ final class MeetingController {
     enum State: Equatable {
         case idle
         case recording
-        case transcribing
+        /// The recording is over and its audio is being filed in History.
+        case saving
         /// Importing an uploaded audio/video file: first decode its audio, then
         /// transcribe it. The sub-phase is carried in `importStage`.
         case importing
@@ -26,8 +29,12 @@ final class MeetingController {
     /// `.animation(value: state)` the pane uses) so the frequent extraction
     /// progress ticks update the progress bar without re-animating the card.
     enum ImportStage: Equatable {
+        /// Something else is being transcribed first.
+        case waiting
         case extracting(Double)
         case transcribing
+        /// Cancelled, until whatever is running has returned.
+        case stopping
     }
 
     private(set) var state: State = .idle {
@@ -43,61 +50,64 @@ final class MeetingController {
         }
     }
     /// Only meaningful while `state == .importing`.
-    private(set) var importStage: ImportStage = .extracting(0)
+    var importStage: ImportStage {
+        let isStopping = importJob.flatMap { TranscriptRegenerator.shared.queue.phase(of: $0.id) } == .stopping
+        return isStopping ? .stopping : runningImportStage
+    }
+    private var runningImportStage: ImportStage = .waiting
     /// File name of the media being imported, so the importing card can name what
     /// it's working on instead of saying "your file". Only set during `.importing`.
-    private(set) var importingFileName: String?
+    var importingFileName: String? { importJob?.fileName }
     /// Wall-clock seconds since recording began (drives the timer in the UI).
     private(set) var elapsed: TimeInterval = 0
     /// What the recording in progress captures, for everything that says so.
     /// Fixed as it starts, unless its screen video fails along the way. Only
     /// meaningful while a conversation records.
     private(set) var capture: ConversationCapture = .audioOnly
+    /// The microphone the recording started with, which the one macOS uses now
+    /// need not be. Only meaningful while a conversation records.
+    private(set) var recordedMicrophoneName: String?
+    /// Set while the recording gets nothing from its microphone. Only
+    /// meaningful while a conversation records.
+    private(set) var microphoneLoss: MicrophoneLoss?
     /// Live mic+system level, 0…1, for the recording indicator.
     /// Rolling smoothed level history (oldest → newest), driving the same
     /// waveform the dictation HUD shows. The newest sample is the current level.
     private(set) var levelHistory: [Double] = Array(repeating: 0, count: levelHistoryCount)
 
     static let levelHistoryCount = AudioLevel.historyCount
-    /// How far the transcription or import under way is.
+    /// How far the import under way is.
     let progress = TranscriptionProgress()
-    /// How long the recording being transcribed ran, silence included.
-    private(set) var transcribingSeconds: TimeInterval = 0
-    /// True while "Remove silence" cuts the recording, before transcription
-    /// starts reporting chunks.
+    /// How long the file being imported runs, silence included.
+    private(set) var importingSeconds: TimeInterval = 0
+    /// True while "Remove silence" cuts the recording, before it is filed or,
+    /// for an import, transcribed.
     private(set) var isRemovingSilence = false
-    /// True while a Stop & Save files its recording. `state` is
-    /// `.transcribing` then — the recording is over and the controller is
-    /// busy — but nothing is being transcribed, so the cards say Saving.
-    private(set) var isSavingWithoutTranscript = false
-    /// Set briefly after a successful save so the pane can confirm where it
-    /// went. A Stop & Save's line ends "Not transcribed yet.", which stops
-    /// being true once History transcribes or deletes that recording, so it
-    /// goes then.
+    /// Set after a successful save so the pane can confirm where it went. Says
+    /// "Not transcribed yet." for as long as the recording waits for the user
+    /// to transcribe it, and goes once History deletes it.
     var lastSavedSummary: String? {
         guard let lastSaved else { return nil }
-        if let id = lastSaved.awaitingTranscript,
-           RecordingHistoryStore.shared.entries.first(where: { $0.id == id })?.needsTranscript != true {
-            return nil
-        }
-        return lastSaved.summary
+        guard let id = lastSaved.conversationID else { return lastSaved.summary }
+        guard let entry = RecordingHistoryStore.shared.entry(id) else { return nil }
+        let isWaiting = entry.isSavedForLater && TranscriptRegenerator.shared.queue.phase(of: id) == nil
+        return isWaiting ? "\(lastSaved.summary) Not transcribed yet." : lastSaved.summary
     }
 
     private struct SavedNotice {
         let summary: String
-        /// The History row the summary calls untranscribed; nil when it doesn't.
-        let awaitingTranscript: UUID?
+        /// The History row of a recorded conversation; nil for an import.
+        let conversationID: UUID?
     }
 
     private var lastSaved: SavedNotice?
 
     /// A recording that reached History although the run ended in `.error`,
     /// so the card can offer to show it — and the quit guard can say, before
-    /// quitting, that it was never transcribed.
+    /// quitting, that an import was never transcribed.
     struct SavedRecording: Equatable {
-        let historyID: UUID
-        /// Why it has no transcript; nil when it has one (no speech, or a
-        /// transcribed recording whose capture was interrupted).
+        /// Why an import has no transcript; nil when it has one (no speech),
+        /// and for an interrupted conversation, whose transcript is queued.
         let untranscribedReason: String?
     }
 
@@ -138,6 +148,16 @@ final class MeetingController {
     /// awaits, so they are mutually exclusive even though `state` only flips
     /// at specific points. Mutated only on the main actor.
     private var transitioning = false
+    private struct ImportJob {
+        /// Its place in the transcription queue.
+        let id: UUID
+        let fileName: String
+        /// What `cancelImport` stops.
+        let task: Task<Void, Never>
+    }
+
+    /// The import under way.
+    private var importJob: ImportJob?
     /// Held while a conversation records, transcribes or imports, so idle
     /// system sleep can't stop the capture mid-meeting or stall a long
     /// transcription after the user has walked away. See `updateSleepActivity`.
@@ -161,12 +181,36 @@ final class MeetingController {
         }
     }
 
-    var isBusy: Bool {
-        if transitioning { return true }
+    private var work: ConversationWork {
+        let recorder: ConversationWork.Recorder
         switch state {
-        case .recording, .transcribing, .importing: return true
-        case .idle, .error: return false
+        case .idle, .error: recorder = .free
+        case .recording: recorder = .recording
+        case .saving: recorder = .saving
+        case .importing: recorder = .importing
         }
+        return ConversationWork(
+            recorder: recorder,
+            isTransitioning: transitioning,
+            hasTranscripts: !TranscriptRegenerator.shared.queue.isEmpty
+        )
+    }
+
+    /// Whether the recorder can't take a new conversation or file: one is
+    /// recording, being saved or being imported, or about to be. A transcript
+    /// running for a conversation already in History doesn't count; see
+    /// `hasPendingWork`.
+    var isRecorderBusy: Bool { work.isRecorderBusy }
+
+    /// Whether anything is left that quitting, an update or sleep would cut
+    /// off: the recorder's own work, or a transcript queued or running.
+    var hasPendingWork: Bool { work.isPending }
+
+    /// Whether deleting the model `id` would take it from work under way: a
+    /// queued transcript, or the conversation still to be handed to it.
+    func isUsing(modelID id: String) -> Bool {
+        TranscriptRegenerator.shared.queue.uses(modelID: id)
+            || (isRecorderBusy && ModelRegistry.shared.conversationModel?.id == id)
     }
 
     // MARK: - Conversation shortcut
@@ -197,14 +241,7 @@ final class MeetingController {
         }
     }
 
-    var hotkeyState: MeetingHotkeyState {
-        if transitioning { return .busy }
-        switch state {
-        case .idle, .error: return .idle
-        case .recording: return .recording
-        case .transcribing, .importing: return .busy
-        }
-    }
+    var hotkeyState: MeetingHotkeyState { work.hotkeyState }
 
     /// One press of the conversation shortcut (or of the menu bar's matching
     /// row), routed through the same policy so the two can't diverge.
@@ -237,8 +274,8 @@ final class MeetingController {
 
     /// A stop asked for from outside the pane — the shortcut, the card, the
     /// menu bar, the end prompt. Same reason as a failed start: a
-    /// conversation that couldn't be transcribed (or saved) would otherwise
-    /// only say so on a pane nobody is looking at.
+    /// conversation that couldn't be saved would otherwise only say so on a
+    /// pane nobody is looking at.
     func stopFromAnotherApp(transcribe: Bool = true) async {
         if transcribe {
             await stop()
@@ -266,7 +303,7 @@ final class MeetingController {
     /// unanswered microphone prompt would leave the request hanging.
     func start(promptForPermissions: Bool = true) async {
         // An update is being swapped in and the app is about to quit into it.
-        guard !isBusy, !AppUpdater.shared.isFinishingInstall else { return }
+        guard !isRecorderBusy, !AppUpdater.shared.isFinishingInstall else { return }
         transitioning = true
         defer { transitioning = false }
         lastSaved = nil
@@ -289,11 +326,13 @@ final class MeetingController {
         let recordsScreen = capture.recordsScreen
         recorder.onLevel = { [weak self] level in self?.pushLevel(level) }
         recorder.onStopWithError = { [weak self] error in self?.handleStreamError(error) }
+        microphoneLoss = nil
+        recorder.onMicrophoneLoss = { [weak self] loss in self?.microphoneLoss = loss }
 
         // Alongside the audio, so that neither waits for the other.
         async let video = recordsScreen ? startScreenVideo(for: url) : nil
         do {
-            try await recorder.start(outputURL: url)
+            recordedMicrophoneName = try await recorder.start(outputURL: url)
         } catch {
             await video?.discard()
             discardWorkingFile()
@@ -348,6 +387,9 @@ final class MeetingController {
 
     // MARK: - Stop & transcribe
 
+    /// Stop & Transcribe: ends the recording, files its audio in History and
+    /// queues its transcript there. Returns once it is filed, with the
+    /// recorder free for the next conversation.
     func stop() async {
         guard beginStopping() else { return }
         await finishStopping(interruption: nil)
@@ -357,7 +399,7 @@ final class MeetingController {
     /// transcribing it. The row waits there marked saved for later, with the
     /// Transcribe buttons a failed one gets and none of its warning.
     func stopAndSave() async {
-        guard beginStopping(savingOnly: true) else { return }
+        guard beginStopping() else { return }
         await finishStopping(interruption: nil, transcribe: false)
     }
 
@@ -365,30 +407,21 @@ final class MeetingController {
     /// interruption. Flips out of `.recording` before any await so whichever
     /// comes second — a Stop/Discard racing a stream error, or the reverse —
     /// sees a non-`.recording` state and bails. Returns false if not recording.
-    private func beginStopping(savingOnly: Bool = false) -> Bool {
+    private func beginStopping() -> Bool {
         guard case .recording = state, !transitioning else { return false }
         transitioning = true
         stopElapsedTicker()
         resetLevels()
-        // Clear any chunk counts from a prior transcription before showing the
-        // card, so the brief stopCapture teardown can't flash a stale "3/3".
-        progress.reset()
-        transcribingSeconds = elapsed
-        // Before the state, so the card that appears already says Saving.
-        isSavingWithoutTranscript = savingOnly
-        state = .transcribing
+        state = .saving
         return true
     }
 
-    /// Finalizes, transcribes and archives what was captured. `interruption` is
-    /// the error that ended the recording when the user didn't; the card then
-    /// says why it stopped and that the audio up to that point was kept.
-    /// `transcribe` false (Stop & Save) archives it untranscribed.
+    /// Finalizes and files what was captured, and queues its transcript.
+    /// `interruption` is the error that ended the recording when the user
+    /// didn't; the card then says why it stopped and that the audio up to that
+    /// point was kept. `transcribe` false (Stop & Save) leaves it untranscribed.
     private func finishStopping(interruption: Error?, transcribe: Bool = true) async {
-        defer {
-            transitioning = false
-            isSavingWithoutTranscript = false
-        }
+        defer { transitioning = false }
         let result = await recorder.stop()
         // After the audio, whose last words are its soundtrack's too.
         let videoURL = await screenVideo?.stop()
@@ -408,33 +441,21 @@ final class MeetingController {
             }
             discardWorkingFile()
             state = .error(interruption.map {
-                MeetingInterruption.message(
-                    for: $0,
-                    capturedSeconds: result?.duration ?? 0,
-                    transcriptionIssue: nil
-                )
+                MeetingInterruption.message(for: $0, capturedSeconds: result?.duration ?? 0)
             } ?? "The conversation was too short to save.")
             return
         }
         // The recorder finalized the file at the same working URL.
-        let archived = await archive(
+        let id = await fileConversation(
             url: result.url,
             duration: result.duration,
             video: videoURL,
             videoOutcome: ScreenVideoOutcome(capture: capture, hasVideo: videoURL != nil),
             transcribe: transcribe
         )
-        workingURL = nil
-        guard let interruption else {
-            finish(archived)
-            return
-        }
-        state = .error(MeetingInterruption.message(
-            for: interruption,
-            capturedSeconds: result.duration,
-            transcriptionIssue: archived.issue
-        ))
-        erroredRecording = archived.saved
+        guard id != nil, let interruption else { return }
+        state = .error(MeetingInterruption.message(for: interruption, capturedSeconds: result.duration))
+        erroredRecording = SavedRecording(untranscribedReason: nil)
     }
 
     // MARK: - Import a file
@@ -444,22 +465,47 @@ final class MeetingController {
     /// video is treated exactly like a recorded conversation), then runs the same
     /// transcribe-and-save path as `stop()`.
     func importMedia(url: URL) async {
-        guard !isBusy, !AppUpdater.shared.isFinishingInstall else { return }
+        guard !isRecorderBusy, !AppUpdater.shared.isFinishingInstall else { return }
         transitioning = true
         defer { transitioning = false }
         lastSaved = nil
         finalizeDiscard()
 
+        // One task, so that Cancel reaches whatever it is doing.
+        let id = UUID()
+        let work = Task { await runImport(url: url, id: id) }
+        runningImportStage = .waiting
+        importJob = ImportJob(id: id, fileName: url.lastPathComponent, task: work)
+        // The name is the importing card's subject; every exit has either
+        // folded it into its message or has no card left to label.
+        defer { importJob = nil }
+        state = .importing
+        await work.value
+    }
+
+    /// Cancel on the importing card: the file is dropped, with nothing filed
+    /// and its working copies deleted, once whatever is running has returned.
+    func cancelImport() {
+        guard let importJob else { return }
+        TranscriptRegenerator.shared.stop(importJob.id)
+        importJob.task.cancel()
+    }
+
+    private func runImport(url: URL, id: UUID) async {
         let name = url.lastPathComponent
+        ModelRegistry.shared.moveOffClosedModels()
+        // Recorded on the row whether or not it could be used, so the row
+        // names the model the file was meant for.
+        let model = ModelRegistry.shared.conversationModel
+        guard await TranscriptRegenerator.shared.waitForImportTurn(id: id, modelID: model?.id) else {
+            state = .idle
+            return
+        }
+        defer { TranscriptRegenerator.shared.endImportTurn() }
+
         let working = Self.makeWorkingURL()
         workingURL = working
-        importStage = .extracting(0)
-        importingFileName = name
-        // The name is the importing card's subject; every exit below has either
-        // folded it into its message or has no card left to label.
-        defer { importingFileName = nil }
-        state = .importing
-
+        runningImportStage = .extracting(0)
         do {
             try await AudioFileExtractor.extractToWAV(
                 source: url,
@@ -470,14 +516,14 @@ final class MeetingController {
                         // on to the transcribe stage (or finished entirely).
                         guard let self,
                               case .importing = self.state,
-                              case .extracting = self.importStage else { return }
-                        self.importStage = .extracting(fraction)
+                              case .extracting = self.runningImportStage else { return }
+                        self.runningImportStage = .extracting(fraction)
                     }
                 }
             )
         } catch {
             discardWorkingFile()
-            state = .error("Couldn't import “\(name)” — \(error.localizedDescription)")
+            state = Task.isCancelled ? .idle : .error("Couldn't import “\(name)” — \(error.localizedDescription)")
             return
         }
 
@@ -488,14 +534,66 @@ final class MeetingController {
             return
         }
 
-        importStage = .transcribing
-        let archived = await archive(
-            url: working,
-            duration: duration,
-            sourceLabel: name
-        )
+        progress.reset()
+        importingSeconds = duration
+        runningImportStage = .transcribing
+        let audio = await removingSilence(from: working, duration: duration)
+        let (transcript, issue) = await transcribeImport(at: audio.url, model: model)
+        progress.reset()
+        // Whatever came back, a cancelled import files nothing.
+        guard !Task.isCancelled else {
+            try? FileManager.default.removeItem(at: audio.url)
+            discardWorkingFile()
+            state = .idle
+            return
+        }
+
+        let status = issue?.historyReason.map { RecordingHistoryEntry.Status(kind: .failed, message: $0) }
+        let rowID = file(audio, transcript: transcript, model: model, status: status, sourceFileName: name)
         workingURL = nil
-        finish(archived, fileName: name)
+        if let issue {
+            state = .error(issue.message(fileName: name))
+            if rowID != nil { erroredRecording = SavedRecording(untranscribedReason: status?.message) }
+        } else if rowID == nil {
+            state = .error("“\(name)” couldn't be saved to History.")
+        } else {
+            lastSaved = SavedNotice(
+                summary: "Transcribed “\(name)” (\(audio.duration.formattedClock)\(audio.trimNote.map { ", \($0)" } ?? "")) — saved to History.",
+                conversationID: nil
+            )
+            state = .idle
+        }
+    }
+
+    /// Never throws: a file that couldn't be transcribed is still filed, with
+    /// the reason, and can be transcribed again from History.
+    private func transcribeImport(
+        at url: URL,
+        model: ModelDescriptor?
+    ) async -> (transcript: String, issue: MeetingTranscriptionIssue?) {
+        guard let model, let engine = await ModelRegistry.shared.prepareBackgroundEngine(id: model.id) else {
+            return (RecordingHistoryEntry.placeholderTranscript, Self.unavailableModelIssue(model))
+        }
+        do {
+            let text = try await MeetingTranscriber.transcribe(
+                url: url,
+                engine: engine,
+                corrections: TermCorrectionStore.shared.corrections,
+                inParagraphs: true,
+                onProgress: { [progress] done, total in progress.note(completed: done, total: total) },
+                onFixes: { TermCorrectionStore.shared.noteFixes($0) }
+            )
+            let stored = RecordingHistoryEntry.storedTranscript(text)
+            return (stored.text, stored.isSilent ? .noSpeech : nil)
+        } catch {
+            if !Task.isCancelled {
+                AppLog.audio.error("Import transcription failed: \(error.localizedDescription, privacy: .public)")
+            }
+            return (
+                RecordingHistoryEntry.placeholderTranscript,
+                .failed(error, provider: model.backend.cloudProvider?.displayName)
+            )
+        }
     }
 
     /// Surfaces a pre-flight import failure — a drop we can't accept at all — in
@@ -503,147 +601,124 @@ final class MeetingController {
     /// vanishing. Ignored while busy: a drag that lands mid-recording must not
     /// disturb the state machine, and the drop already bounces back visibly.
     func rejectImport(_ message: String) {
-        guard !isBusy else { return }
+        guard !isRecorderBusy else { return }
         lastSaved = nil
         state = .error(message)
     }
 
-    // MARK: - Transcribe & archive (shared by stop, Stop & Save and import)
+    // MARK: - Filing (shared by stop, Stop & Save, Undo and import)
 
-    /// What `archive` did: the transcription `issue` (nil = clean), a success
-    /// `summary`, and the History row it filed, if the store took it.
-    private struct Archived {
-        let issue: MeetingTranscriptionIssue?
-        let summary: String?
-        let saved: SavedRecording?
-        /// True when it was filed without a transcript on purpose (Stop & Save).
-        var awaitsTranscript = false
+    /// A finished recording's audio, as "Remove silence" left it.
+    private struct FinishedAudio {
+        var url: URL
+        var duration: Double
+        /// How long it ran before, when silence was removed.
+        var untrimmedDuration: Double?
+        /// The untouched recording, when "Keep original" kept it.
+        var original: (fileURL: URL, durationSeconds: Double)?
+
+        /// "silence removed from 1:02:00, original kept"
+        var trimNote: String? {
+            untrimmedDuration.map {
+                "silence removed from \($0.formattedClock)\(original == nil ? "" : ", original kept")"
+            }
+        }
     }
 
-    /// Transcribes the WAV at `url` with the active model and files it into
-    /// History as a conversation. Never throws — on any failure the audio is
-    /// still archived, as a row marked untranscribed with the reason, so a long
-    /// recording is never lost over a transcription hiccup and can be
-    /// transcribed again from History. `sourceLabel` names the uploaded file
-    /// when this came from an import, so the confirmation says which file
-    /// landed rather than just how long it was. Drives `progress` as it goes. With "Remove silence" on, the file is cut
-    /// first, and both the transcript and the History row get the cut audio;
-    /// with "Keep original" too, the untouched file is filed with the row.
-    ///
-    /// `transcribe` false is Stop & Save: no engine is loaded and nothing is
-    /// uploaded; the audio (silence still removed, when that is on) is filed
-    /// as a row saved for later, which is a success, not an issue.
-    ///
-    /// `video` is the conversation's screen video, filed with the row as it
-    /// was recorded: "Remove silence" cuts only the audio.
-    private func archive(
-        url: URL,
-        duration: Double,
+    /// With "Remove silence" on, cuts the file first, so both the transcript
+    /// and the History row get the cut audio; with "Keep original" too, the
+    /// untouched file is filed with the row.
+    private func removingSilence(from url: URL, duration: Double) async -> FinishedAudio {
+        var audio = FinishedAudio(url: url, duration: duration)
+        guard ConversationSilenceTrimmer.isEnabled else { return audio }
+        isRemovingSilence = true
+        defer { isRemovingSilence = false }
+        guard let trim = await ConversationSilenceTrimmer.trim(
+            url: url,
+            keepingOriginal: ConversationSilenceTrimmer.keepsOriginal
+        ) else { return audio }
+        if trim.keptOriginal { audio.original = (url, trim.originalSeconds) }
+        audio.url = trim.trimmedURL
+        audio.duration = trim.keptSeconds
+        audio.untrimmedDuration = trim.originalSeconds
+        return audio
+    }
+
+    /// Files `audio` in History as a conversation. Nil when the store wouldn't
+    /// take it: the original then stays in MeetingsTemp for launch recovery,
+    /// as an unfiled recording always has, and the trimmed copy goes.
+    private func file(
+        _ audio: FinishedAudio,
+        transcript: String,
+        model: ModelDescriptor?,
+        status: RecordingHistoryEntry.Status?,
         video: URL? = nil,
-        videoOutcome: ScreenVideoOutcome = .notRequested,
-        sourceLabel: String? = nil,
-        transcribe: Bool = true
-    ) async -> Archived {
-        progress.reset()
-        transcribingSeconds = duration
-        defer { progress.reset() }
-
-        var url = url
-        var duration = duration
-        var untrimmedDuration: Double?
-        var original: (fileURL: URL, durationSeconds: Double)?
-        if ConversationSilenceTrimmer.isEnabled {
-            isRemovingSilence = true
-            if let trim = await ConversationSilenceTrimmer.trim(
-                url: url,
-                keepingOriginal: ConversationSilenceTrimmer.keepsOriginal
-            ) {
-                if trim.keptOriginal { original = (url, trim.originalSeconds) }
-                url = trim.trimmedURL
-                duration = trim.keptSeconds
-                untrimmedDuration = trim.originalSeconds
-            }
-            isRemovingSilence = false
-        }
-
-        let transcript: String
-        // Recorded on the row whether or not it could be used, so the row
-        // names the model the conversation was meant for.
-        let model = ModelRegistry.shared.conversationModel
-        var issue: MeetingTranscriptionIssue?
-        if !transcribe {
-            transcript = RecordingHistoryEntry.placeholderTranscript
-        } else if let model,
-           let engine = await ModelRegistry.shared.prepareBackgroundEngine(id: model.id) {
-            do {
-                let text = try await MeetingTranscriber.transcribe(
-                    url: url,
-                    engine: engine,
-                    corrections: TermCorrectionStore.shared.corrections,
-                    onProgress: { [progress] done, total in progress.note(completed: done, total: total) },
-                    onFixes: { TermCorrectionStore.shared.noteFixes($0) }
-                )
-                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    transcript = "(No speech detected.)"
-                    issue = .noSpeech
-                } else {
-                    transcript = text
-                }
-            } catch {
-                AppLog.audio.error("Conversation transcription failed: \(error.localizedDescription, privacy: .public)")
-                transcript = RecordingHistoryEntry.placeholderTranscript
-                issue = .failed(error, provider: model.backend.cloudProvider?.displayName)
-            }
-        } else {
-            transcript = RecordingHistoryEntry.placeholderTranscript
-            issue = Self.unavailableModelIssue(model)
-        }
-
-        let status: RecordingHistoryEntry.Status? = transcribe
-            ? issue?.historyReason.map { .init(kind: .failed, message: $0) }
-            : .savedForLater
+        sourceFileName: String? = nil
+    ) -> UUID? {
         let id = RecordingHistoryStore.shared.ingest(
-            fileURL: url,
+            fileURL: audio.url,
             transcript: transcript,
-            durationSeconds: duration,
+            durationSeconds: audio.duration,
             model: model,
             source: .meeting,
             status: status,
-            original: original,
+            original: audio.original,
+            video: video,
+            sourceFileName: sourceFileName
+        )
+        if id == nil, audio.original != nil {
+            try? FileManager.default.removeItem(at: audio.url)
+        }
+        return id
+    }
+
+    /// Files a recorded conversation without a transcript, settles the state,
+    /// and with `transcribe` hands the row to the transcription queue. Without
+    /// it (Stop & Save, Undo) nothing is loaded or uploaded, and the row waits
+    /// marked saved for later. A long recording is never lost over a
+    /// transcription hiccup, a crash or a quit: it is in History by then.
+    /// Returns the row, or nil with the state saying it couldn't be filed.
+    ///
+    /// `video` is the conversation's screen video, filed with the row as it
+    /// was recorded: "Remove silence" cuts only the audio.
+    private func fileConversation(
+        url: URL,
+        duration: Double,
+        video: URL?,
+        videoOutcome: ScreenVideoOutcome,
+        transcribe: Bool
+    ) async -> UUID? {
+        let audio = await removingSilence(from: url, duration: duration)
+        ModelRegistry.shared.moveOffClosedModels()
+        // Recorded on the row whether or not it can be used, so the row names
+        // the model the conversation was meant for.
+        let model = ModelRegistry.shared.conversationModel
+        let id = file(
+            audio,
+            transcript: RecordingHistoryEntry.placeholderTranscript,
+            model: model,
+            status: transcribe ? TranscriptRegenerator.writeAheadStatus : .savedForLater,
             video: video
         )
-        // Not filed: the original stays in MeetingsTemp for launch recovery,
-        // as an unfiled recording always has; the trimmed copy is redundant.
-        if id == nil, original != nil {
-            try? FileManager.default.removeItem(at: url)
+        workingURL = nil
+        guard let id else {
+            state = .error("The recording couldn't be saved to History.")
+            return nil
         }
-        let saved = id.map { SavedRecording(historyID: $0, untranscribedReason: status?.message) }
-        guard issue == nil else { return Archived(issue: issue, summary: nil, saved: saved) }
-        let summary: String
-        let originalNote = original == nil ? "" : ", original kept"
-        switch (sourceLabel, untrimmedDuration) {
-        case let (name?, untrimmed?):
-            summary = "Transcribed “\(name)” (\(duration.formattedClock), silence removed from \(untrimmed.formattedClock)\(originalNote)) — saved to History."
-        case let (name?, nil):
-            summary = "Transcribed “\(name)” (\(duration.formattedClock)) — saved to History."
-        case let (nil, untrimmed?):
-            summary = "Saved a \(duration.formattedClock) recording to History (silence removed from \(untrimmed.formattedClock)\(originalNote))."
-        case (nil, nil):
-            summary = "Saved a \(duration.formattedClock) recording to History."
-        }
-        let notes = [videoOutcome.note, transcribe ? nil : "Not transcribed yet."].compactMap { $0 }
-        return Archived(
-            issue: nil,
-            summary: ([summary] + notes).joined(separator: " "),
-            saved: saved,
-            awaitsTranscript: !transcribe
+        if transcribe { TranscriptRegenerator.shared.transcribeConversation(id: id, modelID: model?.id) }
+        let summary = "Saved a \(audio.duration.formattedClock) recording to History\(audio.trimNote.map { " (\($0))" } ?? "")."
+        lastSaved = SavedNotice(
+            summary: [summary, videoOutcome.note].compactMap { $0 }.joined(separator: " "),
+            conversationID: id
         )
+        state = .idle
+        return id
     }
 
     /// Why no engine came back for `model`, as specifically as the registry
     /// can tell: no model, a cloud model without its key, or the error its
     /// last load attempt left in `readiness`.
-    private static func unavailableModelIssue(_ model: ModelDescriptor?) -> MeetingTranscriptionIssue {
+    static func unavailableModelIssue(_ model: ModelDescriptor?) -> MeetingTranscriptionIssue {
         guard let model else {
             return .noModel(named: nil, missingKeyFor: nil, loadFailure: nil)
         }
@@ -657,20 +732,6 @@ final class MeetingController {
             missingKeyFor: provider.flatMap { $0.hasAPIKey ? nil : $0 },
             loadFailure: loadFailure
         )
-    }
-
-    /// Settles the state machine after a stop or import finishes. `fileName`
-    /// names an imported file in a failure message.
-    private func finish(_ archived: Archived, fileName: String? = nil) {
-        if let issue = archived.issue {
-            state = .error(issue.message(fileName: fileName))
-            erroredRecording = archived.saved
-        } else {
-            lastSaved = archived.summary.map {
-                SavedNotice(summary: $0, awaitingTranscript: archived.awaitsTranscript ? archived.saved?.historyID : nil)
-            }
-            state = .idle
-        }
     }
 
     /// Duration of a finalized mono 16-bit WAV from its byte length — avoids
@@ -735,19 +796,16 @@ final class MeetingController {
         guard let notice = discarded, let take = discardedTake else { return }
         switch state {
         case .idle, .error: break
-        case .recording, .transcribing, .importing: return
+        case .recording, .saving, .importing: return
         }
         clearDiscard()
         lastSaved = nil
         AppLog.audio.info("Discarded meeting recording restored")
 
-        // The Saving card Stop & Save shows, holding the recording's length.
-        // `.transcribing` before the await, so nothing can start meanwhile.
+        // The Saving card a stop shows, holding the recording's length. Before
+        // the await, so nothing can start meanwhile.
         elapsed = notice.duration
-        progress.reset()
-        isSavingWithoutTranscript = true
-        state = .transcribing
-        defer { isSavingWithoutTranscript = false }
+        state = .saving
 
         // Usually in hand already; a long screen video can take a moment.
         guard let held = await take.value else {
@@ -759,15 +817,13 @@ final class MeetingController {
         let audio = Self.move(held.audio, to: Self.meetingsTempDirectory) ?? held.audio
         let video = held.video.map { Self.move($0, to: Self.meetingsTempDirectory) ?? $0 }
         workingURL = audio
-        let archived = await archive(
+        _ = await fileConversation(
             url: audio,
             duration: held.duration,
             video: video,
             videoOutcome: held.videoOutcome,
             transcribe: false
         )
-        workingURL = nil
-        finish(archived)
     }
 
     /// Lets the discarded recording go for good: its notice comes down and
@@ -876,16 +932,15 @@ final class MeetingController {
     // MARK: - Quit
 
     /// Brings the conversation work in flight to a saved end so the app can
-    /// quit: a recording goes through the normal stop → transcribe → archive
-    /// path, and a transcription or import already under way is waited out.
-    /// Returns once nothing is busy.
+    /// quit: a recording goes through the normal stop, and an import and every
+    /// queued transcript, the recording's own included, are waited out.
     func finishForQuit() async {
-        while isBusy, !Task.isCancelled {
+        while hasPendingWork, !Task.isCancelled {
             if case .recording = state, !transitioning {
                 await stop()
             } else {
-                // A start, stop, discard or import is mid-flight and settles the
-                // state itself; wait for it rather than race it.
+                // A start, stop, discard, import or transcript is mid-flight and
+                // settles itself; wait for it rather than race it.
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
@@ -910,15 +965,15 @@ final class MeetingController {
 
     // MARK: - Helpers
 
-    /// Follows `state` rather than each path in and out of it, so every exit
-    /// (Stop, Discard, an interruption, an import finishing or failing) lets
-    /// the Mac sleep again, and no future exit can forget to.
-    private func updateSleepActivity() {
-        let working: Bool
-        switch state {
-        case .recording, .transcribing, .importing: working = true
-        case .idle, .error: working = false
-        }
+    /// Follows `state` and the transcription queue rather than each path in
+    /// and out of them, so every exit (Stop, Discard, an interruption, an
+    /// import finishing or failing) lets the Mac sleep again, and no future
+    /// exit can forget to.
+    func updateSleepActivity() {
+        var work = work
+        // Moments long, and nothing would run this again when it ends.
+        work.isTransitioning = false
+        let working = work.isPending
         if working, sleepActivity == nil {
             sleepActivity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled],
@@ -1032,6 +1087,7 @@ final class MeetingController {
                 continue
             }
             let file = { (video: URL?) in
+                guard !RecordingHistoryStore.shared.reclaimStrandedFiles(audio: url, video: video) else { return }
                 _ = RecordingHistoryStore.shared.ingest(
                     fileURL: url,
                     transcript: RecordingHistoryEntry.placeholderTranscript,

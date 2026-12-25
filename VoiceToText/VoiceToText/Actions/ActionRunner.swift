@@ -346,7 +346,7 @@ nonisolated struct ReviewActionFailure: Equatable, Sendable {
         case .offline:
             message = couldNotRun("you're offline")
             keyAction = nil
-        case .other:
+        case .modelUnavailable, .other:
             message = Self.unclassified(name: name, detail: request.detail, suffix: pasteStillWorks)
             keyAction = nil
         }

@@ -18,21 +18,26 @@ nonisolated enum SpeechEnergy {
         sampleRate: Int,
         isVoiced: (ArraySlice<Float>) -> Bool
     ) -> ClosedRange<Double>? {
-        guard sampleRate > 0, !samples.isEmpty else { return nil }
-        let windowLength = max(1, Int(windowSeconds * Double(sampleRate)))
-        var first: Int?
-        var lastEnd = 0
-        var start = 0
-        while start < samples.count {
-            let end = min(start + windowLength, samples.count)
-            if isVoiced(samples[start..<end]) {
-                if first == nil { first = start }
-                lastEnd = end
-            }
-            start = end
-        }
-        guard let first else { return nil }
-        return Double(first) / Double(sampleRate)...Double(lastEnd) / Double(sampleRate)
+        let voiced = windows(count: samples.count, sampleRate: sampleRate).filter { isVoiced(samples[$0]) }
+        guard let first = voiced.first, let last = voiced.last else { return nil }
+        return Double(first.lowerBound) / Double(sampleRate)...Double(last.upperBound) / Double(sampleRate)
+    }
+
+    /// How much of `samples` lies in voiced windows, by `EnergyVAD`.
+    static func voicedSeconds(in samples: [Float], sampleRate: Int) -> Double {
+        guard sampleRate > 0 else { return 0 }
+        let vad = EnergyVAD()
+        let voiced = windows(count: samples.count, sampleRate: sampleRate)
+            .filter { vad.isVoiced(samples[$0], sampleRate: sampleRate) }
+            .reduce(0) { $0 + $1.count }
+        return Double(voiced) / Double(sampleRate)
+    }
+
+    /// `count` samples in windows of `windowSeconds`; the last is what is left.
+    private static func windows(count: Int, sampleRate: Int) -> [Range<Int>] {
+        guard sampleRate > 0 else { return [] }
+        let length = max(1, Int(windowSeconds * Double(sampleRate)))
+        return stride(from: 0, to: count, by: length).map { $0..<min($0 + length, count) }
     }
 
     /// `voicedSpan` judged by the app's `EnergyVAD` at its current tuning.

@@ -69,7 +69,7 @@ const OPT_IN: LedgerRow[] = [
   },
   {
     icon: "sparkle",
-    label: "AI actions & summaries",
+    label: "AI actions, summaries & Ask History",
     note: "transcript text, not audio, to OpenAI",
     tag: "your key",
   },
@@ -151,8 +151,8 @@ export function Features() {
             <p className={s.optInHead}>Only if you opt in</p>
             <LedgerRows rows={OPT_IN} optIn />
             <p className={s.ledgerFoot}>
-              With local models and no API keys, the first list is complete. Every <span className={s.whole}>opt-in</span> connection goes
-              straight from your Mac to the provider you chose, on your own key.
+              With local models, no API keys and Control from iPhone off, the first list is complete. Every <span className={s.whole}>opt-in</span> connection listed
+              here goes straight from your Mac to the provider you chose, on your own key.
             </p>
           </div>
         </div>

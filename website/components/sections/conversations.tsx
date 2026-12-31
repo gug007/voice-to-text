@@ -41,7 +41,7 @@ const STEPS: Step[] = [
       <>
         On your Mac by default, with its own model setting, so calls can use a different model from dictation.
         Calls over 12 minutes are transcribed in parts of about 10 minutes, each cut at the quietest nearby
-        moment. To see who said what, pick GPT-4o
+        moment. To see who said what, transcribe the saved recording again with GPT-4o
         Transcribe Diarize: it labels each speaker, and you rename “Speaker 1” to a real name.
       </>
     ),

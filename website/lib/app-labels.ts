@@ -21,4 +21,11 @@ export const APP_LABELS = {
    * a misheard phrase in the transcript of any model.
    */
   vocabularySetting: "Settings → Corrections → Vocabulary",
+  /**
+   * Conversations → Recording Options, off by default (Settings/MeetingSettingsView.swift, since v0.3.19).
+   * While it is on, “Offer to stop when the call ends” under it is on by default (since v0.3.20).
+   */
+  suggestRecording: "Suggest recording when a call starts",
+  /** History row menu on a transcript with speaker labels (Settings/RecordingRow.swift). */
+  nameSpeakers: "Name Speakers…",
 } as const;

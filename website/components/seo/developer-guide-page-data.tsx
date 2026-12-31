@@ -47,7 +47,7 @@ export const meetingRecordingSdkConfig: SeoLandingConfig = {
       play, and <code>AVAudioEngine</code> records a microphone on any recent macOS. All of them are part of the
       OS, with no license fee or per-minute charge. What you write yourself is the rest: asking for two
       permissions, converting and mixing two sources, writing to disk as you go, surviving interruptions and
-      handing the file to a speech model. VoiceToText does all of that in a few hundred lines of Swift, quoted
+      handing the file to a speech model. VoiceToText does all of that in its own Swift code, excerpted
       below. A commercial SDK or meeting bot earns its price when you need recordings without a Mac in the
       loop, on other platforms, or with each participant on a separate track.
     </>
@@ -204,8 +204,8 @@ try await recorder.start(outputURL: Self.makeWorkingURL())`,
           outputs. A content filter still needs a display, even for audio only, so VoiceToText takes the first
           display from <code>SCShareableContent</code> and keeps the video settings tiny (128 × 128 at one frame a
           second). This stream never registers a screen output; only the two audio outputs are consumed. When the
-          user chooses Screen + Audio, a second stream films the display, so a video that fails can’t take the
-          audio down with it.
+          user chooses Screen + Audio, a second stream films the chosen display or window, so a video that fails
+          can’t take the audio down with it.
         </>,
         <>
           Two settings matter for meetings. <code>excludesCurrentProcessAudio</code> keeps the app’s own sound
@@ -267,9 +267,9 @@ try await stream.startCapture()`,
         </>,
         <>
           Converted samples go into two queues. Whatever both queues hold is summed and clipped to the −1…1 range,
-          then written. If one source stops delivering buffers while the other backs up past three seconds of
-          audio, the backed-up side is written on its own, so a stalled microphone can’t grow memory without limit or
-          freeze the recording.
+          then written. If the microphone delivers nothing for three seconds, its side is filled with silence, so
+          the voices stay lined up if it comes back. If system audio stops while the microphone backs up that long, the microphone is
+          written on its own. Neither can grow memory without limit or freeze the recording.
         </>,
         <>
           Two honest limits of this approach. Samples are paired by arrival order, not by presentation timestamp;
@@ -280,7 +280,7 @@ try await stream.startCapture()`,
       ],
       code: [
         {
-          caption: "MeetingRecorder: the sample callback and the mix",
+          caption: "MeetingRecorder: the sample callback and the mix (simplified)",
           language: "Swift",
           href: RECORDER,
           source: `
@@ -373,8 +373,8 @@ func append(_ samples: [Float]) {
           attached to disconnects, Screen Recording is turned off mid-call, or macOS stops the capture.
           ScreenCaptureKit reports each through <code>stream(_:didStopWithError:)</code> on your{" "}
           <code>SCStreamDelegate</code>, with an <code>SCStreamError</code> code. VoiceToText treats that like a
-          press of Stop: it finalizes the file, transcribes it, saves anything longer than a second to History, and
-          then opens its window with a card saying when and why the recording stopped, since the user is
+          press of Stop: it finalizes the file, saves anything longer than a second to History, starts transcribing it
+          there, and opens its window with a card saying when and why the recording stopped, since the user is
           probably in another app and believes it is still recording.
         </>,
         <>
@@ -529,7 +529,7 @@ return trimmedDescription(of: error)`,
     {
       question: "Does ScreenCaptureKit separate the speakers?",
       answer:
-        "No. It gives you the apps’ audio as one stream and the microphone as another, so you can tell your side from everyone else’s if you keep them apart. Telling the remote speakers apart takes a diarization model. VoiceToText mixes both sources into one file and labels speakers only with an optional cloud model.",
+        "No. It gives you the apps’ audio as one stream and the microphone as another, so you can tell your side from everyone else’s if you keep them apart. Telling the remote speakers apart takes a diarization model. VoiceToText mixes both sources into one file and labels speakers only when you transcribe a recording again with an optional cloud model, which OpenAI closes on February 26, 2027.",
     },
     {
       question: "Can I reuse VoiceToText’s code?",

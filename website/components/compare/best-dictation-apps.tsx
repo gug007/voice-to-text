@@ -332,8 +332,11 @@ export function BestDictationAppsPage() {
                   Documented product behavior and public pricing checked {formatDisplayDate(SOURCES_REVIEWED)}
                   {RECHECKED.length ? (
                     <>
-                      {" "}({RECHECKED.map((product) => product.name).join(" and ")} re-checked{" "}
-                      {formatDisplayDate(RECHECKED[0].reviewed!)})
+                      {" "}(
+                      {RECHECKED.map(
+                        (product) => `${product.name} re-checked ${formatDisplayDate(product.reviewed!)}`,
+                      ).join("; ")}
+                      )
                     </>
                   ) : null}
                   . Correction time is intentionally unranked until every app completes the published benchmark.

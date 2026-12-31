@@ -17,8 +17,8 @@
 // When the app's catalog changes, update this file and bump CATALOG_SNAPSHOT.
 
 /** The release whose source the facts below were checked against. */
-export const APP_VERSION = "v0.3.8";
-export const CATALOG_SNAPSHOT = `November 2026 · VoiceToText ${APP_VERSION}`;
+export const APP_VERSION = "v0.3.25";
+export const CATALOG_SNAPSHOT = `December 2026 · VoiceToText ${APP_VERSION}`;
 
 export const APP_REQUIREMENTS = {
   minMacOS: "15.0",
@@ -97,7 +97,7 @@ export type ModelFact = {
   wer: WerFigure[];
   /** Catalog download estimate in MB (local only). Real on-disk size can be larger. */
   approxDownloadMB?: number;
-  /** The editorial chip on the model's row, if any (at most one). */
+  /** The site's own tag for the model, if any (at most one). Of these the app shows only "Recommended". */
   chip?: ModelChip;
   /** One plain-language line on when to pick it. */
   bestFor: string;
@@ -112,7 +112,11 @@ export type ModelFact = {
 const AA = "Artificial Analysis AA-WER" as const;
 const OPEN_ASR = "Open ASR Leaderboard" as const;
 
-/** Every model in the app's catalog order: the local ones, then the cloud ones. Count with MODEL_CATALOG.length. */
+/**
+ * Every model the app offers, in its catalog order: the local ones, then the cloud ones. Count with
+ * MODEL_CATALOG.length. The OpenAI models closing on February 26, 2027 are left out, as the app no longer
+ * offers them as new choices; the one it still offers for transcribing again is DIARIZE_MODEL below.
+ */
 export const MODEL_CATALOG: readonly ModelFact[] = [
   {
     id: "parakeet-tdt-v3",
@@ -314,32 +318,6 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     bestFor: "Low-latency OpenAI dictation; the text appears only when you stop, not while you speak.",
   },
   {
-    id: "openai-gpt-4o-transcribe-realtime",
-    name: "GPT-4o Transcribe Realtime",
-    provider: "OpenAI",
-    isLocal: false,
-    isDefault: false,
-    live: true,
-    showsLiveText: true,
-    liveTextCadence: "phrase by phrase",
-    worksOffline: false,
-    conversations: false,
-    diarize: false,
-    languagesInApp: "99+ languages",
-    pricePerHourUSD: 0.36,
-    quality: 8.1,
-    qualityApprox: true,
-    wer: [
-      {
-        benchmark: AA,
-        percent: 4.0,
-        estimate: true,
-        note: "Not on the streaming leaderboard; carried over from GPT-4o Transcribe's batch score.",
-      },
-    ],
-    bestFor: "Live OpenAI dictation at about a third of GPT Live Transcribe's price; with the Large HUD, text appears phrase by phrase, after each short pause.",
-  },
-  {
     id: "openai-gpt-transcribe",
     name: "GPT Transcribe",
     provider: "OpenAI",
@@ -357,92 +335,6 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     wer: [{ benchmark: AA, percent: 3.3, estimate: false }],
     chip: "Most accurate",
     bestFor: "The highest quality score in the catalog, for dictation, meetings and files.",
-  },
-  {
-    id: "openai-gpt-4o-transcribe",
-    name: "GPT-4o Transcribe",
-    provider: "OpenAI",
-    isLocal: false,
-    isDefault: false,
-    live: false,
-    showsLiveText: false,
-    worksOffline: false,
-    conversations: true,
-    diarize: false,
-    languagesInApp: "99+ languages",
-    pricePerHourUSD: 0.36,
-    quality: 8.1,
-    qualityApprox: false,
-    wer: [{ benchmark: AA, percent: 4.0, estimate: false }],
-    bestFor: "Accurate cloud transcription; GPT Transcribe now scores higher for less.",
-  },
-  {
-    id: "openai-gpt-4o-transcribe-diarize",
-    name: "GPT-4o Transcribe Diarize",
-    provider: "OpenAI",
-    isLocal: false,
-    isDefault: false,
-    live: false,
-    showsLiveText: false,
-    worksOffline: false,
-    conversations: true,
-    diarize: true,
-    languagesInApp: "99+ languages",
-    pricePerHourUSD: 0.36,
-    quality: 8.1,
-    qualityApprox: true,
-    wer: [
-      {
-        benchmark: AA,
-        percent: 4.0,
-        estimate: true,
-        note: "Not independently benchmarked; OpenAI calls it roughly comparable to GPT-4o Transcribe, whose score this is.",
-      },
-    ],
-    bestFor: "Meetings where you need to know who said what: it labels speakers.",
-  },
-  {
-    id: "openai-gpt-4o-mini-transcribe",
-    name: "GPT-4o Mini Transcribe",
-    provider: "OpenAI",
-    isLocal: false,
-    isDefault: false,
-    live: false,
-    showsLiveText: false,
-    worksOffline: false,
-    conversations: true,
-    diarize: false,
-    languagesInApp: "99+ languages",
-    pricePerHourUSD: 0.18,
-    quality: 7.6,
-    qualityApprox: false,
-    wer: [{ benchmark: AA, percent: 4.5, estimate: false }],
-    bestFor: "The cheapest OpenAI model, nearly as accurate as GPT-4o Transcribe.",
-  },
-  {
-    id: "openai-whisper-1",
-    name: "Whisper-1",
-    provider: "OpenAI",
-    isLocal: false,
-    isDefault: false,
-    live: false,
-    showsLiveText: false,
-    worksOffline: false,
-    conversations: true,
-    diarize: false,
-    languagesInApp: "99 languages",
-    pricePerHourUSD: 0.36,
-    quality: 8.0,
-    qualityApprox: false,
-    wer: [
-      {
-        benchmark: AA,
-        percent: 4.1,
-        estimate: false,
-        note: "Listed by Artificial Analysis as Whisper Large v2 (OpenAI).",
-      },
-    ],
-    bestFor: "OpenAI's older hosted Whisper; newer OpenAI models score as well or better for the same price or less.",
   },
   {
     id: "groq-whisper-large-v3-turbo",
@@ -500,6 +392,39 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
   },
 ];
 
+/**
+ * The one model that labels speakers. The app no longer offers it as a new choice for dictation or
+ * conversations, only under "Transcribe Again With…" on a saved recording (ModelRegistry.swift,
+ * `isOfferedForTranscribingAgain`), so it isn't in MODEL_CATALOG. OpenAI closes it on February 26, 2027
+ * and nothing replaces its speaker labels: on that day, search the site for that date and rewrite
+ * every sentence that mentions speaker labels.
+ */
+export const DIARIZE_MODEL: ModelFact = {
+  id: "openai-gpt-4o-transcribe-diarize",
+  name: "GPT-4o Transcribe Diarize",
+  provider: "OpenAI",
+  isLocal: false,
+  isDefault: false,
+  live: false,
+  showsLiveText: false,
+  worksOffline: false,
+  conversations: true,
+  diarize: true,
+  languagesInApp: "99+ languages",
+  pricePerHourUSD: 0.36,
+  quality: 8.1,
+  qualityApprox: true,
+  wer: [
+    {
+      benchmark: AA,
+      percent: 4.0,
+      estimate: true,
+      note: "Not independently benchmarked; OpenAI calls it roughly comparable to GPT-4o Transcribe, whose score this is.",
+    },
+  ],
+  bestFor: "Meetings where you need to know who said what: it labels speakers.",
+};
+
 export const QUALITY_SCORE_SOURCES =
   "Quality scores (1–10) are the ones the app's Models pane shows. They are derived from third-party published word error rates — Artificial Analysis AA-WER first, the Hugging Face Open ASR Leaderboard where Artificial Analysis has no figure — on a log scale anchored so Whisper Large v3 scores 8.0. \"≈\" marks a score built from indirect evidence. VoiceToText does not run its own accuracy tests.";
 
@@ -534,7 +459,7 @@ export const AI_TEXT_MODEL = "gpt-5.5";
 export type HudSize = "Small" | "Medium" | "Large";
 
 /**
- * The dictation recording HUD's sizes, picked in Settings → General → Recording
+ * The dictation recording HUD's sizes, picked in Settings → General → Dictation
  * HUD (checked against v0.2.2: UI/HUDLayout.swift, UI/HUDCompactRow.swift).
  * Small and Medium are one capsule row that prints no key hints; only Large
  * shows live text. The review panel is the same at every size.
@@ -560,10 +485,10 @@ export const DICTATION_HUD_SIZES: readonly { size: HudSize; isDefault: boolean; 
 ];
 
 /**
- * The conversation HUD, Settings → Conversations → Recording HUD (UI/ConversationHUD.swift,
+ * The conversation HUD, Conversations → Recording Options → Conversation HUD (UI/ConversationHUD.swift,
  * UI/ConversationHUDView.swift). It floats at the top centre of the screen while a
- * conversation records and stays up through transcription. Its one button is
- * Stop & Transcribe; there is no Cancel on it on purpose (Cancel stays in the
+ * conversation records and closes once it is saved. Its buttons are Stop & Save and
+ * Stop & Transcribe; there is no Discard on it on purpose (Discard stays in the
  * Conversations pane). Don't claim it is hidden from screen shares: the app asks
  * for that, and macOS doesn't always honour it.
  */
@@ -605,7 +530,7 @@ export const IPHONE_APP = {
   approxDownloadMB: IPHONE_MODEL.approxDownloadMB!,
   playbackRange: "0.5× to 5×",
   /** First Mac release with Settings → iPhone (the Tailscale remote). */
-  macRemoteMinVersion: "v0.3.11",
+  macRemoteMinVersion: "v0.3.14",
 } as const;
 /** "A, B or C". */
 export function joinNamesOr(names: readonly string[]): string {

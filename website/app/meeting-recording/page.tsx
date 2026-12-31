@@ -18,6 +18,7 @@ import { AI_TEXT_MODEL, APP_LABELS, APP_REQUIREMENTS } from "@/lib/app-facts";
 import { AUTHOR_URL, RELEASES_URL } from "@/lib/constants";
 import { formatDisplayDate } from "@/lib/pages";
 import {
+  CONVERSATION_PROVIDERS_OR,
   INDEXABLE_ROBOTS,
   MEETING_PATH,
   MEETING_PUBLISHED,
@@ -93,8 +94,8 @@ const STEPS: Step[] = [
     body: (
       <p>
         Conversations has its own <strong>Transcription model</strong> setting. The default, “Same as
-        dictation”, uses your dictation model, which is on-device Parakeet on a fresh install. Pick GPT-4o
-        Transcribe Diarize when you want speaker labels. You set this once.
+        dictation”, uses your dictation model, which is on-device Parakeet on a fresh install. You set
+        this once; speaker labels are added later, to a saved recording.
       </p>
     ),
   },
@@ -109,7 +110,7 @@ const STEPS: Step[] = [
             <strong>{APP_LABELS.startConversation}</strong> in the Conversations pane.
           </li>
           <li>
-            <strong>{APP_LABELS.startConversation}</strong> from the menu bar, which then shows a running clock.
+            <strong>{APP_LABELS.startConversation}</strong> from the menu bar; its menu then shows a running clock.
           </li>
           <li>
             Your <strong>Conversation shortcut</strong>, from any app. It has no default key; set one in
@@ -117,9 +118,10 @@ const STEPS: Step[] = [
           </li>
         </ul>
         <p>
-          While it records, a floating <strong>Recording HUD</strong> at the top of the screen shows the
-          running clock, a level meter and a Stop &amp; Transcribe button, and you can drag it out of the
-          way. It’s Small by default; make it Medium or Large, or turn it Off, in Settings → Conversations.
+          While it records, a floating <strong>Conversation HUD</strong>{" "}at the top of the screen shows the
+          running clock, a level meter, and Stop &amp; Save and Stop &amp; Transcribe buttons, and you can drag it
+          out of the way. It’s Small by default; make it Medium or Large, or turn it Off, in Conversations →
+          Recording Options.
         </p>
         <p>
           The first time, macOS asks for permission to record screen and system audio; Microphone was already
@@ -147,8 +149,8 @@ const STEPS: Step[] = [
     body: (
       <p>
         The recording lands in Conversations and History with its audio and transcript. Play it back, copy
-        the transcript, name the speakers if you used GPT-4o Transcribe Diarize, or generate a summary and
-        action items from the sparkles menu.
+        the transcript, or open its ⋯ menu for a summary and action items. For speaker labels,
+        choose {APP_LABELS.transcribeAgain} there and pick GPT-4o Transcribe Diarize, then name the speakers.
       </p>
     ),
   },
@@ -206,24 +208,24 @@ const CAPABILITIES: Capability[] = [
 const PRIVACY_BULLETS = [
   "Microphone records your voice. Screen Recording is how macOS exposes system audio through ScreenCaptureKit; VoiceToText records the screen itself only if you choose Screen + Audio, and that video stays on your Mac. Accessibility is used only by dictation, not by meeting recording.",
   "With a local model (Parakeet, the default, or Whisper), the recording is transcribed on your Mac and the audio never leaves it.",
-  "Audio goes to a provider only when a cloud model transcribes it: an OpenAI model you choose in Conversations, or a cloud dictation model while the setting is “Same as dictation”. It goes directly to that provider under your own API key. VoiceToText has no server in that path.",
+  `Audio goes to a provider only when a cloud model transcribes it: an ${CONVERSATION_PROVIDERS_OR} model you choose for conversations or to transcribe a recording again, or a cloud dictation model while the setting is “Same as dictation”. It goes directly to that provider under your own API key. VoiceToText has no server in that path.`,
   "Summaries, action items, and custom prompts send the transcript text, never the audio, to OpenAI, and only when you generate one.",
   "Recordings and transcripts live in ~/Library/Application Support/VoiceToText/History. Delete any of them from History, with a 5-second undo if you slip.",
-  "History keeps your newest 200 dictations, deleting older ones with their audio. Conversations, favorites, and recordings with a summary or action items are never removed automatically.",
+  "History keeps the audio of your newest 200 dictations, and only the text of up to 1,000 older ones. Conversations, favorites, and recordings with a summary or action items are never removed automatically.",
 ];
 
 const SPEAKER_WORKFLOW = [
   {
     title: "Choose the diarizing model",
-    body: "In Conversations, set Transcription model to GPT-4o Transcribe Diarize and add your OpenAI API key in Cloud, or regenerate a saved recording with it. The audio is sent to OpenAI, at a list price of $0.36 per hour billed to your key.",
+    body: `Add your OpenAI API key in Settings → Models. Then choose ${APP_LABELS.transcribeAgain} in a saved recording’s ⋯ menu and pick GPT-4o Transcribe Diarize. The audio is sent to OpenAI, at a list price of $0.36 per hour billed to your key. OpenAI closes this model on February 26, 2027, and speaker labels end with it.`,
   },
   {
     title: "See who said what",
-    body: "The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on, instead of one uninterrupted block of meeting text. Turns carry no timestamps. Recordings over 12 minutes are sent in parts, and only the first four speakers are carried from part to part, so anyone else may get a new number in a later part. Give both labels the same name to merge them.",
+    body: "The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on, instead of paragraphs that don’t say who is talking. Turns carry no timestamps. Recordings over 12 minutes are sent in parts, and only the first four speakers are carried from part to part, so anyone else may get a new number in a later part. Give both labels the same name to merge them.",
   },
   {
     title: "Replace labels with names",
-    body: "Open Name speakers on the recording and type a name for each label. Giving two labels the same name merges their turns. Names appear when you copy the transcript, in summaries and action items, and in search.",
+    body: "Choose Name Speakers… from the recording’s ⋯ menu and type a name for each label. Giving two labels the same name merges their turns. Names appear when you copy or export the transcript, in summaries and action items, and in search.",
   },
 ] as const;
 
@@ -239,7 +241,7 @@ const INSIGHTS = [
   },
   {
     title: "Your own format",
-    body: "Custom prompt opens Format with AI. Ask for meeting minutes, a follow-up email, or a translation, and the result gets its own tab, named for what it is. Each recording holds up to 3 custom tabs, and your recent prompts are remembered.",
+    body: "Ask AI… runs your own instruction on the transcript. Ask for meeting minutes, a follow-up email, or a translation, and the result gets its own tab, named for what it is. Each recording holds up to 3 custom tabs, and your recent prompts are remembered.",
   },
 ] as const;
 
@@ -518,9 +520,9 @@ export default function MeetingRecordingPage() {
               After the call: summary, action items, your own format.
             </h2>
             <p className="section__deck">
-              Open the sparkles menu on any recording and choose Generate summary, Generate action items, or
-              Custom prompt. Conversation rows also show Summary, Action items, and Custom buttons until the
-              first result exists. Results sit in tabs beside the transcript and are saved with the recording.
+              Open the ⋯ menu on any recording and choose Summarize, Ask AI…, or Find Action Items. An open
+              conversation also has a Summary and an Action Items tab to start from, with Ask AI… beside them.
+              Results sit in tabs beside the transcript and are saved with the recording.
             </p>
             <div className={styles.afterGrid}>
               <ul className={styles.insightList} role="list">
@@ -556,7 +558,7 @@ export default function MeetingRecordingPage() {
                 <ul className={styles.scopeList} role="list">
                   <li>
                     Nothing runs until you ask. Summaries, action items, and custom prompts need your own OpenAI
-                    API key, added in Cloud.
+                    API key, added in Settings → Models.
                   </li>
                   <li>
                     They run on OpenAI’s <code>{AI_TEXT_MODEL}</code> and send the transcript text, with speaker
@@ -574,8 +576,8 @@ export default function MeetingRecordingPage() {
                     of date, with a button to run them again.
                   </li>
                   <li>
-                    Results are searchable from History and can be copied. There is no file export, calendar,
-                    or task-app integration.
+                    Results are searchable from History and can be copied. Export, in a recording’s ⋯ menu, saves it
+                    as Markdown, plain text or audio. There is no calendar or task-app integration.
                   </li>
                 </ul>
               </div>

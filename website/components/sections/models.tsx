@@ -25,7 +25,7 @@ type MeterVars = CSSProperties & Record<"--q", string>;
 type RankVars = CSSProperties & Record<"--rank", number>;
 
 /** Cloud models a phone lists before "Show all"; the rest are a tap away. */
-const PHONE_CLOUD_VISIBLE = 6;
+const PHONE_CLOUD_VISIBLE = 4;
 
 const CLOUD_NOTE_DEFAULT = "Dictation, conversations and files";
 
@@ -42,7 +42,6 @@ function splitLanguages(model: ModelFact): [count: string, noun: string] {
 
 /** One plain line on what a cloud model does differently, straight from the catalog flags. */
 function cloudNote(model: ModelFact): string {
-  if (model.diarize) return "Labels who said what — for conversations and files";
   if (model.live && model.liveTextCadence === "word by word") return "With the Large HUD, text appears word by word as you speak — dictation only";
   if (model.live && model.liveTextCadence === "phrase by phrase") return "With the Large HUD, text appears phrase by phrase, after each short pause — dictation only";
   if (model.live) return "Streams while you speak; the text appears only when you stop — dictation only";
@@ -108,7 +107,7 @@ export function Models() {
   const otherLanguages = joinNames([...new Set(others.map((model) => model.languagesInApp))]);
   const cloud = cloudModels();
   const priceNotes = [...new Set(cloud.flatMap((m) => (m.priceNote ? [m.priceNote] : [])))];
-  // Phones list cloud models by score (CSS `order`), so the fold keeps the best six.
+  // Phones list cloud models by score (CSS `order`), so the fold keeps the best ones.
   const cloudRank = new Map([...cloud].sort(byScore).map((model, i) => [model.id, i]));
 
   return (
@@ -171,7 +170,7 @@ export function Models() {
             language on its side (99+ languages at OpenAI, 99 for Groq’s hosted Whisper, 90+ at ElevenLabs).{" "}
             <span className="badge badge--live">Live</span> models stream your audio while you
             speak. In the Large dictation HUD, {joinNames(liveTextModelNames("word by word"))} shows the words one by one,
-            while {joinNames(liveTextModelNames("phrase by phrase"))} add each phrase after a short pause;{" "}
+            while {joinNames(liveTextModelNames("phrase by phrase"))} adds each phrase after a short pause;{" "}
             {joinNames(liveOnStopModelNames())} shows its text only when you stop.
           </p>
           {/* Phones show this one line instead; each live model's own note keeps its cadence. */}

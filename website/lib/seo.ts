@@ -110,7 +110,7 @@ export const softwareApplicationJsonLd = {
   image: `${SITE_URL}/opengraph-image`,
   featureList: [
     "Dictate into any Mac app with a global shortcut (Option+Space by default): press to toggle or hold to record, and rebind it to any key with a modifier, a lone F1–F20 key, or Right Control on its own",
-    "Recording HUD with a live level meter and a timer; Esc cancels",
+    "Dictation HUD with a live level meter and a timer; Esc cancels",
     "Review before pasting, on by default: edit the transcript, then press Return or the shortcut again to paste, or turn review off to paste right away",
     "Resume with Command-R to record another take at the caret",
     "Text is pasted at the cursor with a standard Command-V, and your previous clipboard is put back",
@@ -123,10 +123,10 @@ export const softwareApplicationJsonLd = {
     `Optional AI actions in the review panel, off by default: ${BUILT_IN_ACTIONS.join(", ")}, and your own custom actions, run with Command-1 to Command-9 on your own OpenAI key`,
     "Record conversations and meetings from any app: your microphone plus system audio via ScreenCaptureKit, with no bot joining the call; start from the app, the menu bar, or an optional conversation shortcut",
     "Transcribe an audio or video file (MP3, M4A, WAV, AIFF, MP4, MOV, and other formats macOS can read) — on-device by default",
-    "Speaker labels (Speaker 1, Speaker 2, …) from the optional cloud model GPT-4o Transcribe Diarize on your own OpenAI key, with names you can assign to each speaker",
+    "Speaker labels (Speaker 1, Speaker 2, …) when you transcribe a saved recording again with the optional cloud model GPT-4o Transcribe Diarize on your own OpenAI key (until OpenAI closes it on February 26, 2027), with names you can assign to each speaker",
     "AI summaries, action-item checklists, and custom-prompt results for any recording, using your own OpenAI key",
-    "Local history of every conversation and your latest 200 dictations, with search across transcripts, summaries, action items, and speaker names, plus favorites, playback, copy, and undoable deletes",
-    "Regenerate any transcript with a different model and keep every version side by side",
+    "Local history of every conversation and your latest 200 dictations with their audio, up to 1,000 older dictations as text, with search across transcripts, summaries, action items, and speaker names, plus favorites, playback, copy, export as Markdown, plain text or audio, and undoable deletes",
+    "Regenerate the transcript of any recording that still has its audio with a different model and keep every version side by side",
     "Conversation recordings interrupted by a crash or power loss are recovered into History on next launch",
     "Menu bar item with dictation and conversation controls, and an optional menu-bar-only mode",
     "Automate dictation from Raycast, Shortcuts, or scripts with the voicetotext:// URL scheme (toggle, start, stop, cancel)",
@@ -264,7 +264,7 @@ export const faqEntries: FaqEntry[] = [
   {
     question: "Can it record meetings and write summaries or action items?",
     answer:
-      "Yes. Conversations records your microphone and the call's system audio from any app, such as Zoom, Meet, Teams, or FaceTime, with no bot joining, and transcribes it when you stop, on your Mac by default. You can also drop in an audio or video file. With your own OpenAI key, any recording can get a summary, an action-item checklist, or the result of your own prompt; that sends the transcript text to OpenAI. Speaker labels need the cloud model GPT-4o Transcribe Diarize.",
+      "Yes. Conversations records your microphone and the call's system audio from any app, such as Zoom, Meet, Teams, or FaceTime, with no bot joining, and transcribes it when you stop, on your Mac by default. You can also drop in an audio or video file. With your own OpenAI key, any recording can get a summary, an action-item checklist, or the result of your own prompt; that sends the transcript text to OpenAI. Speaker labels need the cloud model GPT-4o Transcribe Diarize, which you pick when you transcribe a saved recording again, until OpenAI closes it on February 26, 2027.",
   },
   {
     question: "Is there an iPhone app?",
@@ -274,7 +274,7 @@ export const faqEntries: FaqEntry[] = [
   {
     question: "Do you collect any usage data or telemetry?",
     answer:
-      "No. The app has no analytics, no accounts, and no servers of its own. Without API keys, its only connections are to Hugging Face, for model downloads, and an update check against GitHub Releases at launch and once a day. Adding a key sends a one-time verification request to that provider; after that, a cloud model sends audio, and AI actions or summaries send transcript text, directly from your Mac to the provider. The source is on GitHub if you want to check, or watch the traffic with a tool like Little Snitch. This website uses Google Analytics to count visits; the app contains no analytics code.",
+      "No. The app has no analytics, no accounts, and no servers of its own. Without API keys, and with Control from iPhone off (the default), its only connections are to Hugging Face, for model downloads, and an update check against GitHub Releases at launch and once a day. Adding a key sends a one-time verification request to that provider; after that, a cloud model sends audio, and AI actions, summaries or Ask History send transcript text, directly from your Mac to the provider. The source is on GitHub if you want to check, or watch the traffic with a tool like Little Snitch. This website uses Google Analytics to count visits; the app contains no analytics code.",
   },
 ];
 

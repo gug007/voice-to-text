@@ -25,16 +25,17 @@ import {
 import type { SeoLandingConfig } from "./seo-landing";
 
 // /transcription-app-mac. Every VoiceToText claim was checked against the app
-// source on 2026-11-29 (v0.3.17):
+// source on 2026-11-29 (v0.3.17), and the audio tracks and export again on 2026-12-30 (v0.3.25):
 //   Meetings/MediaFileImport.swift     Transcribe File… panel, one file, audio/movie content types
-//   Audio/AudioFileExtractor.swift     first audio track → 16 kHz mono WAV, streamed to disk
+//   Audio/AudioFileExtractor.swift     audio tracks mixed (only the first if they differ in language,
+//                                      Audio/AudioTrackMix.swift) → 16 kHz mono WAV, streamed to disk
 //   Meetings/MeetingController.swift   importMedia: under 1 s rejected, Remove silence, kept on failure
 //   Settings/MeetingSettingsView.swift drag and drop (one at a time), Recording Options → Transcription model
 //   Audio/AudioChunker.swift           over 12 min → ~10 min parts cut at a quiet moment
 //   Settings/RecordingRow.swift        Copy Transcript, Transcribe Again With…, Name Speakers…, AI menu
-//   History/RecordingHistoryEntry.swift no file name is stored; at most 3 custom results
+//   History/RecordingHistoryEntry.swift at most 3 custom results
 //   Engine/OpenAITranscriptionEngine.swift diarize pins each speaker across a long file's parts
-// There is no export, timestamps, subtitles, batch import or transcript editing.
+// Export writes Markdown, plain text or the audio. There are no timestamps, subtitles, batch import or transcript editing.
 
 const LOCAL = localModels();
 const DEFAULT_MODEL = defaultModel();
@@ -72,9 +73,9 @@ export const transcriptionAppConfig: SeoLandingConfig = {
       drag one audio or video file onto the pane), and it extracts the audio and transcribes it with{" "}
       {DEFAULT_MODEL.name} on your Mac by default, with no upload and no minute cap. Files longer than 12 minutes
       are transcribed in parts, and the transcript lands in History with a copy of the audio, ready to search,
-      copy or transcribe again with another model. It takes one file at a time and makes plain text: no
-      timestamps, subtitle files or export formats. Speaker labels and AI summaries are optional cloud features
-      on your own API key.
+      copy, export or transcribe again with another model. It takes one file at a time. Export saves the
+      transcript as Markdown or plain text, without timestamps or subtitle files. Speaker labels and AI
+      summaries are optional cloud features on your own API key.
     </>
   ),
   atAGlance: {
@@ -88,11 +89,11 @@ export const transcriptionAppConfig: SeoLandingConfig = {
       { label: FORMATS_NO, cells: ["No", "macOS can’t read them; convert to MP4 or M4A first"] },
       { label: "Offline transcription", cells: ["Yes", `${countWord(LOCAL.length)} local models, the default included`] },
       { label: "Long recordings", cells: ["Yes", "Over 12 minutes, transcribed in parts of about 10 minutes"] },
-      { label: "Speaker labels", cells: ["Cloud only", `${DIARIZE_MODEL.name}, on your OpenAI key`] },
+      { label: "Speaker labels", cells: ["Cloud only", `${DIARIZE_MODEL.name}, when you transcribe a file again, until February 26, 2027`] },
       { label: "Summary and action items", cells: ["Optional", "OpenAI, on your key; sends the text, not the audio"] },
       { label: "Several files at once", cells: ["No", "One file per run"] },
       { label: "Timestamps or subtitles", cells: ["No", "No SRT or VTT; the transcript is plain text"] },
-      { label: "Export to a file", cells: ["No", "Copy Transcript copies the text"] },
+      { label: "Export to a file", cells: ["Yes", "The transcript as Markdown or plain text, or the audio"] },
     ],
   },
   sections: [
@@ -116,7 +117,7 @@ export const transcriptionAppConfig: SeoLandingConfig = {
         },
         {
           title: "Watch the two stages",
-          body: "The card shows the file’s name, then Extracting audio… with a percentage, then Transcribing…. A long file shows how many of its parts are done.",
+          body: "The card shows the file’s name, then Extracting audio… with a percentage, then Transcribing and the file’s length. A long file also shows which part it is on, then about how much time is left.",
         },
         {
           title: "Read it in History",
@@ -145,20 +146,20 @@ export const transcriptionAppConfig: SeoLandingConfig = {
           its audio, VoiceToText can transcribe it. That covers {FORMATS_OK}, along with M4V video. {FORMATS_NO} files don’t open; convert them to MP4 or M4A first.
         </>,
         <>
-          For a video, only the first audio track is used; the picture is ignored and isn’t kept. The audio is
-          converted to 16 kHz mono, the format the speech models expect, and saved in History at about{" "}
+          Separate microphone and computer sound tracks are both transcribed; a film with several languages uses
+          only its first. A video’s picture is ignored and isn’t kept. The audio is converted to 16 kHz mono, the format the speech models expect, and saved in History at about{" "}
           {RECORDING_MB_PER_HOUR} MB per hour. Your original file is never changed or moved.
         </>,
         <>
-          There is no length cap in the app. Decoding streams to disk, so a two-hour lecture doesn’t have to fit in
+          One file can run up to 37 hours. Decoding streams to disk, so a two-hour lecture doesn’t have to fit in
           memory, and a file needs at least one second of audio. A file with no audio track is refused with a
           message saying so.
         </>,
       ],
       note: (
         <>
-          History doesn’t keep the file’s name: the row is dated when you imported it. If you transcribe many
-          interviews, copy each transcript out with a name of your own.
+          History keeps the file’s name with the transcript. Search finds it, and text exports use it, so many
+          interviews stay easy to tell apart.
         </>
       ),
     },
@@ -183,7 +184,7 @@ export const transcriptionAppConfig: SeoLandingConfig = {
         },
         {
           title: "Speaker labels for interviews",
-          body: `Only ${DIARIZE_MODEL.name} labels turns as Speaker 1, Speaker 2 and so on, at ${pricePerHour(DIARIZE_MODEL)} of audio on your OpenAI key. On a long file, each speaker’s numbering carries across the parts, and Name Speakers… swaps the labels for real names. Local models don’t label speakers.`,
+          body: `Only ${DIARIZE_MODEL.name} labels turns as Speaker 1, Speaker 2 and so on, at ${pricePerHour(DIARIZE_MODEL)} of audio on your OpenAI key. Pick it with ${APP_LABELS.transcribeAgain} on the saved file, until OpenAI closes it on February 26, 2027. On a long file, each speaker’s numbering carries across the parts, and Name Speakers… swaps the labels for real names. Local models don’t label speakers.`,
         },
       ],
       note: (
@@ -207,10 +208,11 @@ export const transcriptionAppConfig: SeoLandingConfig = {
           audio never leaves it,” or which provider the audio is uploaded to.
         </>,
         <>
-          Two things send data out, and only when you choose them. A cloud model sends the audio, in parts of about
+          Three things send a file’s audio or text to a cloud provider, and only when you choose them. A cloud model sends the audio, in parts of about
           10 minutes for a long file, directly to {CONVERSATION_PROVIDERS_OR} under your own API key. Summarize, Find Action Items and Ask AI…
           send the transcript text, not the audio, to OpenAI’s {AI_TEXT_MODEL} on your key; the menu labels them
-          “AI · sends the transcript to OpenAI.”
+          “AI · sends the transcript to OpenAI.” Ask History, which answers a question about all your recordings,
+          sends the question and a few short excerpts there too.
         </>,
         <>
           VoiceToText has no account, no server of its own and no telemetry, so neither your files nor your
@@ -235,8 +237,8 @@ export const transcriptionAppConfig: SeoLandingConfig = {
           body: "One file per run, and none while a conversation is recording. There is no queue, watched folder or bulk import.",
         },
         {
-          title: "Exporting and editing",
-          body: "Text leaves by copying. There is no TXT, DOCX or PDF export, and the transcript can’t be edited in the app.",
+          title: "Word, PDF and editing",
+          body: "Export saves Markdown, plain text or the audio. There is no DOCX or PDF, and the transcript can’t be edited in the app.",
         },
         {
           title: "Every container",
@@ -268,7 +270,7 @@ export const transcriptionAppConfig: SeoLandingConfig = {
     },
     {
       question: "How do I transcribe an interview recording on Mac?",
-      answer: `Open Conversations in VoiceToText, click ${APP_LABELS.transcribeFile} and choose the recording, or drag it onto the pane. It is transcribed with the Conversations model, ${DEFAULT_MODEL.name} on your Mac by default. To label who said what, choose ${DIARIZE_MODEL.name} first or rerun the file with it using ${APP_LABELS.transcribeAgain}; it sends the audio to OpenAI at ${pricePerHour(DIARIZE_MODEL)}. Local models don't separate speakers.`,
+      answer: `Open Conversations in VoiceToText, click ${APP_LABELS.transcribeFile} and choose the recording, or drag it onto the pane. It is transcribed with the Conversations model, ${DEFAULT_MODEL.name} on your Mac by default. To label who said what, rerun the file with ${DIARIZE_MODEL.name} using ${APP_LABELS.transcribeAgain}, until OpenAI closes that model on February 26, 2027; it sends the audio to OpenAI at ${pricePerHour(DIARIZE_MODEL)}. Local models don't separate speakers.`,
     },
     {
       question: "Which model is best for long recordings like lectures and interviews?",
@@ -276,12 +278,12 @@ export const transcriptionAppConfig: SeoLandingConfig = {
     },
     {
       question: "Is there a limit on file length or minutes?",
-      answer: `No. VoiceToText doesn't meter minutes, and the app sets no maximum file length; a file needs at least one second of audio. Long files are decoded to disk and transcribed in parts. The practical limit is disk space: History keeps each file's audio at about ${RECORDING_MB_PER_HOUR} MB per hour until you delete it.`,
+      answer: `VoiceToText doesn't meter minutes. One file can run up to 37 hours, and needs at least one second of audio. Long files are decoded to disk and transcribed in parts. The practical limit is disk space: History keeps each file's audio at about ${RECORDING_MB_PER_HOUR} MB per hour until you delete it.`,
     },
     {
       question: "Can it make subtitles or export SRT, VTT or TXT files?",
       answer:
-        "No. VoiceToText makes a plain-text transcript without timestamps, and there is no export or subtitle format. Copy Transcript copies the text so you can paste it into a document. If you need subtitle files or batch processing, a dedicated file-transcription app is a better fit.",
+        "It exports text, not subtitles. Export in a recording's ⋯ menu saves the transcript as plain text (.txt) or Markdown (.md), or the audio as WAV. The Markdown file also holds the summary and action items, if you made them. Transcripts have no timestamps, so there is no SRT or VTT, and there is no DOCX or PDF either. If you need subtitle files or batch processing, a dedicated file-transcription app is a better fit.",
     },
     {
       question: "Can it summarize a transcript?",

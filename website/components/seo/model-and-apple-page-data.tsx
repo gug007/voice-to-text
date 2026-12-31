@@ -8,6 +8,7 @@ import {
   CLOUD_PROVIDERS_OR,
   cheapestCloudModel,
   cloudModels,
+  DIARIZE_MODEL,
   DOWNLOAD_SIZE_NOTE,
   QUALITY_SCORE_SOURCES,
   formatDownloadSize,
@@ -140,7 +141,7 @@ export const appleDictationAlternativeConfig: SeoLandingConfig = {
         {
           title: "A searchable history",
           body:
-            "Dictations (unless you turn saving off), meetings and imports are kept on the Mac with their audio. Search covers transcripts, summaries, action items and speaker names, and any recording can be regenerated with another model.",
+            "Meetings and imports are kept on the Mac with their audio. So are your latest 200 dictations, unless you turn saving off, and up to 1,000 older ones stay as text. Search covers transcripts, summaries, action items and speaker names, and any recording that still has its audio can be regenerated with another model.",
         },
         {
           title: "Inspect and automate",
@@ -382,7 +383,7 @@ function werCell(model: ModelFact, benchmark: WerBenchmark): string {
 function roleCell(model: ModelFact): string {
   const tags = [
     model.isDefault ? "Default" : null,
-    model.chip ? `“${model.chip}”${model.isLocal && model.chip === "Most accurate" ? " (local)" : ""}` : null,
+    model.chip === "Recommended" ? "“Recommended”" : null,
   ].filter(Boolean);
   return tags.length ? `${tags.join(" · ")}. ${model.bestFor}` : model.bestFor;
 }
@@ -394,7 +395,6 @@ const TURBO = LOCAL.find((m) => m.id === "whisper-large-v3-turbo")!;
 const TINY = LOCAL.find((m) => m.id === "whisper-tiny")!;
 const GPT_TRANSCRIBE = modelById("openai-gpt-transcribe")!;
 const SCRIBE = modelById("elevenlabs-scribe-v2-realtime")!;
-const DIARIZE = modelById("openai-gpt-4o-transcribe-diarize")!;
 const CHEAPEST_CLOUD = cheapestCloudModel();
 
 const openAsr = (m: ModelFact) => werCell(m, "Open ASR Leaderboard");
@@ -573,17 +573,18 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         </>,
         <>
           Upstream, Whisper is multilingual and can translate speech into English. VoiceToText uses it to
-          transcribe, not translate. By default the model detects the language itself, once per recording from
-          its first speech, then keeps it, so a recording that switches language stays in the first one. If
-          it guesses wrong, set your language in {APP_LABELS.languageSetting}. Accuracy varies by language, strongest in English and other widely spoken
-          ones, so test it on your own speech.
+          transcribe, not translate. By default the model detects the language itself from
+          the first speech, then keeps it: once per recording, or once per 10-minute part of a recording over 12
+          minutes. If you switch language within that stretch, it stays in the first one. If it guesses wrong, set
+          your language in {APP_LABELS.languageSetting}. Accuracy varies by language, strongest in English and
+          other widely spoken ones, so test it on your own speech.
         </>,
         <>
           OpenAI also warns that performance is uneven across accents and that these weakly supervised models
           can produce text that was never spoken. Choose Whisper when you speak a language outside
           Parakeet’s 25, when you want to compare sizes, or when it handles your microphone, accent or
           vocabulary better. Large v3 has the
-          app’s “Most accurate” chip among local models; keep a smaller size handy if it slows you down.
+          app’s highest accuracy score among local models; keep a smaller size handy if it slows you down.
         </>,
       ],
     },
@@ -665,7 +666,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         },
         {
           title: "Other languages and speaker labels",
-          body: `OpenAI models detect 99+ languages and ElevenLabs 90+, worth comparing with local Whisper for a language outside Parakeet’s 25. For meetings where you need to know who said what, ${DIARIZE.name} (${formatPrice(DIARIZE)}) labels speakers; no local model does.`,
+          body: `OpenAI models detect 99+ languages and ElevenLabs 90+, worth comparing with local Whisper for a language outside Parakeet’s 25. To see who said what in a meeting, transcribe the saved recording again with ${DIARIZE_MODEL.name} (${formatPrice(DIARIZE_MODEL)}) until OpenAI closes it on February 26, 2027; no other model labels speakers.`,
         },
       ],
     },
@@ -727,7 +728,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         label: "Languages in VoiceToText",
         cells: [
           "25 European languages, detected automatically.",
-          "99 languages, detected automatically once per recording.",
+          "99 languages, detected automatically once per recording, or per 10-minute part of a longer one.",
         ],
       },
       {
@@ -795,7 +796,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
     {
       question: "Can local Whisper in VoiceToText transcribe languages other than English?",
       answer:
-        `Yes. The local Whisper models cover 99 languages and detect the one you speak automatically, once per recording from its first speech. You can also set it yourself in ${APP_LABELS.languageSetting}. Accuracy varies by language, so test your own speech against Parakeet or a cloud model.`,
+        `Yes. The local Whisper models cover 99 languages and detect the one you speak automatically from the first speech, once per recording or per 10-minute part of a longer one. You can also set it yourself in ${APP_LABELS.languageSetting}. Accuracy varies by language, so test your own speech against Parakeet or a cloud model.`,
     },
     {
       question: "How much disk space do the local models need?",

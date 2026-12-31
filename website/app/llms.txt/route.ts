@@ -19,6 +19,7 @@ import {
   liveTextModelNames,
   localModels,
   MICROPHONE_SETTING,
+  DIARIZE_MODEL,
   MODEL_CATALOG,
   QUALITY_SCORE_SOURCES,
   type ModelFact,
@@ -96,7 +97,7 @@ const PAGE_SUMMARIES = {
   ],
   "/macwhisper-alternative": [
     "MacWhisper alternative",
-    "Who should stay with MacWhisper (file transcription, exports, subtitles) and who might switch (dictation, meetings), plus other MacWhisper alternatives, from vendor sources.",
+    "Who should stay with MacWhisper (file transcription, subtitles, more export formats) and who might switch (dictation, meetings), plus other MacWhisper alternatives, from vendor sources.",
   ],
   "/dragon-for-mac-alternative": [
     "Dragon for Mac alternative",
@@ -117,7 +118,6 @@ function modelLine(model: ModelFact): string {
   const tags = [
     model.isDefault ? "default" : null,
     model.live ? "LIVE" : null,
-    model.diarize ? "speaker labels" : null,
   ].filter(Boolean);
   const name = tags.length > 0 ? `${model.name} (${tags.join(", ")})` : model.name;
   const where = model.isLocal
@@ -134,7 +134,6 @@ function buildLlmsTxt(): string {
   const local = localModels();
   const cloud = cloudModels();
   const fallback = defaultModel();
-  const diarize = MODEL_CATALOG.filter((m) => m.diarize).map((m) => m.name);
   const priceNotes = [...new Set(cloud.flatMap((m) => (m.priceNote ? [m.priceNote] : [])))];
   const pages = (Object.keys(PAGES) as PagePath[]).map((path) => {
     const [name, summary] = PAGE_SUMMARIES[path];
@@ -155,13 +154,13 @@ Facts below describe ${CATALOG_SNAPSHOT}.
 - Download: ${DMG_URL} (DMG containing a signed, notarized app). All releases: ${RELEASES_URL}
 - iPhone app: "${IPHONE_APP.storeName}" on the App Store, ${APP_STORE_URL} (free, ${IPHONE_APP.os}, iPhone). Details under "iPhone app" below.
 - Website: ${SITE_URL}
-- App shape: a regular Mac window (panes: General, Conversations, History, Shortcut, Models, Actions, Cloud, Updates) with a Dock icon, plus a menu bar item. Menu-bar-only is optional (turn off "Show in Dock"). Launch at login is on after first run. Appearance: System, Light or Dark.
+- App shape: a regular Mac window (panes: General, Conversations, History, Shortcut, Models, Actions, Corrections, iPhone, Updates) with a Dock icon, plus a menu bar item. Menu-bar-only is optional (turn off "Show in Dock"). Launch at login is on after first run. Appearance: System, Light or Dark.
 - Permissions: Microphone; Accessibility (required to start recording and to paste); Input Monitoring only when Right Control alone is the shortcut; Screen Recording only for Conversations, to capture system audio (the screen itself is recorded only if the user chooses Screen + Audio, which is off by default; that video stays on the Mac).
 
 ## Dictation
 
 - Default shortcut Option+Space (⌥Space), press to toggle. "Hold to record" is optional. The shortcut can be any key with a modifier, a lone F1–F20 key, or Right Control alone.
-- While recording, a floating HUD shows a level meter, the elapsed time, and Cancel (Esc) / Finish. Settings → General → Recording HUD sets its size: ${DICTATION_HUD_SIZES.map(({ size, isDefault, looks }) => `${size}${isDefault ? " (default)" : ""}: ${looks}`).join("; ")}. Only Large shows text while you speak. The review panel is the same at every size.
+- While recording, a floating HUD shows a level meter, the elapsed time, and Cancel (Esc) / Finish. Settings → General → Dictation HUD sets its size: ${DICTATION_HUD_SIZES.map(({ size, isDefault, looks }) => `${size}${isDefault ? " (default)" : ""}: ${looks}`).join("; ")}. Only Large shows text while you speak. The review panel is the same at every size.
 - "Review before pasting" is on by default: Return pastes, Shift+Return adds a new line, pressing the shortcut again pastes, Esc cancels, ⌘R records another take inserted at the cursor. With review off, text is pasted as soon as you stop.
 - Output is a paste, not typing: the clipboard is saved, the text is pasted with a synthetic ⌘V, and the previous clipboard is restored about 0.25 s later. It works wherever ⌘V pastes text; fields that block pasting won't receive it.
 - Microphone: ${MICROPHONE_SETTING}
@@ -178,21 +177,22 @@ ${list(BUILT_IN_ACTIONS)}
 
 - Records your microphone plus system audio (the other people on Zoom, Meet, Teams, FaceTime, Webex, Discord or any app that plays audio). No bot joins the call.
 - Works the same whether the user hosts or joins the call, in the meeting app or a browser: it doesn't use the meeting app's own recording, and nothing is installed in Zoom, Meet or Teams. Everything the Mac plays is recorded except VoiceToText's own sound.
-- VoiceToText notifies no one that a call is being recorded, so telling participants and following consent laws is the user's responsibility. The Recording HUD may show in a screen share.
+- VoiceToText notifies no one that a call is being recorded, so telling participants and following consent laws is the user's responsibility. The Conversation HUD may show in a screen share.
 - If macOS stops the capture or the disk fills up mid-recording, everything captured up to then is saved and transcribed.
 - Start from the Conversations pane, the menu bar, or an optional Conversation shortcut (no default key; press to start, press again to stop).
-- While a conversation records, a floating Recording HUD sits at the top centre of the screen with a level meter, the running clock, and one button: Stop & Transcribe. It has no Cancel; Cancel stays in the Conversations pane. It can be dragged, and it stays up through transcription (Medium and Large show progress such as 3/12 on long recordings). Settings → Conversations → Recording HUD: ${CONVERSATION_HUD_SETTINGS.join(", ")} (default ${CONVERSATION_HUD_DEFAULT}); Off hides it, leaving the menu bar's running clock.
+- While a conversation records, a floating Conversation HUD sits at the top centre of the screen with a level meter, the running clock, and two buttons: Stop & Transcribe, and Stop & Save, which keeps the audio in History to transcribe later. Discard is only in the Conversations pane, with a 10-second Undo. It can be dragged, and it closes once the recording is saved; the transcript is then made in History. Conversations → Recording Options → Conversation HUD: ${CONVERSATION_HUD_SETTINGS.join(", ")} (default ${CONVERSATION_HUD_DEFAULT}); Off hides it, leaving the clock in the menu bar menu.
 - Transcribed after you stop, not live. Recordings over 12 minutes are split at quiet points into roughly 10-minute segments.
 - ${APP_LABELS.transcribeFile} or drag one audio or video file that macOS can read (MP3, M4A, WAV, AIFF, FLAC, MP4, MOV and similar). Uses the Conversations transcription model, which is on-device by default. History keeps the extracted audio, not the original video.
 - Conversations have their own transcription model setting (default: same as dictation); live models are not available there.
-- Speaker labels ("Speaker 1", "Speaker 2"…) only with the cloud model ${diarize.join(", ")}. Rename them with "Name speakers". Local models do not separate speakers.
-- If the app quits mid-recording, the audio appears in History on the next launch, untranscribed; choose ${APP_LABELS.transcribeUntranscribed} on its History row to transcribe it.
+- Speaker labels ("Speaker 1", "Speaker 2"…) only by transcribing a saved recording again with the cloud model ${DIARIZE_MODEL.name}, until OpenAI closes it on February 26, 2027. Rename them with "Name Speakers…". Local models do not separate speakers.
+- Quitting mid-recording asks first: Stop & Transcribe saves and transcribes the recording, then quits. After a crash, a force quit, a power loss or Quit Anyway, the audio appears in History on the next launch, untranscribed; choose ${APP_LABELS.transcribeUntranscribed} on its History row to transcribe it.
 
 ## History and AI insights
 
-- Every dictation (audio and transcript) and every conversation or upload is saved locally in ~/Library/Application Support/VoiceToText/History. The "Save recordings" toggle stops saving dictations; conversations and uploads are always saved. The newest 200 dictations are kept; favorites, conversations, uploads, and recordings with a summary, action items, custom result or speaker names are never removed automatically.
-- Search across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, type and date. Favorites, playback, copy, delete with 5-second Undo, Clear All.
-- ${APP_LABELS.transcribeAgain} reruns any recording with another model; every version is kept side by side.
+- Every dictation (audio and transcript) and every conversation or upload is saved locally in ~/Library/Application Support/VoiceToText/History. Turning off "Save New Dictations" in History's ⋯ menu stops saving dictations, except one that fails to transcribe; conversations and uploads are always saved. The newest 200 dictations keep their audio, and up to 1,000 older ones keep their text; favorites, conversations, uploads, and recordings with a summary, action items, custom result or speaker names are never removed automatically.
+- Search across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, type and date. Favorites, playback, copy, export (Markdown, plain text, the audio, or the screen video), delete with 5-second Undo, Clear All.
+- Ask History answers a question about all recordings from short matching excerpts, sent to OpenAI (${AI_TEXT_MODEL}) on the user's key.
+- ${APP_LABELS.transcribeAgain} reruns any recording that still has its audio with another model; every version is kept side by side.
 - AI insights on any recording: Summary, Action Items (checklist with owner and due date only when said), and up to 3 custom-prompt results. They need an OpenAI API key and send the transcript text (with speaker names) to OpenAI (${AI_TEXT_MODEL}).
 
 ## Models
@@ -207,16 +207,16 @@ ${cloud.map(modelLine).join("\n")}
 
 - LIVE models are for dictation only, and their text shows while you speak only in the Large recording HUD; with Small (the default) or Medium it appears when you stop. In the Large HUD, ${joinNames(liveTextModelNames("word by word"))} shows text word by word as you speak. With ${joinNames(liveTextModelNames("phrase by phrase"))}, OpenAI transcribes each phrase after a short pause (about half a second), so text appears phrase by phrase. With ${joinNames(liveOnStopModelNames())}, the text appears only when you stop.
 - Languages: ${fallback.name} covers ${fallback.languagesInApp}, detected automatically. Local Whisper models cover 99 languages, also detected automatically (once per recording, or per 10-minute part of a longer one, from its first speech), most accurately in English and other major languages. For a language outside ${fallback.name}'s 25, use a Whisper model or a cloud model: OpenAI models cover 99+ languages, Groq's Whisper models 99 and ElevenLabs Scribe 90+, detected automatically.
-- Language setting (since v0.3.19): ${APP_LABELS.languageSetting} is Auto-detect by default and can be set to one language, for dictations, conversations and files. Local Whisper and most cloud models use it; ${fallback.name}, the ElevenLabs model, GPT Realtime Whisper and GPT-4o Transcribe Realtime ignore it and always detect.
-- Custom words (since v0.3.19): ${APP_LABELS.vocabularySetting} holds names and terms that local Whisper and most cloud models get as a hint; ${fallback.name}, the default, cannot use them. Corrections, in the same pane, replace a misheard phrase in the transcript of any model.
+- Language setting (since v0.3.19): ${APP_LABELS.languageSetting} is Auto-detect by default and can be set to one language, for dictations, conversations and files. Local Whisper and most cloud models use it; ${fallback.name}, the ElevenLabs model and GPT Realtime Whisper ignore it and always detect.
+- Custom words (since v0.3.19): ${APP_LABELS.vocabularySetting} holds names and terms that local Whisper and most cloud models get as a hint; with ${fallback.name}, the default, the list only fixes capitals, spaces and hyphens. Corrections, in the same pane, replace a misheard phrase in the transcript of any model.
 
 ## Privacy and network
 
-- With local models and no API keys, the app connects only to Hugging Face (each model downloads once) and GitHub Releases (update check at launch and every 24 hours). Audio and transcripts stay on the Mac. Once a local model has downloaded, transcription works fully offline.
-- A cloud transcription model sends audio to its provider (${CLOUD_PROVIDERS_OR}). AI actions and AI insights send transcript text to OpenAI. Adding an API key sends one verification request to that provider.
+- With local models, no API keys and Control from iPhone off (the default), the app connects only to Hugging Face (each model downloads once) and GitHub Releases (update check at launch and every 24 hours). Audio and transcripts stay on the Mac. Once a local model has downloaded, transcription works fully offline.
+- A cloud transcription model sends audio to its provider (${CLOUD_PROVIDERS_OR}). AI actions and AI insights send transcript text to OpenAI; Ask History sends the question and up to 8 short excerpts from matching recordings. Adding an API key sends one verification request to that provider.
 - API keys are stored in the macOS login Keychain on the Mac (older versions kept them in the app's preferences and move them to the Keychain on first launch).
 - No VoiceToText servers, no accounts, and no analytics or telemetry in the app. The website uses Google Analytics.
-- Updates are never silent: the app offers Install Update, Later or Skip This Version.
+- Updates are never silent: the app offers Install, Later or Skip This Version.
 
 ## iPhone app
 
@@ -237,9 +237,9 @@ ${cloud.map(modelLine).join("\n")}
 - macOS versions before ${APP_REQUIREMENTS.minMacOS}.
 - An iPad, Android, Windows, Linux or web version. The iPhone app (above) does not dictate into other apps.
 - Voice commands or spoken punctuation ("new line", "comma" are written as words), or built-in filler-word removal.
-- Live transcript during Conversations, pausing a conversation, automatic meeting detection, calendar integration, or meeting-app plugins.
+- Live transcript during Conversations, pausing a conversation, recording a call without the user starting it, calendar integration, or meeting-app plugins.
 - On-device speaker identification, or recognising speakers by name.
-- In the Mac app: export or sharing of transcripts (copy to clipboard only), transcript editing in History, iCloud sync, or playback scrubbing.
+- In the Mac app: subtitle (SRT, VTT), Word or PDF export, timestamps in transcripts, transcript editing in History, a share menu or team sharing, or iCloud sync.
 - Sounds or notifications.
 - A local AI model for actions or insights, or a choice of AI model for them.
 

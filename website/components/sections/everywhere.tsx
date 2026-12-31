@@ -26,12 +26,12 @@ const BUILT_INS: BuiltIn[] = [
   {
     glyph: "search",
     title: "History, searchable",
-    body: "Your conversations, favorites and latest 200 dictations stay on your Mac. Search transcripts, summaries, action items and speaker names.",
+    body: "Your conversations, favorites and latest 200 dictations stay on your Mac, plus the text of up to 1,000 older ones. Search transcripts, summaries, action items and speaker names.",
   },
   {
     glyph: "versions",
     title: "Regenerate, keep both",
-    body: `Re-run any saved recording with another of the ${REGENERATE_MODEL_COUNT} models that transcribe recordings. Each version stays side by side.`,
+    body: `Re-run any recording that still has its audio with another of the ${REGENERATE_MODEL_COUNT} models that transcribe recordings. Each version stays side by side.`,
   },
   {
     glyph: "sparkles",

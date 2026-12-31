@@ -64,7 +64,6 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
     </>
   ),
   atAGlance: {
-    title: "At a glance, as of October 2026.",
     caption: `Dragon for Mac v6 as Nuance described it in 2016, Apple’s features from its Mac User Guide, and VoiceToText as of ${CATALOG_SNAPSHOT}. Checked ${SOURCES_CHECKED}.`,
     columns: ["Dragon for Mac (v6)", "Apple Dictation & Voice Control", "VoiceToText"],
     rows: [
@@ -97,7 +96,7 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
         cells: [
           "Custom word lists you could import and export, plus auto-texts.",
           "Voice Control: up to 1,000 terms per supported language, typed or imported.",
-          "Since v0.3.19, a word list that Whisper and most cloud models get as a hint. Parakeet, the default, can’t use it.",
+          "Since v0.3.19, a word list that Whisper and most cloud models get as a hint. With Parakeet, the default, it only fixes capitals, spaces and hyphens.",
         ],
       },
       {
@@ -258,7 +257,7 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
         {
           title: "Custom words are only a hint",
           body:
-            `You can list names and jargon in ${APP_LABELS.vocabularySetting}, but a model can still miss them, and Parakeet, the default, can’t use the list. Corrections, in the same pane, replace a phrase that keeps coming out wrong, with any model. There’s no voice profile that learns from you, so check unusual terms in the review panel before you paste.`,
+            `You can list names and jargon in ${APP_LABELS.vocabularySetting}, but a model can still miss them, and with Parakeet, the default, the list only fixes capitals, spaces and hyphens. Corrections, in the same pane, replace a phrase that keeps coming out wrong, with any model. There’s no voice profile that learns from you, so check unusual terms in the review panel before you paste.`,
         },
         {
           title: "No editing by voice",
@@ -329,7 +328,7 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
     {
       question: "Can VoiceToText replace Dragon?",
       answer:
-        "Only for dictating text. It gives you a review step before paste, local or cloud speech models, and meeting and file transcription. It has no voice commands, spoken punctuation or command and control, so it can't drive your Mac or edit text by voice. Use macOS Voice Control for that. Its custom vocabulary is a hint for Whisper and most cloud models, and the default model, Parakeet, can't use it.",
+        "Only for dictating text. It gives you a review step before paste, local or cloud speech models, and meeting and file transcription. It has no voice commands, spoken punctuation or command and control, so it can't drive your Mac or edit text by voice. Use macOS Voice Control for that. Its custom vocabulary is a hint for Whisper and most cloud models; with the default model, Parakeet, it only fixes capitals, spaces and hyphens.",
     },
     {
       question: "What is the best medical dictation software for Mac?",

@@ -51,13 +51,13 @@ export const products: Product[] = [
     wins:
       "Free, no account, open source under the MIT license, a first-class review-before-paste workflow, and bot-free meeting recording with optional AI summaries and action items on your own key.",
     tradeoff:
-      "Dictation is Mac-only and much slower on Intel Macs (the iPhone app records and transcribes, but doesn’t dictate into other apps), no cross-device sync or team controls, no voice commands, and speaker labels only through an optional cloud model.",
+      "Dictation is Mac-only and much slower on Intel Macs (the iPhone app records and transcribes, but doesn’t dictate into other apps), no cross-device sync or team controls, no voice commands, and speaker labels only through a cloud model that OpenAI closes on February 26, 2027.",
     dictation:
-      "System-wide hotkey (⌥Space by default); review, then paste. Local models transcribe when you stop; three optional streaming cloud models show text as you speak in the Large recording HUD, word by word or phrase by phrase.",
+      "System-wide hotkey (⌥Space by default); review, then paste. Local models transcribe when you stop; two optional streaming cloud models show text as you speak in the Large recording HUD, word by word or phrase by phrase.",
     files:
       "Imports one audio or video file at a time in formats macOS can read (not MKV, WebM or AVI). History keeps the transcript and an extracted audio-only copy, not the original video.",
     meetings:
-      "Records microphone plus system audio without a bot. Optional AI summaries, action-item checklists and custom prompts on your OpenAI key; searchable local history. Speaker labels need the cloud model GPT-4o Transcribe Diarize.",
+      "Records microphone plus system audio without a bot. Optional AI summaries, action-item checklists and custom prompts on your OpenAI key; searchable local history. Speaker labels need the cloud model GPT-4o Transcribe Diarize, run on a saved recording, until February 26, 2027.",
     correction:
       "Not yet timed. Edit the complete transcript before paste, add a take at the caret with ⌘R, or turn review off for instant paste. Opt-in AI actions (⌘1–⌘9) run on your OpenAI key.",
     privacy:
@@ -69,7 +69,7 @@ export const products: Product[] = [
       detail: `Your own ${CLOUD_PROVIDERS_OR} key is billed for cloud transcription, and your OpenAI key for AI actions and AI summaries.`,
     },
     sourceHref: REPO_URL,
-    reviewed: "2026-09-23",
+    reviewed: "2026-12-30",
   },
   {
     id: "apple-dictation",

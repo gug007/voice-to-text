@@ -41,7 +41,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
   readingTime: "10 min",
   h1: "A Granola alternative that transcribes calls on your Mac.",
   lead:
-    "Stay with Granola if you want AI notes built from what you type during the call, calendar prep, templates, team sharing and apps for Windows, iPhone and Android; its Basic plan is free but shows only the last 30 days of notes. Switch to VoiceToText if the audio should be transcribed on your Mac rather than by a cloud provider, or you don’t want an account: it is free and keeps every recording until you delete it. It runs on a Mac, with a free iPhone app for recording in the room, has no live notes, calendar or sharing, and sends text to OpenAI only when you ask for a summary.",
+    "Stay with Granola if you want AI notes built from what you type during the call, calendar prep, templates, team sharing and apps for Windows, iPhone and Android; its Basic plan is free but shows only the last 30 days of notes. Switch to VoiceToText if the audio should be transcribed on your Mac rather than by a cloud provider, or you don’t want an account: it is free and keeps every recording until you delete it. It runs on a Mac, with a free iPhone app for recording in the room, has no live notes, calendar or sharing, and sends text to OpenAI only when you use an AI feature, such as a summary.",
   heroPoints: [
     `Sources checked ${GRANOLA_CHECKED}`,
     "Granola’s wins listed first",
@@ -68,7 +68,6 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
     </>
   ),
   atAGlance: {
-    title: "At a glance, as of November 2026.",
     caption: `VoiceToText ${APP_VERSION} compared with Granola’s official pages, checked ${GRANOLA_CHECKED}. Plans and features can change.`,
     columns: ["VoiceToText", "Granola"],
     rows: [
@@ -114,7 +113,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
       {
         label: "Calendar and sharing",
         cells: [
-          "None. You start and stop recording; copy text to share it.",
+          "No calendar or shared folders. Copy the text, or export it as Markdown or plain text.",
           "Google and Microsoft calendars; shared folders and Slack on every plan.",
         ],
       },
@@ -203,8 +202,9 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
           body: (
             <>
               The default model, Parakeet TDT v3, runs on the Mac after a one-time download, so the audio stays
-              there. You can set a separate model just for conversations. Only the cloud model GPT-4o Transcribe
-              Diarize adds speaker labels, and it sends the audio to OpenAI with your key.{" "}
+              there. You can set a separate model just for conversations. Speaker labels come only from
+              GPT-4o Transcribe Diarize, a cloud model you can run on a saved recording with your OpenAI key until
+              OpenAI closes it on February 26, 2027.{" "}
               <Link href="/offline-speech-to-text-mac">What “offline” covers</Link>.
             </>
           ),
@@ -250,12 +250,13 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
         </>,
         <>
           The AI step is where text leaves the Mac. Summary, Action Items and custom prompts send the transcript
-          text, including any speaker names you added, to OpenAI with your key. If a conversation must stay on
-          the Mac entirely, keep a local model and skip those tabs.
+          text, including any speaker names you added, to OpenAI with your key. Ask History sends your question
+          and a few short excerpts from the recordings that match it. If a conversation must stay on the Mac
+          entirely, keep a local model and don’t use those features.
         </>,
       ],
       note:
-        "Local doesn’t mean invisible. Recordings stay in your history until you delete them, and anyone using your Mac account can open them. Dictations are the exception: past your latest 200, the oldest are removed automatically unless you starred them or added a summary or action items.",
+        "Local doesn’t mean invisible. Recordings stay in your history until you delete them, and anyone using your Mac account can open them. Dictations are the exception: past your latest 200, the audio is removed and only the text of up to 1,000 more is kept, unless you starred them or added a summary or action items.",
     },
     {
       id: "give-up",
@@ -268,24 +269,24 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
             "There is no notepad and no live transcript for conversations. The text appears after you press Stop & Transcribe, and recording can’t be paused.",
         },
         {
-          title: "No calendar or meeting detection",
+          title: "No calendar, and no recording by itself",
           body:
-            "VoiceToText doesn’t know when a meeting starts. You start and stop recording yourself from the app, the menu bar, or your Conversation shortcut.",
+            `Nothing records until you start it. Turn on “${APP_LABELS.suggestRecording}” (it is off by default), and VoiceToText offers to record when Zoom, Teams, FaceTime, Webex, Slack, Discord or a browser starts using the microphone, and offers to stop when the call ends. It doesn’t read your calendar.`,
         },
         {
-          title: "No templates, no cross-meeting chat",
+          title: "No templates, no AI chat",
           body:
-            "Custom prompts are instructions you type; recent ones are remembered, but there’s no template library. Each insight covers one recording.",
+            "Custom prompts are instructions you type; recent ones are remembered, but there’s no template library. Ask History answers one question at a time from short excerpts of your recordings. It isn’t a chat.",
         },
         {
           title: "No sharing or integrations",
           body:
-            "No shared folders, team workspace, Slack or Notion. Getting text out means copying it; action items copy as a Markdown checklist. There are no export files.",
+            "No shared folders, team workspace, Slack or Notion. You can copy a transcript or export it as Markdown, plain text or audio, then share the file yourself. Action items copy as a Markdown checklist.",
         },
         {
           title: "Summaries need your OpenAI key",
           body:
-            "There is no built-in or local AI model for summaries. OpenAI bills your account for each run, and speaker labels likewise need an OpenAI cloud model.",
+            "There is no built-in or local AI model for summaries. OpenAI bills your account for each run, and speaker labels likewise need an OpenAI cloud model, which closes on February 26, 2027.",
         },
         {
           title: "Mac and iPhone, nothing else",
@@ -352,12 +353,12 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
     {
       question: "Can VoiceToText connect to my calendar or detect meetings?",
       answer:
-        "No. You start recording from the Conversations pane, the menu bar, or an optional Conversation shortcut, and stop it the same way.",
+        `It has no calendar connection, but it can notice a call. Turn on “${APP_LABELS.suggestRecording}” in Conversations → Recording Options (it is off by default), and a card offers to record when Zoom, Teams, FaceTime, Webex, Slack, Discord or a browser starts using the microphone. Nothing records until you click Record. When the call ends, another card offers to stop; if nobody answers and it stays quiet for a minute, the recording stops and is transcribed. You can also start and stop from the Conversations pane, the menu bar, or an optional Conversation shortcut.`,
     },
     {
       question: "Can VoiceToText label who said what?",
       answer:
-        "Only with the cloud model GPT-4o Transcribe Diarize, which needs your OpenAI key and sends the audio to OpenAI. It labels Speaker 1, Speaker 2 and so on, and you can rename them with Name speakers. Local models produce one unlabeled transcript.",
+        "Only by transcribing a saved recording again with the cloud model GPT-4o Transcribe Diarize, which needs your OpenAI key and sends the audio to OpenAI. OpenAI closes that model on February 26, 2027. It labels Speaker 1, Speaker 2 and so on, and Name Speakers… lets you rename them. Local models produce one unlabeled transcript.",
     },
     {
       question: "Is there a secure Granola alternative that keeps the audio on my Mac?",
@@ -460,7 +461,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
   readingTime: "9 min",
   h1: "A free MacWhisper alternative for dictation and calls.",
   lead:
-    "Stay with MacWhisper if your work starts with recorded files: even its free version exports .srt and .vtt subtitles, and the one-time Pro license adds batch runs, watched folders, speaker recognition and Word, PDF and Markdown exports. Switch to VoiceToText if you mostly talk into apps or record calls: it is free with no Pro tier or account, transcribes on your Mac by default, and includes the meeting recording that MacWhisper lists under Pro. VoiceToText has no subtitles, export files or batch mode, so file-heavy work is still MacWhisper’s job.",
+    "Stay with MacWhisper if your work starts with recorded files: even its free version exports .srt and .vtt subtitles, and the one-time Pro license adds batch runs, watched folders, speaker recognition and Word, PDF and Markdown exports. Switch to VoiceToText if you mostly talk into apps or record calls: it is free with no Pro tier or account, transcribes on your Mac by default, and includes the meeting recording that MacWhisper lists under Pro. VoiceToText exports transcripts only as Markdown or plain text, with no subtitles or batch mode, so file-heavy work is still MacWhisper’s job.",
   heroPoints: [
     `Sources checked ${MACWHISPER_CHECKED}`,
     "MacWhisper’s wins listed first",
@@ -483,11 +484,10 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
       need editing, subtitles, many export formats, batch runs or speaker labels on your Mac. Much of that is
       in Pro, a one-time purchase. Choose VoiceToText if you mostly talk into apps and want a review step
       before the text lands, plus free meeting capture with AI summaries on your own OpenAI key. It
-      transcribes one file at a time and only copies text out.
+      transcribes one file at a time and exports Markdown or plain text, not subtitles.
     </>
   ),
   atAGlance: {
-    title: "At a glance, as of November 2026.",
     caption: `VoiceToText ${APP_VERSION} compared with MacWhisper’s official pages, checked ${MACWHISPER_CHECKED}. Features by tier can change.`,
     columns: ["VoiceToText", "MacWhisper"],
     rows: [
@@ -529,14 +529,14 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
       {
         label: "Export",
         cells: [
-          "Copy to the clipboard only. No subtitles, timestamps or files.",
+          "Markdown, plain text or the audio, free. No subtitles, timestamps, Word or PDF.",
           "Free: .srt, .vtt and .txt. Pro adds .md, .pdf, .html, .docx and more.",
         ],
       },
       {
         label: "Speaker labels",
         cells: [
-          "Only with the cloud model GPT-4o Transcribe Diarize and your OpenAI key.",
+          "Only on a saved recording, with the cloud model GPT-4o Transcribe Diarize and your OpenAI key, until February 26, 2027.",
           "Pro: on-device speaker recognition on M-series Macs, or through ElevenLabs and Deepgram.",
         ],
       },
@@ -626,7 +626,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "One searchable history",
           body:
-            "Dictations, recorded calls and imported files land in one local history. Search covers transcripts, summaries, action items and speaker names, and you can re-transcribe any recording with another model while keeping each version.",
+            "Dictations, recorded calls and imported files land in one local history. Search covers transcripts, summaries, action items and speaker names, and you can re-transcribe any recording that still has its audio with another model while keeping each version.",
         },
       ],
     },
@@ -675,9 +675,9 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
       title: "Know the gaps before you switch.",
       cards: [
         {
-          title: "No exports, subtitles or timestamps",
+          title: "No subtitles, timestamps or Word files",
           body:
-            "Transcripts are plain text you copy to the clipboard. There are no .srt, .vtt, .docx or other files, and no timecodes.",
+            "Export saves a transcript as Markdown or plain text, or the recording’s audio. There is no .srt, .vtt, .docx or .pdf, and no timecodes.",
         },
         {
           title: "One file at a time",
@@ -687,7 +687,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "No transcript editor",
           body:
-            "You can select and copy text but not edit it inside the app. Playback is play and stop only, with no seeking or speed control.",
+            "You can select, copy and export text but not edit it inside the app. History plays a recording with a waveform you can click or drag, 15-second skips and speeds from 0.75× to 3×, but playback isn’t synced to the text.",
         },
         {
           title: "The default model can’t be set to one language",
@@ -703,7 +703,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "Speaker labels need the cloud",
           body:
-            "Only GPT-4o Transcribe Diarize separates speakers, using your OpenAI key and sending the audio to OpenAI. Local models return one unlabeled block.",
+            "Only GPT-4o Transcribe Diarize separates speakers. You can run it on a saved recording, using your OpenAI key and sending the audio to OpenAI, until OpenAI closes it on February 26, 2027. Local models return unlabeled text.",
         },
         {
           title: "Mac first",
@@ -749,7 +749,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
   faq: [
     {
       question: "Is VoiceToText a free MacWhisper alternative?",
-      answer: `For dictation, meeting capture and single-file transcription, yes. VoiceToText is free with no paid tier or account, and all ${MODEL_COUNT} models are available. It doesn't replace MacWhisper for exports, subtitles, batch transcription or transcript editing.`,
+      answer: `For dictation, meeting capture and single-file transcription, yes. VoiceToText is free with no paid tier or account, and all ${MODEL_COUNT} models are available. It doesn't replace MacWhisper for subtitles, Word or PDF exports, batch transcription or transcript editing.`,
     },
     {
       question: "What are the best MacWhisper alternatives?",
@@ -764,7 +764,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
     {
       question: "Can VoiceToText export SRT or VTT subtitles?",
       answer:
-        "No. VoiceToText transcripts are plain text without timestamps, and you get them out by copying to the clipboard. MacWhisper exports .srt and .vtt subtitles in its free version.",
+        "No. VoiceToText exports a transcript as Markdown or plain text, without timestamps, so it can't make subtitles. MacWhisper exports .srt and .vtt subtitles in its free version.",
     },
     {
       question: "Does VoiceToText use Whisper like MacWhisper?",

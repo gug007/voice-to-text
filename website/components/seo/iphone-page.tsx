@@ -163,7 +163,7 @@ const IPHONE_VS_MAC: ComparisonTable = {
     },
     {
       label: "Speaker labels",
-      cells: ["No", `With the cloud model ${DIARIZE_MODEL.name} on your own OpenAI key`],
+      cells: ["No", `When you transcribe a recording again with ${DIARIZE_MODEL.name} on your own OpenAI key, until February 26, 2027`],
     },
     { label: "Summary and action items", cells: ["Your own OpenAI key", "Your own OpenAI key"] },
   ],

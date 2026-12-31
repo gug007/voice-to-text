@@ -136,7 +136,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "Search everything you said",
           body:
-            "History keeps dictations, meetings and imports on the Mac with their audio. Search covers transcripts, summaries, action items and speaker names, and any recording can be regenerated with another model.",
+            "History keeps meetings and imports on the Mac with their audio, your latest 200 dictations with theirs, and up to 1,000 older dictations as text. Search covers transcripts, summaries, action items and speaker names, and any recording that still has its audio can be regenerated with another model.",
         },
         {
           title: "Scriptable",
@@ -164,8 +164,8 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
           raw result, you may prefer the simpler boundary.
         </>,
         <>
-          Public source is valuable for inspection, but visibility alone does not grant permission to modify
-          or redistribute, and it is not a support contract or a security certification. Check the
+          Public source is valuable for inspection, and the MIT license lets you modify and
+          redistribute it, but it is not a support contract or a security certification. Check the
           repository, its maintenance and release cadence, and the support your organization expects.
         </>,
       ],
@@ -288,7 +288,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
       {
         label: "Cloud transcription",
         cells: [
-          `${countWord(cloudModels().length)} optional ${CLOUD_PROVIDERS_AND} models on your own key, including live text and speaker labels.`,
+          `${countWord(cloudModels().length)} optional ${CLOUD_PROVIDERS_AND} models on your own key, including live text.`,
           "Pro includes cloud models such as Scribe V2 and Nova 3, and lets you add your own AI API keys.",
         ],
       },
@@ -610,7 +610,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
         {
           title: "A history you can search",
           body:
-            "Dictations, meetings and imported files stay on the Mac with their audio. Search covers transcripts, summaries, action items and speaker names; you can regenerate any recording with another model.",
+            "Meetings and imported files stay on the Mac with their audio, as do your latest 200 dictations; up to 1,000 older dictations stay as text. Search covers transcripts, summaries, action items and speaker names; you can regenerate any recording that still has its audio with another model.",
         },
         {
           title: "Inspectable implementation",
@@ -637,9 +637,9 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
           HUD.
         </>,
         <>
-          VoiceToText’s speaker labels also come only from a cloud model (GPT-4o Transcribe Diarize), and
-          names are yours to type, where Flow’s Notetaker names speakers from calendar and context. VoiceToText
-          costs nothing, but local models use disk space and processing power, and there is no commercial
+          VoiceToText’s speaker labels also come only from a cloud model (GPT-4o Transcribe Diarize), run on a
+          saved recording until OpenAI closes it on February 26, 2027, and names are yours to type, where Flow’s
+          Notetaker names speakers from calendar and context. VoiceToText costs nothing, but local models use disk space and processing power, and there is no commercial
           support agreement.
         </>,
       ],
@@ -652,7 +652,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
         {
           title: "Must audio stay on-device?",
           body:
-            "Use VoiceToText with a local model. Check Settings → Models and the Conversations transcription model, and skip AI actions and summaries for that session, since they send transcript text to OpenAI.",
+            "Use VoiceToText with a local model. Check Settings → Models and the Conversations transcription model, and skip AI actions, AI summaries and Ask History for that session, since they send transcript text to OpenAI.",
         },
         {
           title: "Need cross-platform continuity?",
@@ -728,7 +728,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
       {
         label: "Meetings and notes",
         cells: [
-          "Conversations: mic + system audio, file import, speaker labels via a cloud model, AI summaries, action items and custom prompts, searchable local history.",
+          "Conversations: mic + system audio, file import, speaker labels via a cloud model until February 26, 2027, AI summaries, action items and custom prompts, searchable local history.",
           "Notetaker on Mac and Windows: on-device capture without a visible bot, cloud transcripts with speaker names, summaries, action items and cross-meeting search.",
         ],
       },

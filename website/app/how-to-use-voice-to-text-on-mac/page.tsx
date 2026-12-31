@@ -250,8 +250,8 @@ const STEPS: GuideStep[] = [
     body: (
       <p>
         Microphone lets the app hear you. Accessibility lets it start recording from the global shortcut and
-        paste the finished text where your cursor is; macOS asks for it the first time you dictate. You can
-        revoke either permission in System Settings.
+        paste the finished text where your cursor is; the app’s setup asks for it right after the microphone. You
+        can revoke either permission in System Settings.
       </p>
     ),
   },
@@ -270,9 +270,9 @@ const STEPS: GuideStep[] = [
       <p>
         A small floating card appears with a live level meter and a timer, without taking focus from your
         app. Press the shortcut again or click Finish when you’re done, or press <Key glyph="Esc" name="Escape" />{" "}
-        to throw the take away. If the model is still downloading or loading, the card shows its progress
+        to throw the take away. If the model is still downloading, the card shows its progress
         first. By default it’s a pill with round ✕ and ✓ buttons for Cancel and Finish; Settings →
-        General → Recording HUD makes it Medium or Large.
+        General → Dictation HUD makes it Medium or Large.
       </p>
     ),
   },
@@ -415,7 +415,7 @@ const CHOICES: Choice[] = [
       <>
         {BUILT_IN_ACTIONS.length} built-in actions ({BUILT_IN_ACTIONS.join(", ")}) plus your own, each a name and
         an instruction. All are off by default: turn them on in Settings → Actions and add an OpenAI key in
-        Cloud. They run from the review panel, so keep Review before pasting on to use them. Running one sends
+        Models. They run from the review panel, so keep Review before pasting on to use them. Running one sends
         the transcript text to OpenAI (<code>{AI_TEXT_MODEL}</code>), billed to your key.
       </>
     ),
@@ -449,8 +449,9 @@ const CHOICES: Choice[] = [
     body: (
       <>
         Each dictation is saved on this Mac with its audio and transcript. In History you can search
-        transcripts, star favorites, play audio back, and re-transcribe with another model. Turn off Save
-        recordings to stop keeping dictations. History keeps your newest 200 dictations; favorites, meetings and
+        transcripts, star favorites, play audio back, and re-transcribe with another model. Turn off Save New
+        Dictations in History’s ⋯ menu to stop keeping dictations. History keeps the audio of your newest 200
+        dictations and the text of up to 1,000 older ones; favorites, meetings and
         recordings with a summary or action items are never removed automatically.
       </>
     ),
@@ -462,7 +463,7 @@ const CHOICES: Choice[] = [
       <>
         The Models pane lists all {MODEL_CATALOG.length} models, {LOCAL.length} on your Mac and {CLOUD.length} in
         the cloud, with a 1–10 quality score based on published third-party word error rates and the hourly
-        price of each cloud model. Filter by On this Mac or Cloud and sort by quality.
+        price of each cloud model. Filter by On this Mac or Cloud, and sort by accuracy or speed.
       </>
     ),
   },
@@ -479,7 +480,7 @@ const TROUBLESHOOTING: { title: string; body: ReactNode }[] = [
   },
   {
     title: "Nothing was pasted",
-    body: "Click into a text field first and check that Accessibility is enabled. The text arrives as a paste, so fields that block pasting, such as some password fields, won’t receive it. Unless you turned off Save recordings, the transcript is still in History, where you can copy it.",
+    body: "Click into a text field first and check that Accessibility is enabled. The text arrives as a paste, so fields that block pasting, such as some password fields, won’t receive it. Unless you turned off Save New Dictations, the transcript is still in History, where you can copy it.",
   },
   {
     title: "The model is still downloading",
@@ -503,11 +504,11 @@ const TROUBLESHOOTING: { title: string; body: ReactNode }[] = [
   },
   {
     title: "Transcription failed",
-    body: "The failure card keeps your audio. Retry runs the same recording again. If a cloud model has no key, Add API Key opens Settings → Cloud; for a permission problem, Open Settings takes you to the right place.",
+    body: "The failure card keeps your audio. Retry runs the same recording again. If a cloud model has no key, Add API Key opens Settings → Models; for a permission problem, Open Settings takes you to the right place.",
   },
   {
     title: "“Recording too short” or “No speech detected”",
-    body: "Takes under half a second, or with no speech in them, are dropped so the model doesn’t invent text. Watch the level meter on the recording card: if it barely moves, check which microphone is chosen in Settings → General → Microphone.",
+    body: "Takes under half a second aren’t transcribed. If the app hears no speech, it stops there so the model can’t invent text, but it keeps the audio: if you did speak, click Transcribe Anyway. Watch the level meter on the recording card: if it barely moves, check which microphone is chosen in Settings → General → Microphone.",
   },
 ];
 

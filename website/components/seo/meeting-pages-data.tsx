@@ -166,7 +166,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         },
         {
           title: "Check the transcription model",
-          body: `In Settings → Conversations, Transcription model is “Same as dictation” by default, which keeps on-device ${DEFAULT_MODEL.name}. Pick ${DIARIZE_MODEL.name} instead only if you want speaker labels and accept sending the audio to OpenAI.`,
+          body: `In Settings → Conversations, Transcription model is “Same as dictation” by default, which keeps on-device ${DEFAULT_MODEL.name}. For speaker labels, use ${APP_LABELS.transcribeAgain} on the saved recording and pick ${DIARIZE_MODEL.name}, which sends the audio to OpenAI and closes on February 26, 2027.`,
         },
         {
           title: "Start just before the call",
@@ -176,7 +176,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         {
           title: "Join and talk as usual",
           body:
-            "Join from Zoom, Meet, Teams or any other app. The Recording HUD at the top of the screen shows the clock, a level meter and Stop & Transcribe. Drag it aside, or set it to Small, Medium, Large or Off in Settings → Conversations.",
+            "Join from Zoom, Meet, Teams or any other app. The recording HUD at the top of the screen shows the clock, a level meter and two Stop buttons. Drag it aside, or set Conversation HUD to Small, Medium, Large or Off in Conversations → Recording Options.",
         },
         {
           title: "Stop & Transcribe",
@@ -203,7 +203,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         </>,
         <>
           Nothing joins the call and VoiceToText sends no notice, so the other people are not told that you are
-          recording. If you share your screen, they may see the floating Recording HUD: the app asks macOS to
+          recording. If you share your screen, they may see the floating Conversation HUD: the app asks macOS to
           keep it out of screen shares, but macOS doesn’t always do so.
         </>,
       ],
@@ -232,7 +232,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         {
           title: "Notes during the call",
           body:
-            "There is no live transcript and no notepad; the text arrives after you stop. There is no calendar or meeting detection either, so you start and stop recording yourself.",
+            "There is no live transcript and no notepad; the text arrives after you stop. There is no calendar connection either. VoiceToText can offer to record when a call starts, if you turn that on, but you click Record.",
         },
         {
           title: "Calls have to be on your Mac",
@@ -258,7 +258,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         label: "What others see in the call",
         cells: [
           "An extra name in the participant list.",
-          "Nothing. If you share your screen, possibly the Recording HUD.",
+          "Nothing. If you share your screen, possibly the Conversation HUD.",
         ],
       },
       {
@@ -318,7 +318,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
     {
       question: "Will the other participants know I'm recording?",
       answer:
-        "Not from VoiceToText. Nothing joins the call and the app sends no notice. If you share your screen, they may see the Recording HUD, which macOS doesn't always keep out of a share. Since nobody is told automatically, tell them yourself; some places require everyone's consent to record a call.",
+        "Not from VoiceToText. Nothing joins the call and the app sends no notice. If you share your screen, they may see the Conversation HUD, which macOS doesn't always keep out of a share. Since nobody is told automatically, tell them yourself; some places require everyone's consent to record a call.",
     },
     {
       question: "Does it work with headphones or AirPods?",
@@ -332,7 +332,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
     },
     {
       question: "Can it tell who said what?",
-      answer: `Only with the optional cloud model ${DIARIZE_MODEL.name}, which needs your OpenAI API key and sends the audio to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)}. It labels Speaker 1, Speaker 2 and so on, and Name speakers replaces the labels with names. Local models give one transcript without speaker labels.`,
+      answer: `Only by transcribing a saved recording again with the optional cloud model ${DIARIZE_MODEL.name}, until OpenAI closes it on February 26, 2027. It needs your OpenAI API key and sends the audio to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)}. It labels Speaker 1, Speaker 2 and so on, and ${APP_LABELS.nameSpeakers} replaces the labels with names. Local models give one transcript without speaker labels.`,
     },
     {
       question: "Is it free?",
@@ -417,11 +417,11 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
   atAGlance: {
     title: "What’s free, and what can cost money.",
     caption:
-      "VoiceToText’s features and the optional cloud ones. Cloud prices are the providers’ list prices as the app’s Models pane shows them.",
+      "VoiceToText’s features and the optional cloud ones. Cloud prices are the providers’ list prices.",
     rowHeader: "Feature",
     columns: ["Cost", "Runs on"],
     rows: [
-      { label: "Recording your mic and the call", cells: ["Free, no time limit", "Your Mac"] },
+      { label: "Recording your mic and the call", cells: ["Free, no minute cap", "Your Mac"] },
       {
         label: "Transcription with a local model",
         cells: ["Free", "Your Mac, offline once the model has downloaded"],
@@ -451,7 +451,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         {
           title: "Recording",
           body:
-            "Your microphone and the Mac’s system audio, mixed into one recording, from Zoom, Google Meet, Teams, FaceTime or any app that plays sound. No bot joins, and nothing limits how long or how often you record.",
+            "Your microphone and the Mac’s system audio, mixed into one recording, from Zoom, Google Meet, Teams, FaceTime or any app that plays sound. No bot joins, and there is no cap on minutes or meetings; one recording can run up to 37 hours.",
         },
         {
           title: "On-device transcription",
@@ -484,7 +484,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
       eyebrow: "Optional, on your own key",
       title: "What can cost money, and who sends the bill.",
       intro:
-        "VoiceToText has no payment system. When a feature needs a cloud provider, you add your own API key in the app’s Cloud pane, and that provider bills your account at its own list price.",
+        "VoiceToText has no payment system. When a feature needs a cloud provider, you add your own API key in the app’s Models pane, and that provider bills your account at its own list price.",
       paragraphs: [
         <>
           <strong>Cloud transcription.</strong> For a difficult recording, you can transcribe a conversation with
@@ -494,7 +494,8 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         </>,
         <>
           <strong>Speaker labels.</strong> Only {DIARIZE_MODEL.name} labels who said what (Speaker 1, Speaker 2
-          and so on), at {pricePerHour(DIARIZE_MODEL)} of audio. At that rate a 30-minute call costs about{" "}
+          and so on), at {pricePerHour(DIARIZE_MODEL)} of audio. You pick it with {APP_LABELS.transcribeAgain} on a
+          saved recording, until OpenAI closes it on February 26, 2027. A 30-minute call costs about{" "}
           {DIARIZE_HALF_HOUR}. Local models are free but return one transcript without labels.
         </>,
         <>
@@ -531,7 +532,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
       ],
       note: (
         <>
-          Updates are free too. The app checks GitHub Releases and offers Install Update, Later or Skip This
+          Updates are free too. The app checks GitHub Releases and offers Install, Later or Skip This
           Version, so nothing installs without you.
         </>
       ),
@@ -575,12 +576,12 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
           body: "The text is made after you press Stop & Transcribe, not during the call. Recording can’t be paused.",
         },
         {
-          title: "No meeting detection or calendar",
-          body: "VoiceToText doesn’t know when a meeting starts. You start and stop recording yourself.",
+          title: "No calendar, no recording by itself",
+          body: `Turn on “${APP_LABELS.suggestRecording}” (it is off by default), and VoiceToText offers to record a call when it starts and to stop when it ends. Nothing records until you start it, and it doesn’t read your calendar.`,
         },
         {
-          title: "No export files",
-          body: "Getting text out means copying it; action items copy as a Markdown checklist. There is no sharing or team workspace.",
+          title: "No Word, PDF or team sharing",
+          body: "Export saves a recording as Markdown, plain text or audio, and action items copy as a Markdown checklist. There is no DOCX, PDF or subtitle file, and no team workspace.",
         },
         {
           title: "Summaries need an OpenAI key",
@@ -617,11 +618,11 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
     },
     {
       question: "Is there a limit on how long or how often I can record?",
-      answer: `No. VoiceToText doesn't meter minutes or meetings. The practical limit is disk space: a conversation is saved as 16 kHz mono audio, about ${RECORDING_MB_PER_HOUR} MB per hour, and stays in History until you delete it.`,
+      answer: `VoiceToText doesn't meter minutes or meetings, so record as often as you like. One recording can run up to 37 hours, then it stops and is saved. The practical limit is disk space: a conversation is saved as 16 kHz mono audio, about ${RECORDING_MB_PER_HOUR} MB per hour, and stays in History until you delete it.`,
     },
     {
       question: "How much do speaker labels cost?",
-      answer: `Speaker labels come only from ${DIARIZE_MODEL.name}, which sends the audio to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)} of audio, billed to your OpenAI key. A 30-minute call costs about ${DIARIZE_HALF_HOUR} at that rate. Local models are free but don't label speakers.`,
+      answer: `Speaker labels come only from transcribing a saved recording again with ${DIARIZE_MODEL.name}, until OpenAI closes that model on February 26, 2027. It sends the audio to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)} of audio, billed to your OpenAI key. A 30-minute call costs about ${DIARIZE_HALF_HOUR} at that rate. Local models are free but don't label speakers.`,
     },
     {
       question: "What do cloud transcription models cost?",

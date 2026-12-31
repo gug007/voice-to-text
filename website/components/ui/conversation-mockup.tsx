@@ -51,7 +51,7 @@ const ACTION_ITEMS: ActionItem[] = [
 
 const SIDEBAR: ReadonlyArray<{ group: string; items: string[] }> = [
   { group: "Dictate", items: ["General", "Conversations", "History"] },
-  { group: "Configure", items: ["Shortcut", "Models", "Actions", "Cloud", "Updates"] },
+  { group: "Configure", items: ["Shortcut", "Models", "Actions", "Corrections", "iPhone", "Updates"] },
 ];
 
 function itemsCaption(done: boolean[]): string {

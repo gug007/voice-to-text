@@ -1,4 +1,11 @@
-import { AI_TEXT_MODEL, APP_LABELS, MICROPHONE_SETTING, MODEL_CATALOG, type ModelFact } from "./app-facts";
+import {
+  AI_TEXT_MODEL,
+  APP_LABELS,
+  DIARIZE_MODEL,
+  MICROPHONE_SETTING,
+  MODEL_CATALOG,
+  type ModelFact,
+} from "./app-facts";
 import { SITE_URL } from "./constants";
 import { page } from "./pages";
 import { PERSON_ID, SOFTWARE_ID, WEBSITE_ID, type FaqEntry } from "./seo-ids";
@@ -12,13 +19,7 @@ export const MEETING_UPDATED = page(MEETING_PATH).modified;
 
 /* ---------- Facts the meeting pages share ---------- */
 
-function requireModel(model: ModelFact | undefined, what: string): ModelFact {
-  if (!model) throw new Error(`MODEL_CATALOG has no ${what}`);
-  return model;
-}
-
-/** The one model that labels speakers (GPT-4o Transcribe Diarize). */
-export const DIARIZE_MODEL = requireModel(MODEL_CATALOG.find((m) => m.diarize), "diarizing model");
+export { DIARIZE_MODEL };
 
 /** Cloud models that can transcribe a conversation or an imported file (live models can't). */
 export const CONVERSATION_CLOUD_MODELS: readonly ModelFact[] = MODEL_CATALOG.filter(
@@ -48,10 +49,10 @@ export const LOCAL_WHISPER_LANGUAGES = localWhisperLanguages[0];
 export const RECORDING_MB_PER_HOUR = Math.round((16_000 * 2 * 3600) / 1_000_000);
 
 /**
- * A saved recording can be regenerated with every catalog model except the
- * live ones (Settings/RecordingRow.swift, `regenerateModelSections`).
+ * A saved recording can be transcribed again with every offered model except the live ones, and with
+ * the speaker-label model until OpenAI closes it (Settings/RecordingRow.swift, `regenerateModelSections`).
  */
-export const REGENERATE_MODEL_COUNT = MODEL_CATALOG.filter((m) => !m.live).length;
+export const REGENERATE_MODEL_COUNT = [...MODEL_CATALOG, DIARIZE_MODEL].filter((m) => !m.live).length;
 
 /** "$0.36 per hour", for prose. */
 export function pricePerHour(model: Pick<ModelFact, "pricePerHourUSD">): string {
@@ -78,7 +79,7 @@ export const meetingFaqEntries: FaqEntry[] = [
   {
     question: "Will other people see a bot or get notified that I'm recording?",
     answer:
-      "No bot or extra participant appears, and VoiceToText doesn't notify anyone: it records on your Mac without touching the call. If you share your screen, others may see the small Recording HUD; you can turn it off in Settings → Conversations. Because nobody is told automatically, telling people is up to you. Recording laws differ between countries and states, and some require everyone's consent, so say that you're recording and follow the rules that apply to you and your workplace.",
+      "No bot or extra participant appears, and VoiceToText doesn't notify anyone: it records on your Mac without touching the call. If you share your screen, others may see the small floating card with the clock; you can turn it off in Conversations → Recording Options → Conversation HUD. Because nobody is told automatically, telling people is up to you. Recording laws differ between countries and states, and some require everyone's consent, so say that you're recording and follow the rules that apply to you and your workplace.",
   },
   {
     question: "Is meeting recording private, and which permissions does it need?",
@@ -87,20 +88,20 @@ export const meetingFaqEntries: FaqEntry[] = [
   },
   {
     question: "Can VoiceToText identify and label different speakers?",
-    answer: `Yes, with the optional cloud model ${DIARIZE_MODEL.name} and your OpenAI API key. Choose it as the Transcription model in Conversations, or regenerate an existing recording with it. The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on. Use Name speakers to replace the labels with real names; giving two labels the same name merges their turns. The audio is sent to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)}, billed to your key. Local Parakeet and Whisper models do not separate speakers.`,
+    answer: `Yes, with the optional cloud model ${DIARIZE_MODEL.name} and your OpenAI API key. Pick it under ${APP_LABELS.transcribeAgain} in a saved recording's ⋯ menu, until OpenAI closes it on February 26, 2027. The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on. Name Speakers… in the recording's ⋯ menu replaces the labels with real names; giving two labels the same name merges their turns. The audio is sent to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)}, billed to your key. Local Parakeet and Whisper models do not separate speakers.`,
   },
   {
     question: "Can it summarize meetings and pull out action items?",
-    answer: `Yes, once you add an OpenAI API key. From the sparkles menu on any recording you can generate a Summary, an Action Items checklist, or up to three results from your own prompt, such as meeting minutes or a follow-up email. Each action item is a task, with an owner and a due date only when someone actually said them; tick items off and copy the list as a Markdown checklist. These run on OpenAI's ${AI_TEXT_MODEL} with your key and send the transcript text, including speaker names, to OpenAI. Transcription itself can still happen on your Mac.`,
+    answer: `Yes, once you add an OpenAI API key. The ⋯ menu on any recording has Summarize, Find Action Items, and Ask AI…, which runs your own instruction, such as meeting minutes or a follow-up email, and keeps up to three results. Each action item is a task, with an owner and a due date only when someone actually said them; tick items off and copy the list as a Markdown checklist. These run on OpenAI's ${AI_TEXT_MODEL} with your key and send the transcript text, including speaker names, to OpenAI. Transcription itself can still happen on your Mac.`,
   },
   {
     question: "How do I start recording, and which microphone does it use?",
-    answer: `Click ${APP_LABELS.startConversation} in the Conversations pane or the menu bar, or press your Conversation shortcut in any app (set one in Settings → Shortcut; there is no default key). Press Stop & Transcribe, or the shortcut again, to finish; Cancel deletes the recording without a transcript. There is no pause, and VoiceToText doesn't detect meetings or start recording by itself. ${MICROPHONE_SETTING}`,
+    answer: `Click ${APP_LABELS.startConversation} in the Conversations pane or the menu bar, or press your Conversation shortcut in any app (set one in Settings → Shortcut; there is no default key). Press Stop & Transcribe, or the shortcut again, to finish. Stop & Save keeps the audio without a transcript, and Discard in the Conversations pane throws the recording away, with 10 seconds to undo. There is no pause, and no recording starts by itself. VoiceToText can suggest recording when a call starts, and offer to stop when it ends; both are off until you turn on “Suggest recording when a call starts” in Conversations → Recording Options. ${MICROPHONE_SETTING}`,
   },
   {
     question: "Can I record voice notes or a solo recording without a call?",
     answer:
-      "Yes. Start a conversation recording with no call running and talk: it records your microphone, along with anything else the Mac is playing, and saves the audio and transcript in History. For a quick note you want typed into an app, use dictation instead: press ⌥Space, speak, review, and the text is pasted at your cursor. Search transcripts in History finds words across every recording, summary, and action item. Conversations stay until you delete them; History keeps your newest 200 dictations.",
+      "Yes. Start a conversation recording with no call running and talk: it records your microphone, along with anything else the Mac is playing, and saves the audio and transcript in History. For a quick note you want typed into an app, use dictation instead: press ⌥Space, speak, review, and the text is pasted at your cursor. Search transcripts in History finds words across every recording, summary, and action item. Conversations stay until you delete them; History keeps the audio of your newest 200 dictations and the text of up to 1,000 older ones.",
   },
   {
     question: "What happens with long meetings, or if the app crashes mid-recording?",

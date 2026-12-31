@@ -27,8 +27,10 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
       With Parakeet, the default model, transcription runs on your Mac and works with Wi-Fi off. The app
       download, the first model download and the update check need the internet. Whisper models also
       transcribe on your Mac and work with Wi-Fi off once downloaded. Audio
-      leaves the Mac only if you choose a cloud model from {CLOUD_PROVIDERS_OR}. Transcript text leaves the Mac
-      only if you run an AI action or generate an AI summary, and then it goes to OpenAI on your own key.
+      goes to a cloud provider only if you choose a cloud model from {CLOUD_PROVIDERS_OR}. Transcript text goes to
+      OpenAI, on your own key, only if you use an AI feature, such as an AI action, a summary or Ask History. If
+      you turn on Control from iPhone, which is off by default, your own iPhone can also read and play this Mac’s
+      conversations through Tailscale.
     </>
   ),
   sections: [
@@ -45,9 +47,9 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
           no first-party server and no analytics in the app.
         </>,
         <>
-          With a local model and no API keys, the app makes two kinds of connection. It fetches models from
+          With a local model, no API keys and Control from iPhone off, the app makes two kinds of connection. It fetches models from
           Hugging Face, and it checks GitHub Releases for a new version at launch and every 24 hours. An update
-          installs only when you click Install Update. Neither connection carries your audio or your
+          installs only when you choose to install it. Neither connection carries your audio or your
           transcripts.
         </>,
         <>
@@ -56,11 +58,12 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
           disk, and the app contacts Hugging Face only to download one.
         </>,
         <>
-          Everything else is opt-in and tied to a key you paste in. A cloud transcription model ({CLOUD_PROVIDERS_OR})
+          Every cloud feature is opt-in and tied to a key you paste in. A cloud transcription model ({CLOUD_PROVIDERS_OR})
           sends the audio to that provider, whether you use it for dictation, a meeting, a
           file import or a “{APP_LABELS.transcribeAgain}” pass in History. AI actions in the review panel and AI
-          summaries, action items or custom results on a recording send transcript text to OpenAI. Adding a
-          key also sends one verification request to that provider.
+          summaries, action items or custom results on a recording send transcript text to OpenAI; Ask History
+          sends your question and a few short excerpts. Adding a key also sends one
+          verification request to that provider.
         </>,
       ],
       note: (
@@ -99,7 +102,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
               In Settings → Conversations, the Transcription model is “Same as dictation” or another
               local model, because it controls meetings and file imports separately. When you transcribe a
               recording again, pick a local model from the “{APP_LABELS.transcribeAgain}” menu. For a strictly local session,
-              also skip AI actions and AI insights.
+              also skip AI actions, AI summaries and Ask History.
             </>
           ),
         },
@@ -127,7 +130,8 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
           For meetings, VoiceToText records your microphone and the Mac’s system audio together, with no bot
           joining the call; see <Link href="/meeting-recording">how meeting recording works</Link>. Local
           models don’t label speakers. Speaker labels come only from the cloud model GPT-4o Transcribe
-          Diarize, which is not an offline option. Local transcription keeps the recording on the machine,
+          Diarize, which is not an offline option. You pick it when you transcribe a saved recording again, until
+          OpenAI closes it on February 26, 2027. Local transcription keeps the recording on the machine,
           but consent obligations don’t go away: recording laws and workplace rules vary, so tell
           participants and follow the rules that apply to the call.
         </>,
@@ -164,7 +168,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
         {
           title: "Local is not anonymous",
           body:
-            "By default VoiceToText saves every dictation’s audio and transcript in History (~/Library/Application Support/VoiceToText/History). To stop saving dictations, turn off Save recordings in the History pane. Conversations and imports are always saved. History keeps your newest 200 dictations; favorites, conversations and recordings with a summary or action items stay until you delete them. Protect your user account, turn on FileVault, and delete sensitive recordings you no longer need.",
+            "By default VoiceToText saves every dictation’s audio and transcript in History (~/Library/Application Support/VoiceToText/History). To stop saving dictations, turn off Save New Dictations in History’s ⋯ menu; one that fails to transcribe is still kept, so you can try again. Conversations and imports are always saved. History keeps the audio of your newest 200 dictations and the text of up to 1,000 older ones; favorites, conversations and recordings with a summary or action items stay until you delete them. Protect your user account, turn on FileVault, and delete sensitive recordings you no longer need.",
         },
       ],
       note: (
@@ -233,12 +237,12 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
     {
       question: "What does VoiceToText connect to when it runs locally?",
       answer:
-        "With local models and no API keys, it downloads models from Hugging Face and checks GitHub Releases for updates at launch and every 24 hours. Updates install only when you confirm. The app has no account, analytics or first-party server.",
+        "With local models, no API keys and Control from iPhone off (the default), it downloads models from Hugging Face and checks GitHub Releases for updates at launch and every 24 hours. Updates install only when you confirm. The app has no account, analytics or first-party server.",
     },
     {
       question: "Are my dictations saved on the Mac?",
       answer:
-        "Yes, by default. Each dictation's audio and transcript is saved in History on your Mac. Turn off Save recordings in the History pane to stop saving dictations. Conversations and imported files are always saved. History keeps your newest 200 dictations; favorites, conversations and recordings with a summary or action items are never removed automatically.",
+        "Yes, by default. Each dictation's audio and transcript is saved in History on your Mac. Turn off Save New Dictations in History's ⋯ menu to stop saving them, except one that fails to transcribe. Conversations and imported files are always saved. History keeps the audio of your newest 200 dictations and the text of up to 1,000 older ones; favorites, conversations and recordings with a summary or action items are never removed automatically.",
     },
     {
       question: "Which languages work offline?",
@@ -248,7 +252,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
     {
       question: "Can I record meetings offline?",
       answer:
-        "Yes, with a local model. Conversations records your microphone and system audio and transcribes the recording on the Mac when you stop, using a local model. Speaker labels are the exception: they need the cloud model GPT-4o Transcribe Diarize.",
+        "Yes, with a local model. Conversations records your microphone and system audio and transcribes the recording on the Mac when you stop, using a local model. Speaker labels are the exception: they need the cloud model GPT-4o Transcribe Diarize, picked when you transcribe the saved recording again, and OpenAI closes it on February 26, 2027.",
     },
   ],
   sources: [
@@ -471,8 +475,8 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
             <>
               Press ⌥Space (the default), speak in full sentences, and let the model punctuate. VoiceToText
               has no voice commands: saying “comma” or “new line” types the word, unless you run the optional
-              Clean transcript or Fix grammar action. Built-in cleanup also puts a space after dots, so{" "}
-              <code>package.json</code> can come out as “package. Json”.
+              Clean transcript or Fix grammar action. Built-in cleanup adds no space after a dot, so{" "}
+              <code>package.json</code> stays as the model wrote it.
             </>
           ),
         },
@@ -630,7 +634,7 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
     {
       question: "Does my code or prompt leave the Mac?",
       answer:
-        "Not for transcription with a local model. Audio is sent out only if you pick a cloud model, and text only if you run an AI action. The tool you paste into may still be a cloud service with its own terms.",
+        "Not for transcription with a local model. Audio is sent out only if you pick a cloud model, and text only if you use an AI feature. The tool you paste into may still be a cloud service with its own terms.",
     },
   ],
   sources: [

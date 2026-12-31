@@ -20,11 +20,13 @@ struct ModelRetirementHarness {
     private static let diarize = "openai-gpt-4o-transcribe-diarize"
     private static let mini = "openai-gpt-4o-mini-transcribe"
     private static let whisper1 = "openai-whisper-1"
+    private static let scribe = "elevenlabs-scribe-v3"
     private static let ending: Set<String> = [fourO, fourOLive, diarize, mini, whisper1]
 
     static func main() throws {
         try theFiveModelsEndTogether()
         try everyReplacementStays()
+        try onlyAPickSendsConversationsToElevenLabs()
         try theDayTurnsAtTheSameMomentEverywhere()
         try everyPickMovesOnTheDay()
         try otherPicksAreLeftAlone()
@@ -33,6 +35,9 @@ struct ModelRetirementHarness {
         try theNoticeSurvivesARelaunch()
         try theLiveModelIsAskedAbout()
         try theCopySaysWhatChangesAndWhatItCosts()
+        try speakerLabelsAreOfferedNotSwitchedTo()
+        try conversationsThatFollowDictationCanKeepTheirLabels()
+        try onlyLostLabelsAreAskedAbout()
         try theAnnouncementFitsItsLine()
         print("Model retirement harness passed")
     }
@@ -78,6 +83,29 @@ struct ModelRetirementHarness {
         try expect(ModelCatalog.model(for: fourOLive)?.retirement?.liveReplacementID == live, "the live one names a live one")
         try expect(ModelCatalog.all.filter { $0.retirement?.endsSpeakerLabels == true }.map(\.id) == [diarize],
                    "speaker labels end with Diarize")
+        let labels = ModelCatalog.model(for: ModelCatalog.model(for: diarize)!.retirement!.speakerLabelsID!)
+        try expect(labels?.id == scribe && labels?.isOffered == true && labels?.isRealtime == false,
+                   "and are named on a model that stays and transcribes recordings")
+        try expect(labels?.hourlyPrice == "$0.20/hr" && labels?.backend.cloudProvider == .elevenLabs, "with a price and a key of its own")
+    }
+
+    /// The rule is the resolver's; which model it covers is the catalog's.
+    private static func onlyAPickSendsConversationsToElevenLabs() throws {
+        try expect(ModelCatalog.all.filter { !$0.standsInForLive }.map(\.id) == [scribe], "Scribe v3 alone must be picked")
+        let elevenLabs = ModelCatalog.all.filter { $0.backend.cloudProvider == .elevenLabs }
+        try expect(elevenLabs.map(\.id) == ["elevenlabs-scribe-v3-live", "elevenlabs-scribe-v2-realtime", scribe],
+                   "ElevenLabs' models, in this order: \(elevenLabs.map(\.id))")
+        for model in elevenLabs {
+            let resolution = ConversationModelResolver.resolve(
+                model.resolverCandidate,
+                catalog: ModelCatalog.all.map(\.resolverCandidate),
+                preferredBatchModelIDs: Dictionary(uniqueKeysWithValues: ModelCatalog.preferredConversationBatchModelIDs.map { ($0.rawValue, $1) }),
+                isReady: { elevenLabs.map(\.id).contains($0) },
+                defaultLocalModelID: "parakeet-tdt-v3"
+            )
+            try expect(resolution.id == (model.id == scribe ? scribe : "parakeet-tdt-v3"),
+                       "\(model.id) with only an ElevenLabs key: \(resolution)")
+        }
     }
 
     private static func theDayTurnsAtTheSameMomentEverywhere() throws {
@@ -166,14 +194,9 @@ struct ModelRetirementHarness {
     }
 
     private static func theCopySaysWhatChangesAndWhatItCosts() throws {
-        func warning(_ id: String) -> String {
-            let model = ModelCatalog.model(for: id)!
-            return ClosingModelCopy.warning(for: model, retirement: model.retirement!)
-        }
         try expect(warning(mini) == "Ends 26 February 2027. You pay $0.18/hr now.", warning(mini))
-        try expect(warning(diarize).contains("Speaker labels end with it."), warning(diarize))
-        try expect(ClosingModelCopy.switchTitle(to: ModelCatalog.model(for: gptTranscribe)!) == "Switch to GPT Transcribe, $0.27/hr",
-                   "the switch names the price")
+        let title4o = ClosingModelCopy.switchTitle(to: ModelCatalog.model(for: gptTranscribe)!, from: ModelCatalog.model(for: fourO)!)
+        try expect(title4o == "Switch to GPT Transcribe, $0.27/hr", "the switch names the price: \(title4o)")
 
         let notice = ClosedModelNotice(moves: [
             .init(role: .dictation, from: fourO, to: gptTranscribe),
@@ -181,9 +204,9 @@ struct ModelRetirementHarness {
         ])!
         let title = ClosingModelCopy.noticeTitle(notice)
         try expect(title == "OpenAI closed GPT-4o Transcribe and GPT-4o Transcribe Diarize.", title)
+        let uses = "Dictation and conversations now use GPT Transcribe, $0.27/hr instead of $0.36/hr."
         let message = ClosingModelCopy.noticeMessage(notice)
-        try expect(message.hasPrefix("Dictation and conversations now use GPT Transcribe, $0.27/hr instead of $0.36/hr. "), message)
-        try expect(message.contains("no speaker labels"), message)
+        try expect(message == uses, "the labels have a question of their own: \(message)")
 
         try expect(ClosingModelCopy.refusal(of: ModelCatalog.model(for: gptTranscribe)!) == nil, "a model that stays has no refusal of its own")
         for id in ending {
@@ -191,6 +214,105 @@ struct ModelRetirementHarness {
             try expect(refusal.hasPrefix("OpenAI no longer offers ") && refusal.contains("Use GPT Transcribe, $0.27/hr, instead."), refusal)
             try expect("Transcription failed: \(refusal)".count <= 150, "fits the failure card's two lines: \(refusal)")
         }
+    }
+
+    private static func warning(
+        _ id: String,
+        role: ModelPicks.Role = .dictation,
+        keys: [CloudProvider] = [.openAI, .elevenLabs]
+    ) -> String {
+        let model = ModelCatalog.model(for: id)!
+        return ClosingModelCopy.warning(for: model, retirement: model.retirement!, role: role, hasKey: keys.contains)
+    }
+
+    /// Scribe v3 is another company's: it takes a key of its own, and the audio
+    /// goes there, so it is one of the choices and never what a pick moves to.
+    private static func speakerLabelsAreOfferedNotSwitchedTo() throws {
+        let said = "Ends 26 February 2027. You pay $0.36/hr now. Speaker labels end with it. "
+            + "Scribe v3 (ElevenLabs), $0.20/hr, labels speakers in conversations and files."
+        try expect(warning(diarize, role: .conversations) == said, warning(diarize, role: .conversations))
+        let keyless = warning(diarize, role: .conversations, keys: [.openAI])
+        try expect(keyless == said + " It needs an ElevenLabs API key.", keyless)
+        for role in [ModelPicks.Role.dictation, .secondShortcut] {
+            try expect(warning(diarize, role: role) == "Ends 26 February 2027. You pay $0.36/hr now.",
+                       "\(role) has no labels to lose: \(warning(diarize, role: role))")
+        }
+
+        let model = ModelCatalog.model(for: diarize)!
+        func targets(_ role: ModelPicks.Role, keys: [CloudProvider]) -> [String] {
+            ClosingModelCopy.switchTargets(model.retirement!, role: role, hasKey: keys.contains).map(\.id)
+        }
+        func missingKey(_ role: ModelPicks.Role, keys: [CloudProvider]) -> CloudProvider? {
+            ClosingModelCopy.missingKey(model.retirement!, role: role, hasKey: keys.contains)
+        }
+        let both: [CloudProvider] = [.openAI, .elevenLabs]
+        try expect(targets(.conversations, keys: both) == [gptTranscribe, scribe], "conversations can switch to either")
+        try expect(targets(.conversations, keys: [.openAI]) == [gptTranscribe], "without a key only to OpenAI's")
+        try expect(missingKey(.conversations, keys: [.openAI]) == .elevenLabs && missingKey(.conversations, keys: both) == nil,
+                   "and the key it takes is asked for")
+        for role in [ModelPicks.Role.dictation, .secondShortcut] {
+            try expect(targets(role, keys: both) == [gptTranscribe] && missingKey(role, keys: []) == nil,
+                       "\(role) has no speakers to label")
+        }
+        let title = ClosingModelCopy.switchTitle(to: ModelCatalog.model(for: scribe)!, from: model)
+        try expect(title == "Switch to Scribe v3 (ElevenLabs), $0.20/hr", "the button says whose it is: \(title)")
+        for id in ending.subtracting([diarize]) {
+            let retirement = ModelCatalog.model(for: id)!.retirement!
+            try expect(ClosingModelCopy.labelsSpeakers(retirement) == nil && !warning(id, role: .conversations).contains("peaker"),
+                       "\(id) never labeled anyone")
+            try expect(ClosingModelCopy.missingKey(retirement, role: .conversations) { _ in false } == nil, "\(id) asks for no other key")
+        }
+
+        let again = ModelCatalog.all.filter { $0.isOfferedForTranscribingAgain(at: before) }.map(\.id)
+        try expect(again.contains(diarize) && again.contains(scribe), "until the last day History offers both: \(again)")
+        let after = ModelCatalog.all.filter { $0.isOfferedForTranscribingAgain(at: onTheDay) }.map(\.id)
+        try expect(!after.contains(diarize) && after.contains(scribe), "then Scribe v3 alone: \(after)")
+    }
+
+    /// Dictation's own row has the replacement; conversations that follow it
+    /// only need the one that keeps their labels, as a model of their own.
+    private static func conversationsThatFollowDictationCanKeepTheirLabels() throws {
+        func targets(_ id: String, keys: [CloudProvider]) -> [String] {
+            ClosingModelCopy.switchTargets(
+                ModelCatalog.model(for: id)!.retirement!, role: .conversations, followsDictation: true, hasKey: keys.contains
+            ).map(\.id)
+        }
+        try expect(targets(diarize, keys: [.openAI, .elevenLabs]) == [scribe], "Scribe v3 alone: \(targets(diarize, keys: [.openAI, .elevenLabs]))")
+        try expect(targets(diarize, keys: [.openAI]).isEmpty, "and without its key, only the way to add one")
+        try expect(targets(fourO, keys: [.openAI, .elevenLabs]).isEmpty, "nothing to keep on a model that labels nobody")
+    }
+
+    /// After the day: `picks` as they are then, the closed models' already
+    /// moved to their replacement.
+    private static func onlyLostLabelsAreAskedAbout() throws {
+        func lost(_ before: ModelPicks, then change: (inout ModelPicks) -> Void = { _ in }) -> ClosedModelNotice.Move? {
+            var (picks, moves) = before.movingOff(closure(at: later))
+            change(&picks)
+            return ClosedModelNotice(moves: moves)?.standing(in: picks).flatMap { ClosingModelCopy.labelsLost(by: $0, picks: picks) }
+        }
+        let own = ModelPicks(dictation: "parakeet-tdt-v3", conversations: diarize, secondShortcut: nil)
+        try expect(lost(own)?.role == .conversations, "conversations on Diarize lose them")
+        try expect(lost(own) { $0.conversations = scribe } == nil, "and have them back on Scribe v3")
+        let following = ModelPicks(dictation: diarize, conversations: nil, secondShortcut: nil)
+        try expect(lost(following)?.role == .dictation, "so do conversations that follow dictation")
+        try expect(lost(following) { $0.conversations = scribe } == nil, "until they get a model of their own")
+        let stale = ModelPicks(dictation: diarize, conversations: "a-model-from-a-newer-version", secondShortcut: nil)
+        try expect(lost(stale)?.role == .dictation, "an unknown pick follows dictation too")
+        for conversations in [scribe, "parakeet-tdt-v3", mini] {
+            let picks = ModelPicks(dictation: diarize, conversations: conversations, secondShortcut: diarize)
+            try expect(lost(picks) == nil, "conversations on \(conversations) had none from Diarize")
+        }
+        try expect(lost(ModelPicks(dictation: fourO, conversations: nil, secondShortcut: diarize)) == nil, "nor does a shortcut lose any")
+
+        let retirement = ModelCatalog.model(for: diarize)!.retirement!
+        let replacement = ModelCatalog.model(for: gptTranscribe)!
+        let detail = ClosingModelCopy.labelsDetail(retirement, replacement: replacement, followsDictation: false) { _ in true }
+        try expect(detail == "GPT Transcribe has none. Scribe v3 (ElevenLabs), $0.20/hr, labels speakers in conversations and files.", detail)
+        let keyless = ClosingModelCopy.labelsDetail(retirement, replacement: replacement, followsDictation: false) { $0 == .openAI }
+        let along = ClosingModelCopy.labelsDetail(retirement, replacement: replacement, followsDictation: true) { _ in true }
+        try expect(along == "They use the same model as dictation, and \(detail)", along)
+        try expect(keyless == "\(detail) It needs an ElevenLabs API key.", keyless)
+        try expect(ClosingModelCopy.addKeyTitle(.elevenLabs) == "Add ElevenLabs API Key…", "and the button says which")
     }
 
     /// The notice card is 600pt at its widest; `HUDLayout.noticeWidth` leaves

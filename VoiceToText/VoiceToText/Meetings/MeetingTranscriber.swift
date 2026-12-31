@@ -9,7 +9,8 @@ import OSLog
 /// made in every piece (`TermCorrections`); the iPhone app has none. What
 /// they fixed, by correction, goes to `onFixes` once the whole recording is
 /// done, for Settings to count. `inParagraphs` is for a conversation or a
-/// file (`TranscriptParagraphs`); a dictation keeps the text of its take.
+/// file (`TranscriptParagraphs`); a dictation keeps the text of its take, from
+/// the engine's own call for one (`transcribe`, not `transcribeTimed`).
 ///
 /// Chunks are streamed off disk via `AudioChunkReader` rather than split out of
 /// one big in-memory buffer, so peak memory is a chunk's worth regardless of
@@ -39,6 +40,7 @@ enum MeetingTranscriber {
                 samples,
                 engine: engine,
                 contextPrompt: nil,
+                asConversation: inParagraphs,
                 progress: { current, total in
                     Task { @MainActor in onProgress(current, total) }
                 }
@@ -85,7 +87,7 @@ enum MeetingTranscriber {
             let context = pieces.last.map {
                 $0.suffix(200).replacingOccurrences(of: TranscriptParagraphs.separator, with: " ")
             }
-            var raw = try await transcribe(chunk, engine: engine, contextPrompt: context)
+            var raw = try await transcribe(chunk, engine: engine, contextPrompt: context, asConversation: inParagraphs)
             var gap: ClosedRange<Double>?
             if MeetingChunkRecovery.isBlank(raw.text) {
                 // Measured only for the rare empty chunk; detached for the
@@ -98,7 +100,7 @@ enum MeetingTranscriber {
                 if engine.usesContextPrompt,
                    MeetingChunkRecovery.shouldRetryWithoutContext(text: raw.text, contextPrompt: context, hasSpeech: speech != nil) {
                     AppLog.engine.notice("Conversation part \(pieces.count + 1) came back empty with a context prompt; retrying without it")
-                    raw = try await transcribe(chunk, engine: engine, contextPrompt: nil)
+                    raw = try await transcribe(chunk, engine: engine, contextPrompt: nil, asConversation: inParagraphs)
                 }
                 if MeetingChunkRecovery.isBlank(raw.text), let speech {
                     gap = (chunkStart + speech.lowerBound)...(chunkStart + speech.upperBound)
@@ -150,11 +152,15 @@ enum MeetingTranscriber {
         _ samples: [Float],
         engine: TranscriptionEngine,
         contextPrompt: String?,
+        asConversation: Bool,
         progress: TranscribeProgress? = nil
     ) async throws -> TimedTranscript {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
-            try await engine.transcribeTimed(samples: samples, contextPrompt: contextPrompt, progress: progress)
+            guard asConversation else {
+                return TimedTranscript(text: try await engine.transcribe(samples: samples, contextPrompt: contextPrompt, progress: progress))
+            }
+            return try await engine.transcribeTimed(samples: samples, contextPrompt: contextPrompt, progress: progress)
         } onCancel: {
             guard let streaming = engine as? StreamingTranscriptionEngine else { return }
             Task { await streaming.cancelStream() }

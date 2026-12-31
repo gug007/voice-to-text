@@ -26,7 +26,8 @@ extension ModelDescriptor {
     ///   ordinary words than it fixed names, at any strength; its other way
     ///   needs a second, English-only model alongside the one the app
     ///   downloads.
-    /// - ElevenLabs: none; its session is opened with no prompt or terms.
+    /// - ElevenLabs: none. Scribe would take them as `keyterms`, but ElevenLabs
+    ///   charges extra for a request that has any, so none are sent.
     /// - OpenAI and Groq batch: keywords on the models that take them, the
     ///   prompt on the others, none on the diarizing model, which takes
     ///   neither.
@@ -38,7 +39,7 @@ extension ModelDescriptor {
             return .prompt
         case .fluidAudio:
             return .spelling
-        case .elevenLabs:
+        case .elevenLabs, .elevenLabsBatch:
             return .none
         case .openAI, .groq:
             let capabilities = OpenAIModelCapabilities.forModel(backendModelId)
@@ -56,7 +57,8 @@ extension ModelDescriptor {
     ///   detecting one; transcribe.cpp is passed it.
     /// - Parakeet: no. FluidAudio's `AsrManager.transcribe` takes no language,
     ///   and transcribe.cpp's Parakeet run is passed none.
-    /// - ElevenLabs: no; its session is opened without `language_code`.
+    /// - ElevenLabs: yes on the Scribe v3 models, for a language they list
+    ///   (`ScribeLanguage`); Scribe v2 Realtime's session carries none.
     /// - OpenAI and Groq batch: yes, as `language` or `languages[]`
     ///   (`OpenAIModelCapabilities.batchLanguage`), the diarizing model's
     ///   requests included.
@@ -64,10 +66,12 @@ extension ModelDescriptor {
     ///   others' sessions carry no language.
     var takesSpokenLanguage: Bool {
         switch backend {
-        case .whisperKit, .openAI, .groq:
+        case .whisperKit, .openAI, .elevenLabsBatch, .groq:
             return true
-        case .fluidAudio, .elevenLabs:
+        case .fluidAudio:
             return false
+        case .elevenLabs:
+            return ScribeRequest.takesLanguage(liveModelId: backendModelId)
         case .openAIRealtime:
             return OpenAIModelCapabilities.forModel(backendModelId).usesPluralLanguages
         }

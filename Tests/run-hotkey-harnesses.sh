@@ -73,6 +73,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Engine/MergedModels.swift \
   VoiceToText/VoiceToText/Hotkey/HotkeyBinding.swift \
   VoiceToText/VoiceToText/Hotkey/SecondShortcutPolicy.swift \
   Tests/HotkeyBindingHarness.swift \
@@ -94,6 +95,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Engine/MergedModels.swift \
   VoiceToText/VoiceToText/Hotkey/HotkeyBinding.swift \
   VoiceToText/VoiceToText/Hotkey/SecondShortcutPolicy.swift \
   VoiceToText/VoiceToText/Hotkey/SystemShortcuts.swift \
@@ -104,6 +106,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Engine/MergedModels.swift \
   VoiceToText/VoiceToText/Hotkey/HotkeyBinding.swift \
   VoiceToText/VoiceToText/Hotkey/SecondShortcutPolicy.swift \
   VoiceToText/VoiceToText/Hotkey/SystemShortcuts.swift \
@@ -114,6 +117,7 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Engine/MergedModels.swift \
   VoiceToText/VoiceToText/Hotkey/HotkeyBinding.swift \
   VoiceToText/VoiceToText/Hotkey/SecondShortcutPolicy.swift \
   Tests/HotkeyStoreHarness.swift \
@@ -145,6 +149,7 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/Support/KeychainAPIKeyStore.swift \
   VoiceToText/VoiceToText/Support/CodeSigning.swift \
   VoiceToText/VoiceToText/Support/AppLogger.swift \
+  VoiceToText/VoiceToText/Engine/CloudSession.swift \
   VoiceToText/VoiceToText/Engine/TranscriptionFailure.swift \
   VoiceToText/VoiceToText/Actions/DictationAction.swift \
   VoiceToText/VoiceToText/Actions/ActionOrdering.swift \
@@ -278,6 +283,44 @@ swiftc -parse-as-library \
   Tests/OpenAIRequestBuilderHarness.swift \
   -o "$TMPDIR/openai-request-builder-harness"
 "$TMPDIR/openai-request-builder-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/SpokenLanguages.swift \
+  VoiceToText/VoiceToText/Audio/WAVEncoder.swift \
+  VoiceToText/VoiceToText/Output/TermCorrection.swift \
+  VoiceToText/VoiceToText/Output/TranscriptPostProcessor.swift \
+  VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
+  VoiceToText/VoiceToText/Meetings/TranscriptParagraphs.swift \
+  VoiceToText/VoiceToText/Engine/TranscriptionEngine.swift \
+  VoiceToText/VoiceToText/Engine/DiarizedTranscript.swift \
+  VoiceToText/VoiceToText/Engine/ScribeLanguage.swift \
+  VoiceToText/VoiceToText/Engine/ScribeRequest.swift \
+  VoiceToText/VoiceToText/Engine/ScribeTranscript.swift \
+  Tests/ScribeRequestHarness.swift \
+  -o "$TMPDIR/scribe-request-harness"
+"$TMPDIR/scribe-request-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/AppLogger.swift \
+  VoiceToText/VoiceToText/Support/SpokenLanguages.swift \
+  VoiceToText/VoiceToText/Audio/WAVEncoder.swift \
+  VoiceToText/VoiceToText/Output/TermCorrection.swift \
+  VoiceToText/VoiceToText/Output/TranscriptPostProcessor.swift \
+  VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
+  VoiceToText/VoiceToText/Meetings/TranscriptParagraphs.swift \
+  VoiceToText/VoiceToText/Engine/TranscriptionEngine.swift \
+  VoiceToText/VoiceToText/Engine/TranscriptionFailure.swift \
+  VoiceToText/VoiceToText/Engine/DiarizedTranscript.swift \
+  VoiceToText/VoiceToText/Engine/ScribeLanguage.swift \
+  VoiceToText/VoiceToText/Engine/ScribeRequest.swift \
+  VoiceToText/VoiceToText/Engine/ScribeTranscript.swift \
+  VoiceToText/VoiceToText/Engine/CloudSession.swift \
+  VoiceToText/VoiceToText/Engine/ElevenLabsTranscriptionEngine.swift \
+  Tests/ScribeEngineHarness.swift \
+  -o "$TMPDIR/scribe-engine-harness"
+# A home of its own: it looks through the caches folder.
+mkdir -p "$TMPDIR/scribe-engine-home"
+CFFIXED_USER_HOME="$TMPDIR/scribe-engine-home" "$TMPDIR/scribe-engine-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/Engine/OpenAIModelCapabilities.swift \
@@ -753,14 +796,52 @@ swiftc -parse-as-library \
 sed '/^enum ModelReadiness/,$d' VoiceToText/VoiceToText/Engine/ModelRegistry.swift > "$TMPDIR/ModelCatalog.swift"
 swiftc -parse-as-library \
   "$TMPDIR/ModelCatalog.swift" \
+  VoiceToText/VoiceToText/Engine/MergedModels.swift \
   VoiceToText/VoiceToText/Engine/CloudProvider.swift \
   VoiceToText/VoiceToText/Engine/ConversationModelResolver.swift \
   VoiceToText/VoiceToText/Engine/ModelQualityScore.swift \
   VoiceToText/VoiceToText/Engine/ModelRetirement.swift \
   VoiceToText/VoiceToText/Engine/ClosingModelCopy.swift \
+  VoiceToText/VoiceToText/Engine/ScribeLanguage.swift \
+  VoiceToText/VoiceToText/Support/SpokenLanguages.swift \
   Tests/ModelRetirementHarness.swift \
   -o "$TMPDIR/model-retirement-harness"
 "$TMPDIR/model-retirement-harness"
+
+# The catalog and the model folders differ between the two slices of the app,
+# so this one is built for both; the Intel build runs where Rosetta is.
+sed '/^@Observable/,$d' VoiceToText/VoiceToText/Engine/ModelRegistry.swift > "$TMPDIR/ModelCatalogAndReadiness.swift"
+MERGED_MODELS_SOURCES=(
+  "$TMPDIR/ModelCatalogAndReadiness.swift"
+  VoiceToText/VoiceToText/Support/AppLogger.swift
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift
+  VoiceToText/VoiceToText/Engine/ConversationModelResolver.swift
+  VoiceToText/VoiceToText/Engine/Intel/ModelDescriptor+Intel.swift
+  VoiceToText/VoiceToText/Engine/Intel/TranscribeCppModel.swift
+  VoiceToText/VoiceToText/Engine/MergedModels.swift
+  VoiceToText/VoiceToText/Engine/ModelDownloadLedger.swift
+  VoiceToText/VoiceToText/Engine/ModelQualityScore.swift
+  VoiceToText/VoiceToText/Engine/ModelRetirement.swift
+  VoiceToText/VoiceToText/Engine/ModelStorage.swift
+  VoiceToText/VoiceToText/Engine/OpenAIModelCapabilities.swift
+  VoiceToText/VoiceToText/Engine/ParakeetSupport.swift
+  VoiceToText/VoiceToText/Engine/ScribeLanguage.swift
+  VoiceToText/VoiceToText/Engine/VocabularyHint.swift
+  VoiceToText/VoiceToText/Engine/WhisperKitCopies.swift
+  VoiceToText/VoiceToText/Engine/WhisperKitSupport.swift
+  VoiceToText/VoiceToText/Support/SpokenLanguages.swift
+  Tests/MergedModelsHarness.swift
+)
+for ARCH in arm64 x86_64; do
+  swiftc -parse-as-library -target "$ARCH-apple-macos15.0" \
+    "${MERGED_MODELS_SOURCES[@]}" \
+    -o "$TMPDIR/merged-models-harness-$ARCH"
+  if arch "-$ARCH" /usr/bin/true 2>/dev/null; then
+    # A home of its own: it creates and deletes model folders.
+    mkdir -p "$TMPDIR/merged-models-home-$ARCH"
+    CFFIXED_USER_HOME="$TMPDIR/merged-models-home-$ARCH" "$TMPDIR/merged-models-harness-$ARCH"
+  fi
+done
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptQueue.swift \

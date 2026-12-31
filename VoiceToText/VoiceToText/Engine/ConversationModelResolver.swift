@@ -19,6 +19,9 @@ import Foundation
 ///    languages as the live model did (a Whisper model over Parakeet);
 /// 4. the default local model, even though that means a download first.
 ///
+/// A model that may not stand in for a live one (`Candidate.standsInForLive`)
+/// is never among them.
+///
 /// Foundation-only and fed plain values, so the harness can pin every branch
 /// without the catalog or the registry.
 nonisolated enum ConversationModelResolver {
@@ -28,6 +31,9 @@ nonisolated enum ConversationModelResolver {
         let provider: String?
         let backendModelId: String
         let isRealtime: Bool
+        /// False for a model that only runs where the user picked it
+        /// (`ModelDescriptor.standsInForLive`).
+        let standsInForLive: Bool
         /// How many languages the catalog says the model covers.
         let languageCount: Int
     }
@@ -52,7 +58,7 @@ nonisolated enum ConversationModelResolver {
         guard requested.isRealtime else {
             return Resolution(id: requested.id, needsDownload: requested.provider == nil && !isReady(requested.id))
         }
-        let batch = catalog.filter { !$0.isRealtime }
+        let batch = catalog.filter { !$0.isRealtime && $0.standsInForLive }
 
         if let provider = requested.provider,
            let id = cloudChoice(provider: provider, twinOf: requested, batch: batch, preferred: preferredBatchModelIDs, isReady: isReady) {

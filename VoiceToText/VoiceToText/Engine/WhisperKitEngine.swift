@@ -32,15 +32,20 @@ actor WhisperKitEngine: TranscriptionEngine {
             // that is on disk with its download record intact is kept as it is,
             // so a damaged one only goes away when the model is deleted and
             // downloaded again.
-            let installed = ModelStorage.whisperKitModelFolder(variant: modelId)
-            if WhisperKitModelFiles.hasRequiredModels(in: installed) {
+            // One that is on disk only as an older copy of the same weights loads
+            // from there (`WhisperKitCopies`); if that fails, the download is
+            // the whole of `modelId`, which never starts without a `progress`
+            // to show it by: nobody could cancel it.
+            let copies = ModelStorage.whisperKitCopies(variant: modelId)
+            if let installed = copies.loadable {
                 progress?(0.95, "Loading model into memory…")
                 do {
-                    pipe = try await load(from: installed)
+                    pipe = try await load(from: installed.folder)
                     progress?(1.0, "Ready")
                     return
                 } catch {
-                    AppLog.engine.warning("Whisper \(self.modelId, privacy: .public) failed to load from disk (\(error.localizedDescription, privacy: .public)); downloading it again")
+                    if progress == nil, installed != copies.current { throw error }
+                    AppLog.engine.warning("Whisper \(installed.folder.lastPathComponent, privacy: .public) failed to load from disk (\(error.localizedDescription, privacy: .public)); downloading \(self.modelId, privacy: .public)")
                 }
             }
 
@@ -86,7 +91,7 @@ actor WhisperKitEngine: TranscriptionEngine {
     /// tokenizer.
     private func loadConfig(modelFolder: URL) -> WhisperKitConfig {
         WhisperKitConfig(
-            model: modelId,
+            model: modelFolder.lastPathComponent,
             downloadBase: ModelStorage.whisperKitBaseURL,
             modelFolder: modelFolder.path,
             verbose: false,
@@ -349,7 +354,7 @@ actor WhisperKitEngine: TranscriptionEngine {
     }
 
     /// Chunks of a long buffer decoded at once. WhisperKit's macOS default is
-    /// 16, which with Large v3 means sixteen decoder caches plus encoder
+    /// 16, which with Turbo means sixteen decoder caches plus encoder
     /// activations in flight on an 8 GB Mac; two keeps peak memory near a
     /// single decode while still overlapping the encoder and decoder work.
     private nonisolated static let parallelChunks = 2

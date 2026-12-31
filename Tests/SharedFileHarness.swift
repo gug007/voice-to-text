@@ -26,6 +26,7 @@ struct SharedFileHarness {
         )
         try knowsItsOwnCopies(inbox)
         try cleansOnlyWhatIsOld(inbox)
+        try sharedNotesGoWithTheRecording(SharedNotes(root: root.appendingPathComponent("SharedNotes", isDirectory: true)))
         try datesARecording()
         print("Shared file harness passed")
     }
@@ -73,6 +74,31 @@ struct SharedFileHarness {
         try expect(!exists(shared), "a leftover in Documents/Inbox goes")
         try expect(!exists(temporary), "a leftover in tmp goes")
         try expect(exists(own) && exists(scratch), "files outside the inbox stay")
+    }
+
+    private static func sharedNotesGoWithTheRecording(_ shared: SharedNotes) throws {
+        let deleted = UUID(), kept = UUID()
+        shared.remove(of: deleted)
+        shared.removeAll()
+
+        let name = "Today at 09.30.txt"
+        let first = try shared.write("First", of: deleted, named: name)
+        let second = try shared.write("Second", of: kept, named: name)
+        let markdown = try shared.write("# First", of: deleted, named: "Today at 09.30.md")
+        try expect(first.lastPathComponent == name, "the file goes out under the recording's name")
+        try expect(try String(contentsOf: first, encoding: .utf8) == "First", "two recordings of one name don't share a file")
+        _ = try shared.write("First, again", of: deleted, named: name)
+        try expect(try String(contentsOf: first, encoding: .utf8) == "First, again", "other parts picked replace the file")
+
+        shared.remove(of: deleted)
+        try expect(!exists(first) && !exists(markdown), "every file of a deleted recording goes with it")
+        try expect(exists(second), "and nobody else's")
+
+        let loose = try write(shared.root.appendingPathComponent("Yesterday at 18.00.txt"))
+        shared.removeAll()
+        try expect(!exists(second) && !exists(loose), "launch removes the rest, and what earlier versions wrote")
+        _ = try shared.write("Later", of: kept, named: name)
+        try expect(exists(second), "sharing works after that")
     }
 
     private static func datesARecording() throws {

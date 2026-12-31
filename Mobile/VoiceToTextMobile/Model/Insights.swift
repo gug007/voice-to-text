@@ -13,7 +13,7 @@ nonisolated enum OpenAIChat {
     }
 
     private static let session: URLSession = {
-        let config = URLSessionConfiguration.default
+        let config = CloudSession.configuration
         config.timeoutIntervalForRequest = 240
         config.timeoutIntervalForResource = 600
         return URLSession(configuration: config)

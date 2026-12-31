@@ -91,11 +91,11 @@ nonisolated enum ActionRunner {
 
     static let maxActionTimeout: TimeInterval = 240
 
-    /// `URLSession.shared` caps every request at its configuration's own 60s
+    /// `CloudSession.shared` caps every request at its configuration's own 60s
     /// whatever the request asks for, so the scaled timeout above needs a
     /// session of its own — built like `TranscriptInsightGenerator.longCallSession`.
     private static let actionSession: URLSession = {
-        let config = URLSessionConfiguration.default
+        let config = CloudSession.configuration
         config.timeoutIntervalForRequest = maxActionTimeout
         config.timeoutIntervalForResource = 1800
         return URLSession(configuration: config)
@@ -118,14 +118,14 @@ nonisolated enum ActionRunner {
     /// `timeoutInterval` is an idle timeout, which on this endpoint means a hard
     /// wall-clock cap on the model's thinking time — the 60s default suits a
     /// one-sentence rewrite and cuts anything longer off mid-answer, after the
-    /// call has already been billed. `URLSession.shared`'s own configuration
+    /// call has already been billed. `CloudSession.shared`'s own configuration
     /// also caps requests at 60s, so a longer call has to bring its own session:
     /// a review action scales its timeout with its text (`run`), an insight
     /// request takes 240s (`TranscriptInsightGenerator.longCallSession`).
     static func perform(
         body: Data,
         timeout: TimeInterval = 60,
-        session: URLSession = .shared
+        session: URLSession = CloudSession.shared
     ) async throws -> String {
         guard let apiKey = OpenAIAPIKey.read() else {
             throw ActionRunnerError.noAPIKey

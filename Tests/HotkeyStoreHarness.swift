@@ -70,10 +70,23 @@ struct HotkeyStoreHarness {
         defaults.removeObject(forKey: modeKey)
         defaults.removeObject(forKey: meetingBindingKey)
         defaults.removeObject(forKey: secondBindingKey)
-        defaults.removeObject(forKey: secondModelKey)
+        // Read once, as the store loads: a pick stored under an id since merged.
+        defaults.set("whisper-large-v3", forKey: secondModelKey)
 
         try await MainActor.run {
             let store = HotkeyStore.shared
+            try expect(
+                store.secondModelId == MergedModels.currentID(for: "whisper-large-v3"),
+                "a merged id loads as the model it stands for: \(store.secondModelId ?? "nil")"
+            )
+            try expect(defaults.string(forKey: secondModelKey) == "whisper-large-v3", "loading leaves it stored as it was")
+            store.updateStoredSecondModelID()
+            try expect(defaults.string(forKey: secondModelKey) == store.secondModelId, "until it is stored as what it loaded as")
+            store.updateSecondModel(to: nil)
+            try expect(defaults.string(forKey: secondModelKey) == nil, "clearing the second shortcut's model removes the key")
+            store.updateStoredSecondModelID()
+            try expect(defaults.string(forKey: secondModelKey) == nil, "and there is none to store then")
+
             try expect(store.mode == .toggle, "missing mode preserves existing toggle behavior")
 
             store.updateMode(to: .toggle)

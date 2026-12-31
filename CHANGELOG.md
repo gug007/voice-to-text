@@ -22,6 +22,21 @@ How to keep this file:
 
 ## Unreleased
 
+### New
+- **Scribe v3 from ElevenLabs labels who said what** in conversations and files, and has the best accuracy score of any model in the app. It costs $0.20 an hour with your ElevenLabs key. Choose it for Conversations in Settings → Models, or use Transcribe Again With… on one recording. It's only used where you pick it.
+- **Scribe v3 Live** shows your words as you speak and makes fewer mistakes than Scribe v2 Realtime, for the same $0.22 an hour. Both new models follow your Language setting.
+
+### Improved
+- If you use GPT-4o Transcribe Diarize, which OpenAI closes on 26 February 2027, Models now offers Scribe v3 to keep your speaker labels.
+- Scribe v2 Realtime now shows ElevenLabs' current price, $0.22 an hour instead of $0.39.
+- Accuracy scores in Models now use the benchmark figures published in December 2026. A few models moved by 0.1 or 0.2.
+
+### Fixed
+- When you used a cloud model or an AI action, macOS could keep a copy of what was sent (your audio or text), the answer and your API key, unencrypted, in the app's cache folder on your Mac. The app now prevents that, and clears out what earlier versions left there.
+- On Macs with Apple silicon, "Whisper Large v3" was really Whisper Large v3 Turbo under another name, with an accuracy score it hadn't earned. It's gone from the list. If you used it you're now on Whisper Large v3 Turbo, which is the same model you were running, with nothing to download again. Intel Macs keep Whisper Large v3, which is the real one there.
+- A Whisper model whose download stopped in its last big file no longer shows as Installed.
+- An ElevenLabs key limited to Speech to Text can now be added. The app used to turn it down as a bad key.
+
 ## 0.3.25 — 2026-12-25
 
 ### New

@@ -411,10 +411,10 @@ nonisolated enum SettingsIndex {
         ),
         Entry(
             "models.key.elevenLabs", "ElevenLabs",
-            caption: "Transcription models · live streaming",
+            caption: "Transcription models · live streaming and speaker labels",
             pane: .models, path: apiKey,
             disclosure: Disclosure.cloudModels,
-            keywords: ["cloud", "api key", "key", "eleven labs", "scribe", "realtime"]
+            keywords: ["cloud", "api key", "key", "eleven labs", "scribe", "realtime", "diarize", "who said what"]
         ),
         Entry(
             "models.key.groq", "Groq",

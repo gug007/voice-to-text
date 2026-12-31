@@ -625,10 +625,10 @@ struct RecordingRow: View {
     /// Nil for text the user edited: no model wrote it.
     static func modelLabel(for entry: RecordingHistoryEntry) -> String? {
         if entry.transcriptIsEdited { return nil }
-        if let id = entry.modelId, let model = ModelCatalog.model(for: id) {
-            return model.nameWithSource
-        }
-        return HistoryFilter.storedModelName(of: entry)
+        let stored = HistoryFilter.storedModelName(of: entry)
+        guard let id = entry.modelId, let model = ModelCatalog.model(for: id) else { return stored }
+        // Merged since into another model, it keeps the name it was saved with.
+        return model.id == id ? model.nameWithSource : stored.map { "\($0) · \(model.sourceName)" }
     }
 
     /// The closed row's second line: the transcript's first line, or what the
@@ -1326,12 +1326,14 @@ struct RecordingRow: View {
     // MARK: - Not transcribed
 
     /// "⚠ Not transcribed. You're offline…", in the failure card's own words.
-    /// "⚠ Not transcribed. You're offline." — the reason's first sentence;
-    /// the buttons below say the rest. The whole message is the tooltip and
-    /// what VoiceOver reads. A recording saved for later (Stop & Save) says
-    /// "Not transcribed yet" beside a plain waveform: nothing went wrong.
+    /// "⚠ Not transcribed. You're offline." — the reason's first sentence,
+    /// without the lead that says the same as the label; the buttons below say
+    /// the rest. The whole message is the tooltip and what VoiceOver reads. A
+    /// recording saved for later (Stop & Save) says "Not transcribed yet"
+    /// beside a plain waveform: nothing went wrong.
     private func failureSentence(_ status: RecordingHistoryEntry.Status) -> some View {
-        let reason = Self.firstSentence(of: status.message) ?? status.message
+        let message = String(status.message.trimmingPrefix("Transcription failed: "))
+        let reason = Self.firstSentence(of: message) ?? message
         let isDeferred = status.kind == .deferred
         let label = HistorySearch.label(for: status)
         return HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
@@ -1548,7 +1550,8 @@ struct RecordingRow: View {
     private var regeneratePopup: some View {
         DropdownPopup(
             sections: regenerateModelSections,
-            selected: entry.transcriptIsPlaceholder || entry.transcriptIsEdited ? nil : entry.modelId,
+            selected: entry.transcriptIsPlaceholder || entry.transcriptIsEdited
+                ? nil : entry.modelId.map(MergedModels.currentID),
             width: 280
         ) { modelId in
             showRegenerateMenu = false

@@ -30,6 +30,7 @@ struct ModelQualityScoreHarness {
         try indirectEvidencePoolsAcrossBenchmarks()
         try pooledRatiosCombineByGeometricMean()
         try scoreRoundsToOneDecimal()
+        try errorRatioIsNeverClamped()
         try noMeasurementsHasNoScore()
         try approximateTracksDirectMeasurement()
         print("Model quality score harness passed")
@@ -77,15 +78,15 @@ struct ModelQualityScoreHarness {
     private static func directArtificialAnalysisOverridesOpenASR() throws {
         let both = ModelQualityScore.score(for: [
             measurement(.openASRLeaderboard, 7.75),
-            measurement(.artificialAnalysis, 4.6),
+            measurement(.artificialAnalysis, 4.5),
         ])
-        let aaAlone = ModelQualityScore.score(for: [measurement(.artificialAnalysis, 4.6)])
-        try expect(both == 7.5, "Turbo scores 7.5 from AA alone, got \(both as Any)")
+        let aaAlone = ModelQualityScore.score(for: [measurement(.artificialAnalysis, 4.5)])
+        try expect(both == 7.4, "Turbo scores 7.4 from AA alone, got \(both as Any)")
         try expect(both == aaAlone, "the Open ASR figure changes nothing, got \(both as Any)")
     }
 
-    /// Parakeet TDT v3, the case that motivates pooling: no AA run of its own,
-    /// so its predecessor's AA figure and its own Open ASR figure are averaged,
+    /// The case that motivates pooling: a model with no AA run of its own, so
+    /// its predecessor's AA figure and its own Open ASR figure are averaged,
     /// and the result is flagged approximate.
     private static func indirectEvidencePoolsAcrossBenchmarks() throws {
         let measurements = [
@@ -93,7 +94,7 @@ struct ModelQualityScoreHarness {
             measurement(.openASRLeaderboard, 6.32),
         ]
         let score = ModelQualityScore.score(for: measurements)
-        try expect(score == 7.4, "Parakeet pools to 7.4, got \(score as Any)")
+        try expect(score == 7.3, "the two pool to 7.3, got \(score as Any)")
         try expect(ModelQualityScore.isApproximate(measurements), "a pooled score is approximate")
     }
 
@@ -114,8 +115,27 @@ struct ModelQualityScoreHarness {
         try expect((score * 10).rounded() == score * 10, "score carries at most one decimal")
     }
 
+    /// The ratio is said in words ("About 50% fewer errors"), so it can't
+    /// stop where the score does.
+    private static func errorRatioIsNeverClamped() throws {
+        func ratio(_ percents: Double...) -> Double {
+            ModelQualityScore.errorRatio(for: percents.map { measurement(.artificialAnalysis, $0) })!
+        }
+        let reference = WERMeasurement.Benchmark.artificialAnalysis.whisperLargeV3Percent
+        for (percent, expected) in [(reference, 1), (reference / 2, 0.5), (reference / 8, 0.125), (reference * 16, 16)] {
+            try expect(abs(ratio(percent) - expected) < 1e-9, "\(percent)% makes \(expected) of the errors: \(ratio(percent))")
+        }
+        let best = [measurement(.artificialAnalysis, 1.9)]
+        try expect(ModelQualityScore.score(for: best) == 10, "Scribe v3 is past the top of the score")
+        try expect(abs(ratio(1.9) - 1.9 / reference) < 1e-9, "and its ratio isn't the score's 0.63: \(ratio(1.9))")
+        try expect(abs(ratio(reference * 2, reference / 2) - 1) < 1e-9, "several combine as they do in the score")
+        try expect(ModelQualityScore.errorRatio(for: [measurement(.artificialAnalysis, reference), measurement(.openASRLeaderboard, 30)]) == 1,
+                   "from the measurements the score uses, no others")
+    }
+
     private static func noMeasurementsHasNoScore() throws {
         try expect(ModelQualityScore.score(for: []) == nil, "no measurements means no score")
+        try expect(ModelQualityScore.errorRatio(for: []) == nil, "nor a ratio")
         try expect(!ModelQualityScore.isApproximate([]), "no measurements is not approximate")
     }
 

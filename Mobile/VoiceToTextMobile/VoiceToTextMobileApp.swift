@@ -6,6 +6,8 @@ struct VoiceToTextMobileApp: App {
         WindowGroup {
             RootView()
                 .task {
+                    CloudSession.removeSavedRequests()
+                    SharedNotes.app.removeAll()
                     ModelBackup.exclude()
                     SharedInbox.app.removeLeftovers(arrivedBefore: Date(timeIntervalSinceNow: -600))
                     Transcriber.shared.resumePendingWork()

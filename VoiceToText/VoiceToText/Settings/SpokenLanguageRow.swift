@@ -127,11 +127,14 @@ struct SpokenLanguageRow: View {
     }
 
     /// "Parakeet TDT v3 hears 25 languages. To pin one, …", without the count
-    /// for a model whose catalog entry has none. "On this Mac" because one
+    /// for a model whose catalog entry has none. A live model names the live
+    /// one on the same key that takes a language. "On this Mac" because one
     /// cloud model with Whisper in its name takes no language either.
     private static func detectedCaption(for model: ModelDescriptor) -> String {
         let name = model.sectionedDisplayName
-        let advice = "To pin one, switch to a Whisper model on this Mac."
+        let sibling = ModelCatalog.all.first { $0.backend == model.backend && $0.isOffered && $0.takesSpokenLanguage }
+        let choice = sibling.map { "\($0.sectionedDisplayName), or to a Whisper model" } ?? "a Whisper model"
+        let advice = "To pin one, switch to \(choice) on this Mac."
         // "90+" stays "90+": it is all the provider says.
         let count = model.languageCodes.map { String($0.count) }
             ?? String(model.languages.prefix { $0.isNumber || $0 == "+" })

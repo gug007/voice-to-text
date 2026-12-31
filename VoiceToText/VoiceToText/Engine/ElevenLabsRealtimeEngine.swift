@@ -8,10 +8,11 @@ enum ElevenLabsConnectionTest {
     case failed(String)
 }
 
-/// Streaming Speech-to-Text engine backed by ElevenLabs Scribe v2 Realtime over
-/// a WebSocket (`wss://api.elevenlabs.io/v1/speech-to-text/realtime`). Audio is
-/// pushed in live as 16 kHz mono Float32, encoded to PCM16-LE base64, and the
-/// server streams back `partial_transcript` (replaceable preview) and
+/// Streaming Speech-to-Text engine backed by ElevenLabs' live Scribe models, v3
+/// Live and v2 Realtime, over a WebSocket
+/// (`wss://api.elevenlabs.io/v1/speech-to-text/realtime`). Audio is pushed in
+/// live as 16 kHz mono Float32, encoded to PCM16-LE base64, and the server
+/// streams back `partial_transcript` (replaceable preview) and
 /// `committed_transcript` (finalized segments) events.
 ///
 /// Also implements the buffered `transcribe(samples:)` as a one-shot session so
@@ -68,7 +69,7 @@ actor ElevenLabsRealtimeEngine: StreamingTranscriptionEngine {
         self.modelId = modelId
         self.sampleRate = sampleRate
         self.finish = Self.freshTracker(sampleRate: sampleRate)
-        let config = URLSessionConfiguration.default
+        let config = CloudSession.configuration
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 3600
         self.session = URLSession(configuration: config)
@@ -136,13 +137,11 @@ actor ElevenLabsRealtimeEngine: StreamingTranscriptionEngine {
         if let deadline { enforceDeadline(deadline, generation: generation) }
 
         var components = URLComponents(string: "wss://api.elevenlabs.io/v1/speech-to-text/realtime")!
-        components.queryItems = [
-            URLQueryItem(name: "model_id", value: modelId),
-            URLQueryItem(name: "audio_format", value: audioFormatParam),
-            // VAD auto-commits on natural pauses, which keeps long dictation
-            // within the server buffer and yields incremental committed text.
-            URLQueryItem(name: "commit_strategy", value: "vad"),
-        ]
+        components.queryItems = ScribeRequest.liveQueryItems(
+            modelId: modelId,
+            audioFormat: audioFormatParam,
+            language: TranscriptionDecoderOptions.current.language
+        )
         guard let url = components.url else {
             throw TranscriptionEngineError.transcriptionFailed("Invalid ElevenLabs URL")
         }
@@ -547,10 +546,15 @@ actor ElevenLabsRealtimeEngine: StreamingTranscriptionEngine {
         request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
         request.timeoutInterval = 15
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (body, response) = try await CloudSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .failed("Test failed: invalid response.")
             }
+            // ElevenLabs makes its keys restricted unless told otherwise, and
+            // one made for Speech to Text alone can't read the account. The key
+            // is good. If it can't transcribe either, the first try fails with
+            // a message that names the permission.
+            if CloudTranscriptionError.namesMissingPermission(body) { return .ok }
             switch http.statusCode {
             case 200..<300: return .ok
             case 401: return .rejected

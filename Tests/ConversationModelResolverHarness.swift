@@ -14,11 +14,21 @@ private typealias Candidate = ConversationModelResolver.Candidate
 private typealias Resolution = ConversationModelResolver.Resolution
 
 private func local(_ id: String, languages: Int) -> Candidate {
-    Candidate(id: id, provider: nil, backendModelId: id, isRealtime: false, languageCount: languages)
+    Candidate(id: id, provider: nil, backendModelId: id, isRealtime: false, standsInForLive: true, languageCount: languages)
 }
 
-private func cloud(_ id: String, _ provider: String, backend: String, realtime: Bool, languages: Int = 99) -> Candidate {
-    Candidate(id: id, provider: provider, backendModelId: backend, isRealtime: realtime, languageCount: languages)
+private func cloud(
+    _ id: String,
+    _ provider: String,
+    backend: String,
+    realtime: Bool,
+    standsInForLive: Bool = true,
+    languages: Int = 99
+) -> Candidate {
+    Candidate(
+        id: id, provider: provider, backendModelId: backend, isRealtime: realtime,
+        standsInForLive: standsInForLive, languageCount: languages
+    )
 }
 
 /// Mirrors the shape and order of `ModelCatalog.all`: the ids, providers,
@@ -27,6 +37,10 @@ private let parakeet = local("parakeet-tdt-v3", languages: 25)
 private let whisperTurbo = local("whisper-large-v3-turbo", languages: 99)
 private let whisperLarge = local("whisper-large-v3", languages: 99)
 private let whisperSmall = local("whisper-small", languages: 99)
+private let scribeLive = cloud("elevenlabs-scribe-v3-live", "elevenLabs", backend: "scribe_v3_live", realtime: true, languages: 90)
+private let scribe = cloud(
+    "elevenlabs-scribe-v3", "elevenLabs", backend: "scribe_v3", realtime: false, standsInForLive: false, languages: 90
+)
 private let scribeRealtime = cloud("elevenlabs-scribe-v2-realtime", "elevenLabs", backend: "scribe_v2_realtime", realtime: true, languages: 90)
 private let liveTranscribe = cloud("openai-gpt-live-transcribe", "openAI", backend: "gpt-live-transcribe", realtime: true)
 private let realtimeWhisper = cloud("openai-gpt-realtime-whisper", "openAI", backend: "gpt-realtime-whisper", realtime: true)
@@ -37,11 +51,12 @@ private let diarize = cloud("openai-gpt-4o-transcribe-diarize", "openAI", backen
 private let whisper1 = cloud("openai-whisper-1", "openAI", backend: "whisper-1", realtime: false)
 
 private let catalog = [
-    parakeet, whisperTurbo, whisperLarge, whisperSmall, scribeRealtime, liveTranscribe, realtimeWhisper, fourORealtime,
-    gptTranscribe, fourO, diarize, whisper1,
+    parakeet, whisperTurbo, whisperLarge, whisperSmall, scribeLive, scribeRealtime, scribe, liveTranscribe, realtimeWhisper,
+    fourORealtime, gptTranscribe, fourO, diarize, whisper1,
 ]
 private let preferred = ["openAI": "openai-gpt-transcribe"]
 private let openAIModels: Set<String> = [gptTranscribe.id, fourO.id, diarize.id, whisper1.id]
+private let elevenLabsModels: Set<String> = [scribeLive.id, scribeRealtime.id, scribe.id]
 
 private func resolve(
     _ model: Candidate,
@@ -70,12 +85,13 @@ struct ConversationModelResolverHarness {
         try defaultNeedsDownloadWhenNothingIsReady()
         try twinUnavailableFallsToPreferred()
         try preferredMustBeABatchModelInTheCatalog()
+        try aModelThatMustBePickedNeverStandsIn()
         try languageCountsParseTheCatalogField()
         print("Conversation model resolver harness passed")
     }
 
     private static func batchModelsPassThrough() throws {
-        for model in [parakeet, whisperTurbo, gptTranscribe, fourO, diarize, whisper1] {
+        for model in [parakeet, whisperTurbo, scribe, gptTranscribe, fourO, diarize, whisper1] {
             try expect(resolve(model, ready: []).id == model.id,
                        "\(model.id) isn't realtime, so conversations use it as chosen, key or not")
         }
@@ -97,7 +113,7 @@ struct ConversationModelResolverHarness {
 
     private static func otherProvidersKeyComesBeforeLocal() throws {
         try expect(resolve(scribeRealtime, ready: openAIModels.union([parakeet.id])).id == gptTranscribe.id,
-                   "ElevenLabs has no batch model; with an OpenAI key set, OpenAI's preferred batch model")
+                   "ElevenLabs has no model that stands in; with an OpenAI key set, OpenAI's preferred batch model")
     }
 
     private static func installedBroadLocalModelBeatsParakeet() throws {
@@ -133,6 +149,26 @@ struct ConversationModelResolverHarness {
                    "a preferred id that is itself realtime is never used")
         try expect(resolve(liveTranscribe, preferred: [:], ready: [parakeet.id]).id == parakeet.id,
                    "no key and no preferred model: installed local")
+    }
+
+    /// An ElevenLabs key set for live dictation doesn't send conversations to
+    /// ElevenLabs, whatever else is ready, and whatever the backend is called.
+    private static func aModelThatMustBePickedNeverStandsIn() throws {
+        for live in [scribeLive, scribeRealtime] {
+            try expect(resolve(live, ready: elevenLabsModels) == Resolution(id: parakeet.id, needsDownload: true),
+                       "\(live.id), only an ElevenLabs key: the default local model, as a download")
+            try expect(resolve(live, ready: elevenLabsModels.union([parakeet.id])).id == parakeet.id, "\(live.id): a local model that is here")
+            try expect(resolve(live, ready: elevenLabsModels.union(openAIModels)).id == gptTranscribe.id, "\(live.id): OpenAI with its key")
+            try expect(resolve(live, preferred: ["elevenLabs": scribe.id], ready: elevenLabsModels).id == parakeet.id,
+                       "\(live.id): not even as the provider's preferred model")
+        }
+        try expect(resolve(liveTranscribe, ready: elevenLabsModels.union([parakeet.id])).id == parakeet.id,
+                   "nor in place of another provider's live model")
+        let twin = cloud(scribe.id, "elevenLabs", backend: "scribe_v3_live", realtime: false, standsInForLive: false)
+        try expect(resolve(scribeLive, catalog: [parakeet, scribeLive, twin], ready: [twin.id]).id == parakeet.id,
+                   "nor as the live model's twin")
+        try expect(resolve(scribe, ready: elevenLabsModels) == Resolution(id: scribe.id, needsDownload: false),
+                   "picked for dictation, it is what conversations use too")
     }
 
     private static func languageCountsParseTheCatalogField() throws {

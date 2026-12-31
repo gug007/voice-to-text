@@ -22,14 +22,15 @@ nonisolated struct WERMeasurement: Hashable, Sendable {
             }
         }
 
-        /// Whisper Large v3's WER on this benchmark. It is the one model
-        /// measured on every benchmark we cite, so it is the yardstick every
-        /// other model is expressed against — which is what lets a score mix
-        /// figures from two leaderboards that share no other model.
+        /// Whisper Large v3's WER on this benchmark. It is measured on every
+        /// benchmark we cite, so it is the yardstick every other model is
+        /// expressed against — which is what lets a score mix figures from two
+        /// leaderboards. Taken from the same snapshot as the models' own
+        /// figures (`ModelDescriptor.benchmarks`), or the ratios would be off.
         var whisperLargeV3Percent: Double {
             switch self {
             case .openASRLeaderboard: return 7.44
-            case .artificialAnalysis: return 4.1
+            case .artificialAnalysis: return 3.9
             }
         }
     }
@@ -60,17 +61,16 @@ nonisolated struct WERMeasurement: Hashable, Sendable {
 /// Everything else — the Open ASR Leaderboard, and AA figures carried over from
 /// a sibling model — is indirect evidence, pooled only when nothing direct
 /// exists. Open ASR runs easier English audio and its rankings do not carry
-/// over: Parakeet beats Whisper there, while the Parakeet family trails Whisper
-/// badly on AA, which is the ordering users actually experience. Letting an
-/// Open ASR figure average against a direct AA figure would let the easier
-/// benchmark pull a model above models measured honestly on the harder one, so
-/// it no longer can. A pooled score is flagged approximate and the row prefixes
-/// it with "≈".
+/// over: Parakeet beats Whisper Large v3 there and trails it on AA, which is
+/// the ordering users actually experience. Letting an Open ASR figure average
+/// against a direct AA figure would let the easier benchmark pull a model above
+/// models measured honestly on the harder one, so it no longer can. A pooled
+/// score is flagged approximate and the row prefixes it with "≈".
 ///
 /// Whisper Large v3 anchors the scale at `referenceScore` on every benchmark by
-/// construction. It is the only model measured on both leaderboards we cite, so
-/// expressing each figure as a ratio against it is what makes an Open ASR
-/// number mean anything on the AA scale at all.
+/// construction. It is measured on both leaderboards we cite, so expressing
+/// each figure as a ratio against it is what makes an Open ASR number mean
+/// anything on the AA scale at all.
 ///
 /// `pointsPerDoubling` is 3, which puts the interesting range on screen: half
 /// Whisper Large v3's errors rounds to a 10, twice its errors is a 5, and four
@@ -92,15 +92,22 @@ nonisolated enum ModelQualityScore {
     /// twice from being dragged around by whichever run went better. Clamped to
     /// 1...10 and rounded to one decimal.
     static func score(for measurements: [WERMeasurement]) -> Double? {
+        guard let ratio = errorRatio(for: measurements) else { return nil }
+        let raw = referenceScore - pointsPerDoubling * log2(ratio)
+        let clamped = min(10.0, max(1.0, raw))
+        return (clamped * 10).rounded() / 10
+    }
+
+    /// The word errors a model makes for each one of Whisper Large v3's, from
+    /// the measurements its score is built on: 0.5 is half as many. Not read
+    /// back from the score, which stops at 10 however much better a model is.
+    static func errorRatio(for measurements: [WERMeasurement]) -> Double? {
         let scoring = scoringMeasurements(measurements)
         guard !scoring.isEmpty else { return nil }
         let logSum = scoring.reduce(0.0) { total, measurement in
             total + log2(measurement.percent / measurement.benchmark.whisperLargeV3Percent)
         }
-        let meanLogRatio = logSum / Double(scoring.count)
-        let raw = referenceScore - pointsPerDoubling * meanLogRatio
-        let clamped = min(10.0, max(1.0, raw))
-        return (clamped * 10).rounded() / 10
+        return pow(2, logSum / Double(scoring.count))
     }
 
     /// True when the score rests on indirect evidence — no Artificial Analysis

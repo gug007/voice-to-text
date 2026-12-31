@@ -130,7 +130,7 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
     }
 
     private nonisolated static func makeSession() -> URLSession {
-        let config = URLSessionConfiguration.default
+        let config = CloudSession.configuration
         // Idle-timeout ceiling: each chunk request overrides this with a
         // value scaled to its audio length (see `requestTimeout`); the
         // resource budget covers a full chunked job.
@@ -492,7 +492,7 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
         var request = authorizedRequest(url: service.modelsURL, apiKey: apiKey)
         request.timeoutInterval = 15
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await CloudSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .failed("Test failed: invalid response.")
             }

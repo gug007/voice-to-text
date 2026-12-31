@@ -31,7 +31,7 @@ nonisolated struct CloudTranscriptionError: LocalizedError, Sendable {
     /// A non-2xx response. `Retry-After` is honoured in all three shapes a
     /// server may send it: OpenAI's `retry-after-ms`, then delta-seconds or
     /// an HTTP date. The body's code is read from the `{"error": {"code"}}`
-    /// envelope OpenAI uses.
+    /// envelope OpenAI and Groq use, or from ElevenLabs' `{"detail"}`.
     static func http(
         _ response: HTTPURLResponse,
         body: Data,
@@ -50,6 +50,35 @@ nonisolated struct CloudTranscriptionError: LocalizedError, Sendable {
             ),
             reason: reason
         )
+    }
+
+    /// A non-2xx answer from ElevenLabs, in its own words, but for a missing
+    /// permission: those name it only at the end of a long sentence, which
+    /// History cuts, and not what to do. `apiKey` is the key that was sent,
+    /// taken out should the words repeat it.
+    static func elevenLabs(
+        _ response: HTTPURLResponse,
+        body: Data,
+        apiKey: String,
+        now: Date = Date()
+    ) -> CloudTranscriptionError {
+        let detail = ElevenLabsDetail(body)
+        var message = detail?.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if message.isEmpty { message = "HTTP \(response.statusCode)" }
+        if detail?.apiCode == missingModelCode {
+            if message.last?.isPunctuation != true { message += "." }
+            message += " Pick another model in Settings → Models."
+        } else if let code = detail?.apiCode, TranscriptionFailure.missingPermissionCodes.contains(code) {
+            message = "this key can't use Speech to Text. "
+                + "Turn on that permission in your ElevenLabs account, or use another key."
+        }
+        let reason = "ElevenLabs: \(message.replacingOccurrences(of: apiKey, with: "your key"))"
+        return http(response, body: body, reason: reason, now: now)
+    }
+
+    /// Whether ElevenLabs refused a good key that wasn't given a permission.
+    static func namesMissingPermission(_ body: Data) -> Bool {
+        ElevenLabsDetail(body)?.apiCode.map(TranscriptionFailure.missingPermissionCodes.contains) == true
     }
 
     /// OpenAI's code for a model it closed, or one this key can't use.
@@ -93,8 +122,46 @@ nonisolated struct CloudTranscriptionError: LocalizedError, Sendable {
             struct ErrorBody: Decodable { let code: String? }
             let error: ErrorBody
         }
-        return (try? JSONDecoder().decode(Envelope.self, from: body))?.error.code
+        if let envelope = try? JSONDecoder().decode(Envelope.self, from: body) { return envelope.error.code }
+        return ElevenLabsDetail(body)?.apiCode
     }
+}
+
+/// ElevenLabs' error body, `{"detail": …}`: an object that names the problem,
+/// a list of the fields that didn't validate, or a bare sentence.
+nonisolated private struct ElevenLabsDetail {
+    var message: String?
+    /// The most telling of the three names an error carries: `code`, its
+    /// broader `type`, and the older `status`, which can be the only one to say
+    /// what is wrong. An empty balance has come as a 401 with only
+    /// `"status": "quota_exceeded"` to tell it from a bad key.
+    var apiCode: String?
+
+    init?(_ body: Data) {
+        guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
+        switch answer["detail"] {
+        case let problem as [String: Any]:
+            message = problem["message"] as? String
+            let names = ["code", "status", "type"].compactMap { problem[$0] as? String }
+            if names.contains(where: Self.missingModelCodes.contains) {
+                apiCode = CloudTranscriptionError.missingModelCode
+            } else {
+                apiCode = names.first(where: TranscriptionFailure.elevenLabsCodes.contains) ?? names.first
+            }
+        case let fields as [[String: Any]]:
+            message = fields.compactMap { field in
+                guard let text = field["msg"] as? String else { return nil }
+                return (field["loc"] as? [Any])?.last.map { "\(text) (\($0))" } ?? text
+            }.joined(separator: ", ")
+        case let sentence as String:
+            message = sentence
+        default:
+            return nil
+        }
+    }
+
+    /// A model that is gone, and one this account can't use.
+    private static let missingModelCodes: Set<String> = [CloudTranscriptionError.missingModelCode, "model_access_denied"]
 }
 
 /// What kind of trouble a failed transcription ran into, as far as the user
@@ -109,10 +176,10 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
     /// Too many requests. `retryAfter` is when the provider said to try
     /// again, if it said.
     case rateLimited(retryAfter: TimeInterval?)
-    /// The account has no credit left (OpenAI's 429 `insufficient_quota`, a
-    /// 402). Waiting doesn't help and neither does another model from the same
-    /// provider — they all bill the same balance. A model on this Mac, or a
-    /// top-up, does.
+    /// The account has no credit left (OpenAI's 429 `insufficient_quota`,
+    /// ElevenLabs' `quota_exceeded`, a 402). Waiting doesn't help and neither
+    /// does another model from the same provider — they all bill the same
+    /// balance. A model on this Mac, or a top-up, does.
     case quotaExhausted
     /// The provider's own failure (5xx). Usually passes.
     case server
@@ -138,9 +205,10 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
             return classify(transport: code)
         case .http(let status, let retryAfter, let apiCode):
             if apiCode == CloudTranscriptionError.missingModelCode { return .modelUnavailable }
+            if let apiCode, emptyBalanceCodes.contains(apiCode) { return .quotaExhausted }
             switch status {
             case 401:
-                return .unauthorized
+                return apiCode.map(keyIsFineCodes.contains) == true ? .other : .unauthorized
             // A 403 is usually not about the key: OpenAI sends it for
             // unsupported regions. Only one that names the key is one.
             case 403:
@@ -159,8 +227,24 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
         }
     }
 
-    /// OpenAI's error code for a key it doesn't accept.
+    /// The error code, OpenAI's and ElevenLabs' alike, for a key that isn't
+    /// accepted.
     static let keyRelatedAPICodes: Set<String> = ["invalid_api_key"]
+
+    /// ElevenLabs' names for an account with no credit left. They count
+    /// whatever the status: it has sent one with a 401.
+    private static let emptyBalanceCodes: Set<String> = ["quota_exceeded", "insufficient_credits", "payment_required"]
+
+    /// ElevenLabs' names for a good key made without the Speech to Text
+    /// permission.
+    fileprivate static let missingPermissionCodes: Set<String> = ["missing_permissions", "insufficient_permissions"]
+
+    /// What ElevenLabs also answers with a 401 when the key itself is good: a
+    /// missing permission, or free use that is paused. The message says so.
+    private static let keyIsFineCodes = missingPermissionCodes.union(["detected_unusual_activity"])
+
+    /// The ElevenLabs codes that decide something here.
+    fileprivate static let elevenLabsCodes = emptyBalanceCodes.union(keyIsFineCodes).union(keyRelatedAPICodes)
 
     /// Only the codes that mean this Mac has no usable network. A timeout or
     /// a refused connection can just as well be a slow or unwell server, and
@@ -188,7 +272,11 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
         case .offline:
             return "You're offline. Retry once you're connected, or switch to a model on this Mac."
         case .unauthorized:
-            return "\(service) didn't accept your API key."
+            let refusal = "\(service) didn't accept your API key."
+            // A live session is refused the same way for a key that is good
+            // but was made without that permission.
+            guard provider == "ElevenLabs" else { return refusal }
+            return "\(refusal) Check that it's right and allows Speech to Text."
         case .rateLimited(let retryAfter):
             guard let wait = retryAfter.map(Self.waitDescription) else {
                 return "\(service) is rate-limiting requests. Wait a moment, then retry."

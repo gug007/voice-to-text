@@ -11,7 +11,19 @@ enum ModelStorage {
         return appSupport.appendingPathComponent("FluidAudio/Models", isDirectory: true)
     }
 
+    /// The folder the model loads from, and is sized by.
     nonisolated static func location(for descriptor: ModelDescriptor) -> URL? {
+        #if !arch(x86_64)
+        if case .whisperKit = descriptor.backend,
+           let copy = whisperKitCopies(variant: descriptor.backendModelId).loadable {
+            return copy.folder
+        }
+        #endif
+        return downloadFolder(for: descriptor)
+    }
+
+    /// The folder a download of the model writes into.
+    nonisolated static func downloadFolder(for descriptor: ModelDescriptor) -> URL? {
         switch descriptor.backend {
         case .fluidAudio:
             #if arch(x86_64)
@@ -27,7 +39,7 @@ enum ModelStorage {
             #else
             return whisperKitModelFolder(variant: descriptor.backendModelId)
             #endif
-        case .openAI, .openAIRealtime, .elevenLabs, .groq:
+        case .openAI, .openAIRealtime, .elevenLabs, .elevenLabsBatch, .groq:
             return nil
         }
     }
@@ -51,6 +63,19 @@ enum ModelStorage {
     nonisolated static func whisperKitDownloadCacheFolder(variant: String) -> URL {
         whisperKitBaseURL
             .appendingPathComponent("models/argmaxinc/whisperkit-coreml/.cache/huggingface/download/\(variant)", isDirectory: true)
+    }
+
+    /// The folders `variant` can be loaded from. `WhisperKitEngine` and every
+    /// question here about a Whisper model's files go through it, so they
+    /// agree on which one that is.
+    nonisolated static func whisperKitCopies(variant: String) -> WhisperKitCopies {
+        func copy(_ variant: String) -> WhisperKitCopies.Copy {
+            WhisperKitCopies.Copy(
+                folder: whisperKitModelFolder(variant: variant),
+                downloadCache: whisperKitDownloadCacheFolder(variant: variant)
+            )
+        }
+        return WhisperKitCopies(current: copy(variant), older: MergedModels.olderVariants[variant].map(copy))
     }
 
     /// Where the local models live, for asking its volume how much room is left.
@@ -97,12 +122,18 @@ enum ModelStorage {
         #endif
         switch descriptor.backend {
         case .whisperKit:
-            return WhisperKitModelFiles.hasRequiredModels(in: whisperKitModelFolder(variant: descriptor.backendModelId))
+            return whisperKitCopies(variant: descriptor.backendModelId).loadable != nil
         case .fluidAudio:
             return location(for: descriptor).map { ParakeetModelFiles.hasRequiredModels(in: $0) } ?? false
-        case .openAI, .openAIRealtime, .elevenLabs, .groq:
+        case .openAI, .openAIRealtime, .elevenLabs, .elevenLabsBatch, .groq:
             return true
         }
+    }
+
+    /// Whether the whole model is in the folder a download writes into, so one
+    /// would only add what a load still missed.
+    static func isDownloadWhole(_ descriptor: ModelDescriptor) -> Bool {
+        isWhole(descriptor) && location(for: descriptor) == downloadFolder(for: descriptor)
     }
 
     static func diskUsageBytes(_ descriptor: ModelDescriptor) -> Int64 {
@@ -135,7 +166,17 @@ enum ModelStorage {
         return (hasFiles, total)
     }
 
+    /// Deletes every copy of the model there is.
     static func delete(_ descriptor: ModelDescriptor) throws {
+        if descriptor.backend == .whisperKit {
+            try whisperKitCopies(variant: descriptor.backendModelId).older?.remove()
+        }
+        try deleteDownload(of: descriptor)
+    }
+
+    /// Deletes what a download of the model wrote. An older copy of a Whisper
+    /// model stays: it may be the only one that is whole.
+    static func deleteDownload(of descriptor: ModelDescriptor) throws {
         #if arch(x86_64)
         // Up to v0.2.6 an Intel Mac could download WhisperKit's CoreML build
         // of a model, and up to v0.2.8 it ran Parakeet's CoreML build; neither
@@ -144,7 +185,7 @@ enum ModelStorage {
         switch descriptor.backend {
         case .whisperKit: stale = whisperKitModelFolder(variant: descriptor.backendModelId)
         case .fluidAudio: stale = fluidAudioParakeetFolder
-        case .openAI, .openAIRealtime, .elevenLabs, .groq: stale = nil
+        case .openAI, .openAIRealtime, .elevenLabs, .elevenLabsBatch, .groq: stale = nil
         }
         if let stale, FileManager.default.fileExists(atPath: stale.path) {
             try FileManager.default.removeItem(at: stale)
@@ -156,7 +197,7 @@ enum ModelStorage {
                 try FileManager.default.removeItem(at: cache)
             }
         }
-        guard let url = location(for: descriptor) else { return }
+        guard let url = downloadFolder(for: descriptor) else { return }
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }

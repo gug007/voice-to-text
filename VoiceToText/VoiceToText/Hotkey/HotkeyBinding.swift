@@ -155,7 +155,8 @@ final class HotkeyStore {
     private(set) var secondBinding: HotkeyBinding?
     /// The catalog id a press of `secondBinding` dictates with. Kept as set:
     /// an id the catalog no longer has is reported at the press, never
-    /// swapped for another model here.
+    /// swapped for another model here. One that was merged is read as the
+    /// model it stands for, which is the same one (`MergedModels`).
     private(set) var secondModelId: String?
     /// Whether Esc discards an in-flight dictation. On by default. Off means Esc
     /// is never swallowed while recording or transcribing, so it reaches the app
@@ -212,6 +213,11 @@ final class HotkeyStore {
         }
     }
 
+    /// See `ModelRegistry.updateStoredModelIDs`.
+    func updateStoredSecondModelID() {
+        MergedModels.updateStoredID(forKey: secondModelIdStorageKey)
+    }
+
     /// Removes the second shortcut and forgets its model, so setting it again
     /// starts from a fresh default.
     func clearSecondShortcut() {
@@ -246,6 +252,7 @@ final class HotkeyStore {
             secondBinding = decoded
         }
         secondModelId = UserDefaults.standard.string(forKey: secondModelIdStorageKey)
+            .map(MergedModels.currentID)
 
         // `object(forKey:)`, not `bool(forKey:)`: a missing key has to read as
         // on, and `bool(forKey:)` would call it off for everyone upgrading.

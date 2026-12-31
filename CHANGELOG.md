@@ -22,6 +22,8 @@ How to keep this file:
 
 ## Unreleased
 
+## 0.3.26 — 2026-12-31
+
 ### New
 - **Scribe v3 from ElevenLabs labels who said what** in conversations and files, and has the best accuracy score of any model in the app. It costs $0.20 an hour with your ElevenLabs key. Choose it for Conversations in Settings → Models, or use Transcribe Again With… on one recording. It's only used where you pick it.
 - **Scribe v3 Live** shows your words as you speak and makes fewer mistakes than Scribe v2 Realtime, for the same $0.22 an hour. Both new models follow your Language setting.

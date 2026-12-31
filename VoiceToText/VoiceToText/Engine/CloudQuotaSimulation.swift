@@ -25,7 +25,8 @@ nonisolated enum CloudQuotaSimulation {
                 reason: "OpenAI: You exceeded your current quota, please check your plan and billing details."
             )
         case .elevenLabs:
-            // What the ElevenLabs engine throws for its `quota_exceeded` event.
+            // What the live ElevenLabs engine throws for its `quota_exceeded`
+            // event. A refused upload is read as the same empty balance.
             throw RealtimeFinishPolicy.failureError(
                 provider: provider.displayName,
                 .refused(

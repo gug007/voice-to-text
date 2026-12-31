@@ -110,11 +110,11 @@ final class TranscriptInsightGenerator {
     /// billed. 240s is what `OpenAITranscriptionEngine` allows a long upload.
     private static let requestTimeout: TimeInterval = 240
 
-    /// `URLSession.shared` caps every request at its configuration's own 60s
+    /// `CloudSession.shared` caps every request at its configuration's own 60s
     /// regardless of what the request asks for, so a long call needs its own
     /// session. Built exactly like the transcription engine's.
     private static let longCallSession: URLSession = {
-        let config = URLSessionConfiguration.default
+        let config = CloudSession.configuration
         config.timeoutIntervalForRequest = requestTimeout
         config.timeoutIntervalForResource = 1800
         return URLSession(configuration: config)

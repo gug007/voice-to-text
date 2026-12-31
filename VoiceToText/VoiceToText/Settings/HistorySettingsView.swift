@@ -109,9 +109,10 @@ struct HistoryPane: View {
     }
 
     /// A recording's model as the Model submenu names it: the catalog's
-    /// current name, else the one stored with the recording.
+    /// current name, else the one stored with the recording, as for a model
+    /// merged into another (`RecordingRow.modelLabel`).
     private static func modelName(of entry: RecordingHistoryEntry) -> String? {
-        if let id = entry.modelId, let model = ModelCatalog.model(for: id) { return model.displayName }
+        if let id = entry.modelId, let model = ModelCatalog.model(for: id), model.id == id { return model.displayName }
         return HistoryFilter.storedModelName(of: entry)
     }
 

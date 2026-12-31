@@ -21,7 +21,7 @@ extension CloudProvider {
         let models = count == 1 ? "1 transcription model" : "\(count) transcription models"
         switch self {
         case .openAI: return "\(models) · AI actions, summaries and Ask History"
-        case .elevenLabs: return "\(models) · live streaming"
+        case .elevenLabs: return "\(models) · live streaming and speaker labels"
         case .groq: return "\(models) · fast and low cost"
         }
     }
@@ -30,7 +30,7 @@ extension CloudProvider {
     fileprivate var removalConsequence: String {
         switch self {
         case .openAI: return "Its transcription models, AI actions, summaries and Ask History stop working until you add a key again."
-        case .elevenLabs: return "Scribe v2 Realtime stops working until you add a key again."
+        case .elevenLabs: return "Its Scribe models stop working until you add a key again."
         case .groq: return "Its Whisper models stop working until you add a key again."
         }
     }

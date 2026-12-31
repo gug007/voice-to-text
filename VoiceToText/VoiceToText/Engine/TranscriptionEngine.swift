@@ -28,7 +28,8 @@ protocol TranscriptionEngine: AnyObject, Sendable {
         progress: TranscribeProgress?
     ) async throws -> String
     /// `transcribe` for a conversation, whose text is laid out by its pauses.
-    /// The words are the same.
+    /// The words are the same, but Scribe v3 labels who said them only here
+    /// ("Speaker 1: …"), as a dictation is typed into a document.
     func transcribeTimed(
         samples: [Float],
         contextPrompt: String?,

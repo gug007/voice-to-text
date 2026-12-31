@@ -7,9 +7,16 @@ import Foundation
 /// `WhisperKit.loadModels` throws unless `MelSpectrogram`, `AudioEncoder` and
 /// `TextDecoder` exist, each resolved by `ModelUtilities.detectModelURL` as a
 /// compiled `.mlmodelc` bundle or, failing that, an `.mlpackage`'s
-/// `Data/com.apple.CoreML/model.mlmodel`. `TextDecoderContextPrefill` is
-/// optional. The folder's `config.json` and `generation_config.json` are never
+/// `Data/com.apple.CoreML/model.mlmodel`. `TextDecoderContextPrefill`, which
+/// only Turbo has, is loaded if it is there at all, so a part of it is worse
+/// than none. The folder's `config.json` and `generation_config.json` are never
 /// read (a TODO in `Models.swift`).
+///
+/// A compiled bundle has to hold its weights, as `ParakeetModelFiles` asks of
+/// Parakeet's. The Hub fetches one file after another and moves each into
+/// place once it is complete, a bundle's weights last, so a download that
+/// stopped in `TextDecoder`'s, or in the optional bundle after it, leaves all
+/// three bundles there and no model.
 ///
 /// The tokenizer isn't in this folder. `ModelUtilities.loadTokenizer` looks for
 /// `tokenizer.json` (plus `tokenizer_config.json`) under the download base's
@@ -20,17 +27,30 @@ import Foundation
 /// throw, and the engine falls back to the download path as before.
 nonisolated enum WhisperKitModelFiles {
     static let requiredModelNames = ["MelSpectrogram", "AudioEncoder", "TextDecoder"]
+    static let optionalModelNames = ["TextDecoderContextPrefill"]
+    static let requiredBundleFiles = ["coremldata.bin", "weights/weight.bin"]
+
+    private enum Presence { case missing, partial, whole }
 
     static func hasRequiredModels(in folder: URL, fileManager: FileManager = .default) -> Bool {
-        requiredModelNames.allSatisfy { name in
+        /// How much there is of what WhisperKit would load for `name`, which is
+        /// the compiled bundle whenever its folder is there, empty or not.
+        func presence(of name: String) -> Presence {
             let compiled = folder.appendingPathComponent("\(name).mlmodelc", isDirectory: true)
+            if fileManager.fileExists(atPath: compiled.path) {
+                let isWhole = requiredBundleFiles.allSatisfy { file in
+                    fileManager.fileExists(atPath: compiled.appendingPathComponent(file, isDirectory: false).path)
+                }
+                return isWhole ? .whole : .partial
+            }
             let package = folder.appendingPathComponent(
                 "\(name).mlpackage/Data/com.apple.CoreML/model.mlmodel",
                 isDirectory: false
             )
-            return fileManager.fileExists(atPath: compiled.path)
-                || fileManager.fileExists(atPath: package.path)
+            return fileManager.fileExists(atPath: package.path) ? .whole : .missing
         }
+        return requiredModelNames.allSatisfy { presence(of: $0) == .whole }
+            && optionalModelNames.allSatisfy { presence(of: $0) != .partial }
     }
 }
 
@@ -213,8 +233,8 @@ nonisolated enum WhisperPartBudget {
 /// say the same thing over and over: Whisper is often sure of its loops too.
 nonisolated enum WhisperRepetition {
     /// The average log probability a decode has to reach to be trusted. Right
-    /// Hindi from Whisper Large v3 scores about -0.03, and the muddle Whisper
-    /// Tiny makes of the same audio about -0.65.
+    /// Hindi from Whisper Large v3 Turbo scores about -0.03, and the muddle
+    /// Whisper Tiny makes of the same audio about -0.65.
     static let confidentLogProb: Float = -0.3
 
     static func isSuspect(tokens: [Int], compressionRatio: Float, threshold: Float?, avgLogProb: Float) -> Bool {

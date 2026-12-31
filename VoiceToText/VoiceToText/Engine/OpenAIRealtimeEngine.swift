@@ -145,7 +145,7 @@ actor OpenAIRealtimeEngine: StreamingTranscriptionEngine {
         let capabilities = OpenAIModelCapabilities.forModel(modelId)
         self.capabilities = capabilities
         self.usesManualCommit = capabilities.realtimeUsesManualCommit
-        let config = URLSessionConfiguration.default
+        let config = CloudSession.configuration
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 3600
         self.session = URLSession(configuration: config)

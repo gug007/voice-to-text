@@ -381,18 +381,10 @@ struct ShareNotesSheet: View {
 
     private func writeNotesFile(_ notes: String) -> URL? {
         guard !notes.isEmpty else { return nil }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SharedNotes", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = entry.sourceTitle ?? RecordingDateFormat.rowLabel(entry.createdAt)
             .replacingOccurrences(of: ":", with: ".")
             .replacingOccurrences(of: "/", with: "-")
-        let url = folder.appendingPathComponent(name).appendingPathExtension(format == .markdown ? "md" : "txt")
-        do {
-            try notes.write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            return nil
-        }
+        return try? SharedNotes.app.write(notes, of: entry.id, named: "\(name).\(format == .markdown ? "md" : "txt")")
     }
 }
 

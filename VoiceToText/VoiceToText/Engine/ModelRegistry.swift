@@ -9,7 +9,10 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
         case fluidAudio
         case openAI
         case openAIRealtime
+        /// ElevenLabs' live models, on `ElevenLabsRealtimeEngine`.
         case elevenLabs
+        /// Its model for finished recordings, on `ElevenLabsTranscriptionEngine`.
+        case elevenLabsBatch
         /// Groq's Whisper models, on `OpenAITranscriptionEngine` — Groq speaks
         /// OpenAI's transcription API.
         case groq
@@ -18,7 +21,7 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
             switch self {
             case .whisperKit, .fluidAudio: return nil
             case .openAI, .openAIRealtime: return .openAI
-            case .elevenLabs: return .elevenLabs
+            case .elevenLabs, .elevenLabsBatch: return .elevenLabs
             case .groq: return .groq
             }
         }
@@ -30,7 +33,7 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
         var isStreaming: Bool {
             switch self {
             case .elevenLabs, .openAIRealtime: return true
-            case .whisperKit, .fluidAudio, .openAI, .groq: return false
+            case .whisperKit, .fluidAudio, .openAI, .elevenLabsBatch, .groq: return false
             }
         }
     }
@@ -55,16 +58,21 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
     /// them anywhere. Only read for local models; cloud ones are never
     /// fallback candidates.
     var autoPickable: Bool = true
+    /// Whether the app may transcribe conversations with this model in place
+    /// of a live dictation model (`ConversationModelResolver`). False where
+    /// that would upload them, at the user's cost, to a service they chose
+    /// only for dictation: such a model is used only where it was picked.
+    var standsInForLive: Bool = true
     let notes: String
     let speed: Int
     /// Provider list price in USD per hour of audio, as published on the
-    /// provider's pricing page in September 2026. `0` for local models (they cost
+    /// provider's pricing page in December 2026. `0` for local models (they cost
     /// nothing to run); `nil` when a price is not known, in which case the Models
     /// row omits the segment rather than guessing. Cloud usage is billed by the
     /// provider to the user's own API key, never by this app, so this is a
     /// courtesy estimate — per-minute list prices multiplied by 60.
     let pricePerHourUSD: Double?
-    /// Published word error rates for this model, as of the September 2026
+    /// Published word error rates for this model, as of the December 2026
     /// snapshot. Artificial Analysis AA-WER is the primary source — it is the
     /// one benchmark that measures local models and cloud APIs on the same
     /// audio, and its streaming board is the only one that covers the live APIs
@@ -72,7 +80,8 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
     /// fallback for open-weights models AA has not run, and Whisper Large v3
     /// appears on both, which is what lets the two scales meet — see
     /// `ModelQualityScore`. Empty when nothing published covers the model, in
-    /// which case it has no quality score rather than a guess.
+    /// which case it has no quality score rather than a guess. A model that AA
+    /// no longer lists keeps its last figure, and its note says from when.
     let benchmarks: [WERMeasurement]
     /// Set on a model its provider is closing.
     var retirement: ModelRetirement? = nil
@@ -83,7 +92,7 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
 
     /// Whether History can transcribe a recording again with this model. Of
     /// the ones closing soon only the one that labels speakers can be picked,
-    /// until its last day: nothing else can do that for a recording.
+    /// until its last day: what else labels them takes another provider's key.
     func isOfferedForTranscribingAgain(at date: Date) -> Bool {
         guard !isRealtime else { return false }
         return retirement.map { $0.endsSpeakerLabels && !$0.isOver(at: date) } ?? true
@@ -116,6 +125,7 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
             provider: backend.cloudProvider?.rawValue,
             backendModelId: backendModelId,
             isRealtime: isRealtime,
+            standsInForLive: standsInForLive,
             languageCount: ConversationModelResolver.languageCount(from: languages)
         )
     }
@@ -132,11 +142,13 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
 enum ModelCatalog {
     /// Every model, in curated order. In the Intel slice the local models run
     /// on transcribe.cpp (`TranscribeCppEngine`) and take the sizes of its
-    /// downloads (`ModelDescriptor.adaptedForIntel`).
+    /// downloads (`ModelDescriptor.adaptedForIntel`). On Apple Silicon the
+    /// real Whisper Large v3 isn't among them: what WhisperKit would download
+    /// for it is Turbo again (`MergedModels`).
     #if arch(x86_64)
     static let all: [ModelDescriptor] = everyModel.map(\.adaptedForIntel)
     #else
-    static let all: [ModelDescriptor] = everyModel
+    static let all: [ModelDescriptor] = everyModel.filter { MergedModels.ids[$0.id] == nil }
     #endif
 
     private static let everyModel: [ModelDescriptor] = [
@@ -157,9 +169,9 @@ enum ModelCatalog {
             benchmarks: [
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 6.4,
-                    isEstimate: true,
-                    note: "Artificial Analysis has not benchmarked v3; this is its predecessor Parakeet TDT 0.6B v2's figure."
+                    percent: 4.5,
+                    isEstimate: false,
+                    note: "Best-host figure (Together AI)."
                 ),
                 WERMeasurement(benchmark: .openASRLeaderboard, percent: 6.32, isEstimate: false, note: nil),
             ]
@@ -178,7 +190,7 @@ enum ModelCatalog {
                 WERMeasurement(benchmark: .openASRLeaderboard, percent: 7.75, isEstimate: false, note: nil),
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 4.6,
+                    percent: 4.5,
                     isEstimate: false,
                     note: "Best-host figure (Groq)."
                 ),
@@ -198,7 +210,7 @@ enum ModelCatalog {
                 WERMeasurement(benchmark: .openASRLeaderboard, percent: 7.44, isEstimate: false, note: nil),
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 4.1,
+                    percent: 3.9,
                     isEstimate: false,
                     note: "Best-host figure (fal.ai)."
                 ),
@@ -249,6 +261,26 @@ enum ModelCatalog {
             ]
         ),
         ModelDescriptor(
+            id: "elevenlabs-scribe-v3-live",
+            displayName: "Scribe v3 Live (ElevenLabs)",
+            backend: .elevenLabs,
+            backendModelId: "scribe_v3_live",
+            approxSizeMB: 0,
+            languages: "90+",
+            languageCodes: ScribeLanguage.menuCodes,
+            notes: "ElevenLabs' newest live streaming model — words appear as you speak. Audio goes to ElevenLabs.",
+            speed: 10,
+            pricePerHourUSD: 0.22, // list price
+            benchmarks: [
+                WERMeasurement(
+                    benchmark: .artificialAnalysis,
+                    percent: 2.7,
+                    isEstimate: false,
+                    note: "AA-WER Streaming, final transcript."
+                ),
+            ]
+        ),
+        ModelDescriptor(
             id: "elevenlabs-scribe-v2-realtime",
             displayName: "Scribe v2 Realtime (ElevenLabs)",
             backend: .elevenLabs,
@@ -257,14 +289,32 @@ enum ModelCatalog {
             languages: "90+",
             notes: "Live streaming — words appear as you speak. Audio goes to ElevenLabs.",
             speed: 10,
-            pricePerHourUSD: 0.39, // $0.39/hr list price
+            pricePerHourUSD: 0.22, // list price
             benchmarks: [
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 3.6,
+                    percent: 3.3,
                     isEstimate: false,
                     note: "AA-WER Streaming, final transcript."
                 ),
+            ]
+        ),
+        ModelDescriptor(
+            id: "elevenlabs-scribe-v3",
+            displayName: "Scribe v3 (ElevenLabs)",
+            backend: .elevenLabsBatch,
+            backendModelId: "scribe_v3",
+            approxSizeMB: 0,
+            languages: "90+",
+            languageCodes: ScribeLanguage.menuCodes,
+            standsInForLive: false,
+            notes: "Labels who said what in conversations and files. Audio goes to ElevenLabs.",
+            // Artificial Analysis measures it at about half the speed of
+            // Groq's Whisper Large v3 (9), and well ahead of OpenAI's (4–7).
+            speed: 8,
+            pricePerHourUSD: 0.20, // list price, speaker labels included
+            benchmarks: [
+                WERMeasurement(benchmark: .artificialAnalysis, percent: 1.9, isEstimate: false, note: nil),
             ]
         ),
         ModelDescriptor(
@@ -280,7 +330,7 @@ enum ModelCatalog {
             benchmarks: [
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 3.9,
+                    percent: 3.8,
                     isEstimate: false,
                     note: "AA-WER Streaming, final transcript."
                 ),
@@ -299,9 +349,9 @@ enum ModelCatalog {
             benchmarks: [
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 4.9,
+                    percent: 4.7,
                     isEstimate: false,
-                    note: "AA-WER Streaming, final transcript (7.5% at first partial)."
+                    note: "AA-WER Streaming, final transcript (7.2% at first partial)."
                 ),
             ]
         ),
@@ -322,7 +372,7 @@ enum ModelCatalog {
                     benchmark: .artificialAnalysis,
                     percent: 4.0,
                     isEstimate: true,
-                    note: "Not on the streaming leaderboard; carried over from GPT-4o Transcribe's batch score."
+                    note: "Not on the streaming leaderboard; carried over from GPT-4o Transcribe's batch score of September 2026."
                 ),
             ],
             retirement: ModelRetirement(
@@ -338,9 +388,9 @@ enum ModelCatalog {
             backendModelId: "gpt-transcribe",
             approxSizeMB: 0,
             languages: "99+",
-            // The highest-scoring cloud model on Artificial Analysis AA-WER
-            // (3.3% against GPT-4o Transcribe's 4.0%), so it takes the "Most
-            // accurate" chip. That matches OpenAI's own guide: "Start with
+            // OpenAI's highest-scoring model on Artificial Analysis AA-WER
+            // (3.2% against GPT-4o Transcribe's 4.0%). That matches
+            // OpenAI's own guide: "Start with
             // `gpt-transcribe`. This is the recommended model for transcribing
             // recorded speech in its original language" — GPT-4o Transcribe is
             // now reserved for speaker labels, timestamps, subtitles, or
@@ -349,7 +399,7 @@ enum ModelCatalog {
             speed: 6,
             pricePerHourUSD: 0.27, // $0.0045/min
             benchmarks: [
-                WERMeasurement(benchmark: .artificialAnalysis, percent: 3.3, isEstimate: false, note: nil),
+                WERMeasurement(benchmark: .artificialAnalysis, percent: 3.2, isEstimate: false, note: nil),
             ]
         ),
         ModelDescriptor(
@@ -360,16 +410,16 @@ enum ModelCatalog {
             approxSizeMB: 0,
             languages: "99+",
             // Was "the most accurate option overall" here. Artificial Analysis
-            // now measures it at 4.0% AA-WER against gpt-transcribe's 3.3%, so
-            // the superlative goes with the chip — it lands a few tenths of a
-            // point below, still a strong model, just no longer the one to reach
+            // last measured it at 4.0% AA-WER against gpt-transcribe's 3.2%, so
+            // the superlative goes with the chip — it lands about a point
+            // below, still a strong model, just no longer the one to reach
             // for first. It is also the pricier of the two: $0.006/min against
             // gpt-transcribe's $0.0045.
             notes: "Previous-generation cloud model, still very accurate. Audio goes to OpenAI.",
             speed: 5,
             pricePerHourUSD: 0.36, // $0.006/min
             benchmarks: [
-                WERMeasurement(benchmark: .artificialAnalysis, percent: 4.0, isEstimate: false, note: nil),
+                WERMeasurement(benchmark: .artificialAnalysis, percent: 4.0, isEstimate: false, note: "Published in September 2026."),
             ],
             retirement: ModelRetirement(
                 day: ModelRetirement.openAITranscriptionDay,
@@ -391,13 +441,13 @@ enum ModelCatalog {
                     benchmark: .artificialAnalysis,
                     percent: 4.0,
                     isEstimate: true,
-                    note: "Not independently benchmarked; OpenAI calls it roughly comparable to GPT-4o Transcribe, whose score this is."
+                    note: "Not independently benchmarked; OpenAI calls it roughly comparable to GPT-4o Transcribe, whose score of September 2026 this is."
                 ),
             ],
             retirement: ModelRetirement(
                 day: ModelRetirement.openAITranscriptionDay,
                 replacementID: "openai-gpt-transcribe",
-                endsSpeakerLabels: true
+                speakerLabelsID: "elevenlabs-scribe-v3"
             )
         ),
         ModelDescriptor(
@@ -411,7 +461,7 @@ enum ModelCatalog {
             speed: 7,
             pricePerHourUSD: 0.18, // $0.003/min
             benchmarks: [
-                WERMeasurement(benchmark: .artificialAnalysis, percent: 4.5, isEstimate: false, note: nil),
+                WERMeasurement(benchmark: .artificialAnalysis, percent: 4.5, isEstimate: false, note: "Published in September 2026."),
             ],
             retirement: ModelRetirement(
                 day: ModelRetirement.openAITranscriptionDay,
@@ -433,7 +483,7 @@ enum ModelCatalog {
                     benchmark: .artificialAnalysis,
                     percent: 4.1,
                     isEstimate: false,
-                    note: "Listed by Artificial Analysis as Whisper Large v2 (OpenAI)."
+                    note: "Listed by Artificial Analysis as Whisper Large v2 (OpenAI) in September 2026."
                 ),
             ],
             retirement: ModelRetirement(
@@ -457,7 +507,7 @@ enum ModelCatalog {
                 WERMeasurement(benchmark: .openASRLeaderboard, percent: 7.75, isEstimate: false, note: nil),
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 4.6,
+                    percent: 4.5,
                     isEstimate: false,
                     note: "Measured on Groq — Artificial Analysis's best host for this model."
                 ),
@@ -477,7 +527,7 @@ enum ModelCatalog {
                 WERMeasurement(benchmark: .openASRLeaderboard, percent: 7.44, isEstimate: false, note: nil),
                 WERMeasurement(
                     benchmark: .artificialAnalysis,
-                    percent: 4.1,
+                    percent: 3.9,
                     isEstimate: true,
                     note: "Artificial Analysis's best-host figure for these weights (fal.ai); Groq serves the same model."
                 ),
@@ -485,8 +535,12 @@ enum ModelCatalog {
         ),
     ]
 
+    /// The model with `id`, or the one it was merged into (`MergedModels`).
+    /// The result's `id` can differ from `id` then, so whatever is stored
+    /// goes through `MergedModels.currentID` before it is compared with one.
     static func model(for id: String) -> ModelDescriptor? {
-        all.first { $0.id == id }
+        let id = MergedModels.currentID(for: id)
+        return all.first { $0.id == id }
     }
 
     /// What a picker lists: every offered model, and the one with `id`, so a
@@ -509,8 +563,9 @@ enum ModelCatalog {
 
     /// Per provider, the batch model that transcribes conversations in place of
     /// a realtime model with no batch twin (see `ConversationModelResolver`).
-    /// OpenAI's own recommendation for recorded speech. ElevenLabs has no batch
-    /// model in the catalog, so its live model falls back to the local default.
+    /// OpenAI's own recommendation for recorded speech. ElevenLabs has none:
+    /// Scribe v3 never stands in (`standsInForLive`), so its live models fall
+    /// back to another provider's model or a local one.
     /// Groq has no live model, so it needs no entry: its models only stand in
     /// for another provider's, and then the first ready one in catalog order
     /// (Turbo) is used.
@@ -550,6 +605,13 @@ enum ModelReadiness: Equatable {
         guard case .preparing = self else { return false }
         return !isLoadingOrCompiling
     }
+
+    /// Preparing, and certainly fetching files. `isDownloading` is also true
+    /// at the "Starting…" and "Ready" that a load from disk goes through.
+    var isFetchingFiles: Bool {
+        guard case .preparing(_, let message) = self else { return false }
+        return ["Connecting", "Downloading"].contains { message.hasPrefix($0) }
+    }
 }
 
 @Observable
@@ -588,11 +650,14 @@ final class ModelRegistry {
     /// model folders and every model's `readiness`, so a History row that
     /// asks for a fallback in its body neither walks the disk on each render
     /// nor re-renders on each download progress tick. Refreshed only where
-    /// the answer can change: a preparation that ends (installed, failed or
-    /// stalled out), a delete, and `refreshInstalledState`.
+    /// the answer can change: a load that turns into a download, a preparation
+    /// that ends (installed, failed or stalled out), a delete, and
+    /// `refreshInstalledState`.
     private(set) var downloadedLocalModelIDs: Set<String> = []
 
-    private(set) var downloads = ModelDownloadLedger() {
+    /// Without a value here, so that setting it in `init` doesn't store the
+    /// skipped id again under its current name (`updateStoredModelIDs`).
+    private(set) var downloads: ModelDownloadLedger {
         didSet {
             guard downloads.launchSkippedID != oldValue.launchSkippedID else { return }
             if let id = downloads.launchSkippedID {
@@ -670,15 +735,19 @@ final class ModelRegistry {
             .flatMap { ModelCatalog.model(for: $0)?.id }
             ?? ModelCatalog.defaultModelID
         self.conversationModelId = UserDefaults.standard.string(forKey: Keys.conversationModelId)
-        self.closedModelNotice = UserDefaults.standard.data(forKey: Keys.closedModelNotice)
-            .flatMap { try? JSONDecoder().decode(ClosedModelNotice.self, from: $0) }
+            .map(MergedModels.currentID)
         self.downloads = ModelDownloadLedger(
             launchSkippedID: UserDefaults.standard.string(forKey: Keys.launchSkippedDownload)
+                .map(MergedModels.currentID)
         )
+        self.closedModelNotice = UserDefaults.standard.data(forKey: Keys.closedModelNotice)
+            .flatMap { try? JSONDecoder().decode(ClosedModelNotice.self, from: $0) }
         #if arch(x86_64)
         TranscribeCppModel.removeLegacyWhisperCppModels()
         #endif
         removeDownloadsCancelledBeforeQuit()
+        // Second, so it never counts on a copy that is about to go.
+        removeSpareModelCopies()
         refreshInstalledState()
         NotificationCenter.default.addObserver(
             forName: OpenAIAPIKeyStore.didChangeNotification,
@@ -729,13 +798,16 @@ final class ModelRegistry {
     /// of the day doesn't wait on loading it (for CoreML, a compile). Only a
     /// local model already on disk and not yet loaded: a download is
     /// `bootstrapActiveModelIfNeeded`'s, and a cloud model has nothing to load.
+    /// Nor one whose download the user cancelled: its files didn't load, so
+    /// loading them would only start that download again.
     /// A take that starts first shares this load through `prepareModel`.
     func warmActiveModelAfterLaunch() {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.launchWarmDelay)
             guard let self, let descriptor = self.activeModel, !descriptor.isCloud,
                   self.isOnDisk(descriptor),
-                  !self.isResident(descriptor.id) else { return }
+                  !self.isResident(descriptor.id),
+                  !self.downloads.skipsLaunchDownload(of: descriptor.id) else { return }
             AppLog.engine.info("Loading \(descriptor.id, privacy: .public) ahead of the first take")
             await self.prepareModel(id: descriptor.id)
         }
@@ -1047,7 +1119,12 @@ final class ModelRegistry {
                     Task { @MainActor [weak self] in
                         guard let self,
                               self.isCurrentPreparation(id: id, generation: generation) else { return }
-                        self.readiness[id] = .preparing(fraction: fraction, message: message)
+                        let readiness = ModelReadiness.preparing(fraction: fraction, message: message)
+                        self.readiness[id] = readiness
+                        if readiness.isFetchingFiles, !self.downloads.canCancel(id) {
+                            self.downloads.turnedIntoDownload(id, isRepair: ModelStorage.isDownloadWhole(descriptor))
+                            self.refreshDownloadedLocalModels()
+                        }
                     }
                 }
                 guard self.isCurrentPreparation(id: id, generation: generation),
@@ -1247,8 +1324,9 @@ final class ModelRegistry {
         downloads.cancelCount(id)
     }
 
-    /// Stops a local model's preparation and removes its files. What the SDK
-    /// writes before it notices is removed when it returns, or at next launch.
+    /// Stops a local model's download and removes its files, unless it was a
+    /// repair (`ModelDownloadLedger.keepsFilesOnCancel`). What the SDK writes
+    /// before it notices is removed when it returns, or at next launch.
     func cancelDownload(id: String) {
         guard let descriptor = ModelCatalog.model(for: id), !descriptor.isCloud,
               canCancelDownload(id: id), downloads.cancel(id, isDictationModel: id == activeModelId) else { return }
@@ -1260,8 +1338,9 @@ final class ModelRegistry {
         engines[id] = nil
         residentLocalEngines.removeAll { $0 == id }
         failureCauses[id] = nil
-        Self.removeFiles(of: descriptor)
-        readiness[id] = .notInstalled
+        let keepsFiles = downloads.keepsFilesOnCancel(id)
+        if !keepsFiles { Self.removeFiles(of: descriptor) }
+        updateReadiness(for: descriptor)
         refreshDownloadedLocalModels()
         persistDownloadsToRemove()
 
@@ -1269,7 +1348,7 @@ final class ModelRegistry {
         drainTasks[id] = Task { @MainActor [weak self] in
             await previous?.value
             _ = await task?.value
-            Self.removeFiles(of: descriptor)
+            if !keepsFiles { Self.removeFiles(of: descriptor) }
             guard let self else { return }
             self.downloads.drained(id)
             self.persistDownloadsToRemove()
@@ -1283,14 +1362,14 @@ final class ModelRegistry {
 
     private static func removeFiles(of descriptor: ModelDescriptor) {
         do {
-            try ModelStorage.delete(descriptor)
+            try ModelStorage.deleteDownload(of: descriptor)
         } catch {
             AppLog.engine.error("Couldn't remove the files of \(descriptor.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
     private func persistDownloadsToRemove() {
-        let ids = downloads.drainingIDs
+        let ids = downloads.drainingIDs.filter { !downloads.keepsFilesOnCancel($0) }
         if ids.isEmpty {
             UserDefaults.standard.removeObject(forKey: Keys.cancelledDownloadsToRemove)
         } else {
@@ -1303,10 +1382,49 @@ final class ModelRegistry {
     private func removeDownloadsCancelledBeforeQuit() {
         guard let ids = UserDefaults.standard.stringArray(forKey: Keys.cancelledDownloadsToRemove) else { return }
         for id in ids {
-            guard let descriptor = ModelCatalog.model(for: id), !descriptor.isCloud else { continue }
+            // A merged id's files aren't in the folder its model downloads to.
+            // They are an older copy, which `removeSpareModelCopies` judges.
+            guard let descriptor = ModelCatalog.model(for: id), descriptor.id == id, !descriptor.isCloud else { continue }
             Self.removeFiles(of: descriptor)
         }
         UserDefaults.standard.removeObject(forKey: Keys.cancelledDownloadsToRemove)
+    }
+
+    /// Frees an older copy of a Whisper model that nothing loads
+    /// (`WhisperKitCopies.spareOlder`). It can't take files from under a load
+    /// or a download: no download writes there, and a load only reads there
+    /// while that copy isn't spare. On Intel no model has one.
+    ///
+    /// The stored picks keep a merged id for as long as its files are there.
+    /// v0.3.25, should the user go back to it, loads the older copy by that id,
+    /// and would download it again once it is gone.
+    private func removeSpareModelCopies() {
+        let cleansUp = WhisperKitCopies.areCleanedUp(by: Bundle.main.bundleIdentifier)
+        Task.detached(priority: .utility) { [weak self] in
+            for variant in MergedModels.olderVariants.keys where cleansUp {
+                guard let spare = ModelStorage.whisperKitCopies(variant: variant).spareOlder else { continue }
+                let name = spare.folder.lastPathComponent
+                do {
+                    try spare.remove()
+                    AppLog.engine.notice("Removed \(name, privacy: .public), an older copy of \(variant, privacy: .public)")
+                } catch {
+                    AppLog.engine.error("Couldn't remove \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            let hasOlderCopy = MergedModels.olderVariants.keys.contains {
+                ModelStorage.whisperKitCopies(variant: $0).older?.isWhole == true
+            }
+            if !hasOlderCopy { await self?.updateStoredModelIDs() }
+        }
+    }
+
+    /// Stores every pick under its current id, together: v0.3.25 skips a
+    /// cancelled download only while that id is also the dictation model's.
+    private func updateStoredModelIDs() {
+        for key in [Keys.activeModelId, Keys.conversationModelId, Keys.launchSkippedDownload] {
+            MergedModels.updateStoredID(forKey: key)
+        }
+        HotkeyStore.shared.updateStoredSecondModelID()
     }
 
     // MARK: - Why a download failed
@@ -1468,6 +1586,8 @@ final class ModelRegistry {
             )
         case .elevenLabs:
             return ElevenLabsRealtimeEngine(modelId: descriptor.backendModelId)
+        case .elevenLabsBatch:
+            return ElevenLabsTranscriptionEngine(modelId: descriptor.backendModelId)
         case .groq:
             return OpenAITranscriptionEngine(modelId: descriptor.backendModelId, service: .groq)
         }

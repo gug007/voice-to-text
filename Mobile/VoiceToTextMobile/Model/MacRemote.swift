@@ -47,6 +47,8 @@ struct TailnetTransport: MacTransport {
             configuration.timeoutIntervalForRequest = 15
             configuration.waitsForConnectivity = false
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            // Transcripts and audio from the Mac: nothing is saved on the way.
+            configuration.urlCache = nil
             return URLSession(configuration: configuration)
         }
     }
@@ -271,6 +273,7 @@ final class MacRemote {
         links.forEach { $0.stopPolling() }
         links = []
         try? FileManager.default.removeItem(at: audio.root)
+        SharedNotes.app.removeAll()
     }
 
     func setForeground(_ active: Bool) {

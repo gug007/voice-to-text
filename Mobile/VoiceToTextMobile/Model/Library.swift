@@ -139,6 +139,7 @@ final class Library {
         PlaybackMemory.forget(doomed.map(\.id))
         for entry in doomed {
             Transcriber.shared.forget(entry.id)
+            SharedNotes.app.remove(of: entry.id)
             try? FileManager.default.removeItem(at: audioURL(for: entry))
         }
         save()

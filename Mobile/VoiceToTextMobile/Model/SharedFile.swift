@@ -49,6 +49,38 @@ nonisolated struct SharedInbox {
     }
 }
 
+/// The files Share writes to send a recording's notes: `<recording id>/<name>`,
+/// a folder for each recording, so deleting one takes its files along. They
+/// outlive the sheet, since the app they went to may still be reading them, and
+/// go with the recording, at sign-out or at the next launch.
+nonisolated struct SharedNotes {
+    let root: URL
+
+    static let app = SharedNotes(
+        root: FileManager.default.temporaryDirectory.appendingPathComponent("SharedNotes", isDirectory: true)
+    )
+
+    func write(_ notes: String, of id: UUID, named name: String) throws -> URL {
+        let folder = folder(of: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(name)
+        try notes.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    func remove(of id: UUID) {
+        try? FileManager.default.removeItem(at: folder(of: id))
+    }
+
+    func removeAll() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func folder(of id: UUID) -> URL {
+        root.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+}
+
 /// When an imported file was recorded, from the dates written inside it.
 nonisolated enum RecordedDate {
     struct Candidate {

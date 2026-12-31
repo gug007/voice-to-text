@@ -2769,8 +2769,11 @@ final class DictationController {
                 // land but wouldn't load is a load failure: blaming the
                 // connection would send the user to retry a download that
                 // already worked.
+                // One the user cancelled may have left a copy that was there
+                // before, which is no reason to say that it wouldn't load.
                 let readiness = ModelRegistry.shared.readiness(for: descriptor.id)
-                guard wasOnDisk || ModelStorage.isDownloaded(descriptor, readiness: readiness) else {
+                let wasCancelled = ModelRegistry.shared.preparationWasCancelled(id: descriptor.id)
+                guard !wasCancelled, wasOnDisk || ModelStorage.isDownloaded(descriptor, readiness: readiness) else {
                     failModelDownload(descriptor, samples: samples, retrySkipsSpeechGate: skipSpeechGate)
                     return
                 }

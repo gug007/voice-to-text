@@ -461,7 +461,7 @@ private struct SwitchedFromCloudBanner: View {
                     ),
                     actionTitle: cloudModel.target.id == cloudModel.model.id
                         ? FailureCardCopy.switchBackTitle
-                        : ClosingModelCopy.switchTitle(to: cloudModel.target),
+                        : ClosingModelCopy.switchTitle(to: cloudModel.target, from: cloudModel.model),
                     action: { registry.setActive(cloudModel.target.id) }
                 ),
             ])
@@ -498,7 +498,7 @@ private struct InUseGroup: View {
                     title: "Dictation",
                     model: model,
                     registry: registry,
-                    closingRole: .dictation,
+                    role: .dictation,
                     canSwitch: ModelSwitchPolicy.canChangeDictationModel
                 ) {
                     MinimalDropdown(
@@ -521,7 +521,8 @@ private struct InUseGroup: View {
                     lead: followsDictation ? followCaption(for: model) : nil,
                     model: model,
                     registry: registry,
-                    closingRole: followsDictation ? nil : .conversations,
+                    role: .conversations,
+                    followsDictation: followsDictation,
                     canSwitch: !conversationIsBusy
                 ) {
                     MinimalDropdown(
@@ -550,7 +551,7 @@ private struct InUseGroup: View {
                     keys: binding.displayKeys,
                     model: model,
                     registry: registry,
-                    closingRole: .secondShortcut
+                    role: .secondShortcut
                 ) {
                     MinimalDropdown(
                         selection: Binding(
@@ -610,9 +611,11 @@ private struct InUseRow<Control: View>: View {
     /// Nil when the role has no model yet (the picker says "Choose a model").
     let model: ModelDescriptor?
     let registry: ModelRegistry
-    /// The pick a closing model's switch buttons change; nil when this row
-    /// follows dictation, whose own row has them.
-    var closingRole: ModelPicks.Role?
+    /// The pick a closing model's switch buttons change.
+    let role: ModelPicks.Role
+    /// No pick of its own: dictation's row has the buttons, but for the one
+    /// that keeps speaker labels.
+    var followsDictation: Bool
     var canSwitch: Bool
     @ViewBuilder var picker: Control
 
@@ -622,7 +625,8 @@ private struct InUseRow<Control: View>: View {
         lead: String? = nil,
         model: ModelDescriptor?,
         registry: ModelRegistry,
-        closingRole: ModelPicks.Role?,
+        role: ModelPicks.Role,
+        followsDictation: Bool = false,
         canSwitch: Bool = true,
         @ViewBuilder picker: () -> Control
     ) {
@@ -631,7 +635,8 @@ private struct InUseRow<Control: View>: View {
         self.lead = lead
         self.model = model
         self.registry = registry
-        self.closingRole = closingRole
+        self.role = role
+        self.followsDictation = followsDictation
         self.canSwitch = canSwitch
         self.picker = picker()
     }
@@ -683,16 +688,17 @@ private struct InUseRow<Control: View>: View {
     @ViewBuilder
     private var closing: some View {
         if let model, let retirement = model.retirement, model.backend.cloudProvider?.hasAPIKey == true {
-            if let closingRole {
+            if followsDictation, retirement.speakerLabelsID(for: role) == nil {
+                StatusLabel(level: .warning, text: ClosingModelCopy.ends(retirement))
+            } else {
                 ClosingModelSwitch(
                     model: model,
                     retirement: retirement,
-                    role: closingRole,
+                    role: role,
+                    followsDictation: followsDictation,
                     registry: registry,
                     canSwitch: canSwitch
                 )
-            } else {
-                StatusLabel(level: .warning, text: ClosingModelCopy.ends(retirement))
             }
         }
     }
@@ -1318,7 +1324,7 @@ private enum ModelFacts {
             facts.append(Fact(
                 label: "Accuracy",
                 value: String(format: "%.1f/10", quality),
-                detail: accuracyComparison(model, quality: quality)
+                detail: accuracyComparison(model)
             ))
         } else {
             facts.append(Fact(label: "Accuracy", value: "Not measured yet"))
@@ -1328,7 +1334,7 @@ private enum ModelFacts {
             facts.append(Fact(
                 label: "Ends",
                 value: retirement.day.text,
-                detail: retirement.endsSpeakerLabels ? "No other model in the app labels speakers" : nil
+                detail: ClosingModelCopy.labelsSpeakers(retirement)
             ))
         }
 
@@ -1357,14 +1363,14 @@ private enum ModelFacts {
         return facts
     }
 
-    /// The score as a plain comparison with Whisper Large v3. Three points is
-    /// one doubling of word errors (`ModelQualityScore`), so the ratio follows
-    /// from the score itself.
-    static func accuracyComparison(_ model: ModelDescriptor, quality: Double) -> String {
+    /// The model's word errors beside Whisper Large v3's, in words; nil for a
+    /// model nobody has measured. The reference is a row of its own only on
+    /// Intel.
+    static func accuracyComparison(_ model: ModelDescriptor) -> String? {
         if model.id == "whisper-large-v3" {
             return "The reference the scores are measured against"
         }
-        let ratio = pow(2, (ModelQualityScore.referenceScore - quality) / ModelQualityScore.pointsPerDoubling)
+        guard let ratio = ModelQualityScore.errorRatio(for: model.benchmarks) else { return nil }
         if abs(ratio - 1) < 0.05 {
             return "About as accurate as Whisper Large v3"
         }
@@ -1398,7 +1404,7 @@ private enum ModelFacts {
         guard !lines.isEmpty else { return [] }
         lines.append("The score: Whisper Large v3 is 8, and 3 points lower means twice as many word errors.")
         if let provider = model.backend.cloudProvider?.displayName, model.pricePerHourUSD != nil {
-            lines.append("Price: \(provider)'s list price per hour of audio, September 2026. Approximate.")
+            lines.append("Price: \(provider)'s list price per hour of audio, December 2026. Approximate.")
         }
         return lines
     }

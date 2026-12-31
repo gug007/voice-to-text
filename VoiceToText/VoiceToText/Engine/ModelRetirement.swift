@@ -41,8 +41,12 @@ nonisolated struct ModelRetirement: Hashable, Sendable {
     /// more, so the user is asked and never moved to it.
     var liveReplacementID: String? = nil
 
-    /// Speaker labels go with this model: nothing else in the catalog adds them.
-    var endsSpeakerLabels = false
+    /// For a model that labels speakers, another provider's that does too:
+    /// `replacementID` doesn't. It uploads the audio to that provider, on a key
+    /// of its own, so the user is shown it and never moved to it.
+    var speakerLabelsID: String? = nil
+    /// Whether what `replacementID` transcribes loses its speaker labels.
+    var endsSpeakerLabels: Bool { speakerLabelsID != nil }
 
     func isOver(at date: Date) -> Bool { date >= day.start }
 
@@ -50,6 +54,12 @@ nonisolated struct ModelRetirement: Hashable, Sendable {
     /// transcribed live.
     func liveReplacementID(for role: ModelPicks.Role) -> String? {
         role == .conversations ? nil : liveReplacementID
+    }
+
+    /// `speakerLabelsID` where `role` can use it: only a conversation gets
+    /// labels, never dictated text.
+    func speakerLabelsID(for role: ModelPicks.Role) -> String? {
+        role == .conversations ? speakerLabelsID : nil
     }
 
     /// Now. A debug build can stand on another day, to walk the change before

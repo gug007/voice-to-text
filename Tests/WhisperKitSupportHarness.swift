@@ -14,6 +14,7 @@ private func expect(_ condition: Bool, _ message: String) throws {
 struct WhisperKitSupportHarness {
     static func main() throws {
         try installedFolderNeedsAllThreeModels()
+        try optionalBundleIsWholeOrAbsent()
         try packagesCountLikeCompiledBundles()
         try missingFolderIsNotInstalled()
         try chunkCheckRetriesEmptyPromptedSpeechWithoutPrompt()
@@ -183,10 +184,14 @@ struct WhisperKitSupportHarness {
         return url
     }
 
-    private static func makeCompiled(_ name: String, in folder: URL) throws {
+    private static func makeCompiled(_ name: String, in folder: URL, weights: Bool = true) throws {
         let bundle = folder.appendingPathComponent("\(name).mlmodelc", isDirectory: true)
-        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: bundle.appendingPathComponent("weights", isDirectory: true),
+            withIntermediateDirectories: true
+        )
         try Data("x".utf8).write(to: bundle.appendingPathComponent("coremldata.bin"))
+        if weights { try Data("x".utf8).write(to: bundle.appendingPathComponent("weights/weight.bin")) }
     }
 
     private static func installedFolderNeedsAllThreeModels() throws {
@@ -202,11 +207,31 @@ struct WhisperKitSupportHarness {
         try makeCompiled("AudioEncoder", in: folder)
         try expect(!WhisperKitModelFiles.hasRequiredModels(in: folder),
                    "a folder without TextDecoder goes to the download path")
+        try makeCompiled("TextDecoder", in: folder, weights: false)
+        try expect(!WhisperKitModelFiles.hasRequiredModels(in: folder),
+                   "nor is one whose download stopped in TextDecoder's weights, the last file it needs")
         try makeCompiled("TextDecoder", in: folder)
         try expect(WhisperKitModelFiles.hasRequiredModels(in: folder),
                    "MelSpectrogram + AudioEncoder + TextDecoder load from disk")
         try expect(WhisperKitModelFiles.requiredModelNames == ["MelSpectrogram", "AudioEncoder", "TextDecoder"],
                    "the list matches WhisperKit.loadModels; TextDecoderContextPrefill stays optional")
+    }
+
+    /// Review: Turbo's download stopped in its fourth bundle, which counted as
+    /// whole, and the older copy that did load was removed for it.
+    private static func optionalBundleIsWholeOrAbsent() throws {
+        let folder = try scratchFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for name in WhisperKitModelFiles.requiredModelNames { try makeCompiled(name, in: folder) }
+        let prefill = folder.appendingPathComponent("TextDecoderContextPrefill.mlmodelc", isDirectory: true)
+
+        try expect(WhisperKitModelFiles.hasRequiredModels(in: folder), "without it the model loads")
+        try FileManager.default.createDirectory(at: prefill, withIntermediateDirectories: true)
+        try expect(!WhisperKitModelFiles.hasRequiredModels(in: folder), "WhisperKit loads it once its folder is there, empty or not")
+        try makeCompiled("TextDecoderContextPrefill", in: folder, weights: false)
+        try expect(!WhisperKitModelFiles.hasRequiredModels(in: folder), "so a download that stopped before its weights isn't whole")
+        try makeCompiled("TextDecoderContextPrefill", in: folder)
+        try expect(WhisperKitModelFiles.hasRequiredModels(in: folder), "and is once they are there")
     }
 
     private static func packagesCountLikeCompiledBundles() throws {
@@ -222,6 +247,9 @@ struct WhisperKitSupportHarness {
         try Data("x".utf8).write(to: packageModel.appendingPathComponent("model.mlmodel"))
         try expect(WhisperKitModelFiles.hasRequiredModels(in: folder),
                    "an .mlpackage counts, as ModelUtilities.detectModelURL resolves it")
+        try makeCompiled("TextDecoder", in: folder, weights: false)
+        try expect(!WhisperKitModelFiles.hasRequiredModels(in: folder),
+                   "but not beside a compiled bundle, which it prefers, whole or not")
     }
 
     private static func missingFolderIsNotInstalled() throws {

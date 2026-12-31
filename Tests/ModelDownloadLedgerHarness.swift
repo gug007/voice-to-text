@@ -20,6 +20,8 @@ struct ModelDownloadLedgerHarness {
         try aFinishedDownloadCannotBeCancelled()
         try aCancelledDownloadIsNotRestartedAtLaunch()
         try aCancelThenDownloadStillCountsTheCancel()
+        try aLoadThatTurnsIntoADownloadCountsAsOne()
+        try aRepairKeepsItsFiles()
         print("Model download ledger harness passed")
     }
 
@@ -74,6 +76,51 @@ struct ModelDownloadLedgerHarness {
         ledger.cancel("whisper-large-v3")
         try expect(ledger.cancelCount("whisper-large-v3") == before + 2, "a refused cancel isn't counted")
         try expect(ledger.cancelCount("whisper-small") == 0, "other models count their own")
+    }
+
+    /// Review: the one copy of Turbo on disk didn't load, and the 1.6 GB
+    /// download that followed had no Cancel and came back at every launch.
+    private static func aLoadThatTurnsIntoADownloadCountsAsOne() throws {
+        let turbo = "whisper-large-v3-turbo"
+        var ledger = ModelDownloadLedger()
+        ledger.began(turbo, isDownload: false)
+        try expect(!ledger.canCancel(turbo), "nothing to cancel while it loads")
+        ledger.turnedIntoDownload(turbo, isRepair: false)
+        try expect(ledger.canCancel(turbo) && ledger.downloading == [turbo], "the download can be cancelled")
+        try expect(!ledger.keepsFilesOnCancel(turbo), "and its files go")
+
+        var finished = ledger
+        finished.ended(turbo)
+        try expect(!finished.canCancel(turbo) && finished.launchSkippedID == nil, "one that finishes leaves no trace")
+
+        try expect(ledger.cancel(turbo, isDictationModel: true), "the cancel applies")
+        try expect(ledger.wasCancelled(turbo) && ledger.cancelCount(turbo) == 1, "whoever waited can tell")
+        try expect(ledger.drainingIDs == [turbo], "what still lands is removed")
+        try expect(ModelDownloadLedger(launchSkippedID: ledger.launchSkippedID).skipsLaunchDownload(of: turbo),
+                   "and the next launch leaves it alone")
+
+        ledger.began(turbo, isDownload: false)
+        try expect(!ledger.skipsLaunchDownload(of: turbo), "until the user asks for it")
+    }
+
+    /// A model whose folder is whole but short of a file only the load misses.
+    private static func aRepairKeepsItsFiles() throws {
+        var ledger = ModelDownloadLedger()
+        ledger.began("whisper-small", isDownload: false)
+        ledger.turnedIntoDownload("whisper-small", isRepair: true)
+        try expect(ledger.canCancel("whisper-small"), "a repair can be cancelled too")
+        ledger.cancel("whisper-small", isDictationModel: true)
+        try expect(ledger.keepsFilesOnCancel("whisper-small"), "the model it was adding to stays")
+        try expect(ledger.isDraining("whisper-small"), "a new preparation still waits for it to return")
+        try expect(ledger.skipsLaunchDownload(of: "whisper-small"), "and it doesn't come back at launch either")
+
+        ledger.began("whisper-small", isDownload: false)
+        try expect(ledger.keepsFilesOnCancel("whisper-small"), "still so while the first one drains")
+        ledger.began("whisper-small", isDownload: true)
+        try expect(!ledger.keepsFilesOnCancel("whisper-small"), "a download from nothing goes when cancelled")
+        ledger.turnedIntoDownload("whisper-base", isRepair: true)
+        ledger.turnedIntoDownload("whisper-base", isRepair: false)
+        try expect(!ledger.keepsFilesOnCancel("whisper-base"), "the last one counts")
     }
 
     private static func onlyADownloadCanBeCancelled() throws {

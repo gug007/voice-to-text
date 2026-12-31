@@ -7,6 +7,8 @@ nonisolated struct ModelDownloadLedger: Equatable, Sendable {
     private(set) var cancelled: Set<String> = []
     private var draining: [String: Int] = [:]
     private var cancels: [String: Int] = [:]
+    /// Downloads that only add what a whole model on disk still lacked.
+    private var repairs: Set<String> = []
     /// The dictation model, when the user cancelled its download. The launch
     /// download leaves it alone until the user asks for it again — a
     /// Download, a dictation that needs it — or picks another dictation
@@ -20,11 +22,32 @@ nonisolated struct ModelDownloadLedger: Equatable, Sendable {
     var drainingIDs: [String] { draining.keys.sorted() }
 
     /// `isDownload` is false for a model already on disk whole, which only
-    /// loads: removing its files would delete a working model.
+    /// loads: removing its files would delete a working model. Should it turn
+    /// out not to load, `turnedIntoDownload` follows.
     mutating func began(_ id: String, isDownload: Bool) {
         cancelled.remove(id)
         if launchSkippedID == id { launchSkippedID = nil }
-        if isDownload { downloading.insert(id) } else { downloading.remove(id) }
+        if isDownload {
+            downloading.insert(id)
+            repairs.remove(id)
+        } else {
+            downloading.remove(id)
+        }
+    }
+
+    /// The files on disk didn't load, and the engine is downloading the model.
+    /// `isRepair` when that goes into a folder which holds the whole model
+    /// already, and only adds what the load missed.
+    mutating func turnedIntoDownload(_ id: String, isRepair: Bool) {
+        downloading.insert(id)
+        if isRepair { repairs.insert(id) } else { repairs.remove(id) }
+    }
+
+    /// Whether cancelling the download of `id` leaves its files: a repair adds
+    /// a file or two to a model that took a long download, and what kept that
+    /// from loading may be only the tokenizer, which is kept elsewhere.
+    func keepsFilesOnCancel(_ id: String) -> Bool {
+        repairs.contains(id)
     }
 
     mutating func dictationModelChanged(to id: String) {

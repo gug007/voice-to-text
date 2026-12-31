@@ -44,6 +44,7 @@
 		711CCA7AFF755855432A017E /* MacLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9748588768696C5AEF86208 /* MacLink.swift */; };
 		7158FE47D5599B62E310C8F0 /* MicrophoneInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7639E9915B98B4ADD7A81F1 /* MicrophoneInput.swift */; };
 		7171F8DC8996310251EB50B5 /* FluidAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347309489DED62907F10CB7A /* FluidAudioEngine.swift */; };
+		73D8ECA63A15B74494B8DFA4 /* CloudSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CD2396B2FEF5DED10C9B50B /* CloudSession.swift */; };
 		74E2291CB7C8D4D182FF2B7F /* SpeechGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF37FAE6FC8EC3F067BFADF6 /* SpeechGate.swift */; };
 		774F6398FB215CADD90DF0F8 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = BADFCC14FB1B4678BAD63E84 /* FluidAudio */; };
 		80A58AD3A3A6554275BB0355 /* ParakeetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18752CEA0E072119B85B071E /* ParakeetSupport.swift */; };
@@ -99,6 +100,7 @@
 		6C25096D312FC7BB27934F01 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		71E85B4AB282A2014519E4E5 /* AppConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConstants.swift; sourceTree = "<group>"; };
 		7668BD34B1EE42622380A263 /* TranscriptInsightRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptInsightRequest.swift; sourceTree = "<group>"; };
+		7CD2396B2FEF5DED10C9B50B /* CloudSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSession.swift; sourceTree = "<group>"; };
 		82FB134C5A09F8133F4EB243 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		831619FA8AF6E1F00BABEF41 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		88C693312FF11308068F1639 /* PendingWork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingWork.swift; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 		686CAC911DCA8F0AC493C502 /* Engine */ = {
 			isa = PBXGroup;
 			children = (
+				7CD2396B2FEF5DED10C9B50B /* CloudSession.swift */,
 				347309489DED62907F10CB7A /* FluidAudioEngine.swift */,
 				18752CEA0E072119B85B071E /* ParakeetSupport.swift */,
 				2287D7FE3CB4D7BBEF4D075F /* TranscriptionEngine.swift */,
@@ -417,6 +420,7 @@
 				50C9F433BD8B4CFEFFE6443D /* AudioChunker.swift in Sources */,
 				4D574E474552A3F4216CD4CA /* AudioFileExtractor.swift in Sources */,
 				D78122A445E4CF7B0281F86A /* AudioTrackMix.swift in Sources */,
+				73D8ECA63A15B74494B8DFA4 /* CloudSession.swift in Sources */,
 				1570EA98BFF6CEBB964AFCFF /* DetailView.swift in Sources */,
 				7171F8DC8996310251EB50B5 /* FluidAudioEngine.swift in Sources */,
 				3ECCA8FB476D5B138E8EF57E /* HistoryIndexCodec.swift in Sources */,

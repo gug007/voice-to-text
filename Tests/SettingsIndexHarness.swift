@@ -191,6 +191,7 @@ struct SettingsIndexHarness {
             try expect(found.first?.id == "models.key.openAI", "\"\(query)\" finds the OpenAI key first")
         }
         try expect(ids("api key").prefix(3) == ["models.key.openAI", "models.key.elevenLabs", "models.key.groq"], "\"api key\" finds every provider")
+        try expect(ids("who said what").first == "models.key.elevenLabs", "speaker labels take an ElevenLabs key: \(ids("who said what"))")
         try expect(ids("cloud").prefix(3) == ["models.key.openAI", "models.key.elevenLabs", "models.key.groq"], "\"cloud\" finds the providers: \(ids("cloud"))")
         try expect(ids("phone").first == "iphone.app", "\"phone\" finds iPhone before Microphone")
         try expect(ids("phone").contains("general.microphone"), "\"phone\" still finds Microphone, mid-word")

@@ -18,6 +18,7 @@ targets:
       - path: ../VoiceToText/VoiceToText
         name: Shared
         includes:
+          - Engine/CloudSession.swift
           - Engine/TranscriptionEngine.swift
           - Engine/FluidAudioEngine.swift
           - Engine/ParakeetSupport.swift

@@ -9,6 +9,9 @@ import Foundation
 /// every request's `Segment`s, feeds each request's audio + segments to
 /// `referenceClips` to keep speaker numbering consistent across requests, and
 /// calls `format` once on the accumulated segments for the final transcript.
+///
+/// `ScribeTranscript` builds `Segment`s from ElevenLabs' words and shares
+/// `format`, so a labeled transcript reads the same whoever made it.
 nonisolated enum DiarizedTranscript {
     /// One diarized span as returned by the API (or synthesized from a
     /// text-only fallback). `speaker` is the *raw* label — "A"/"B",

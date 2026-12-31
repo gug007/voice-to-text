@@ -197,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CallPromptController.shared.applySetting()
         // Reclaim any meeting recording stranded by a crash/force-quit/power loss.
         MeetingController.recoverOrphanedTempFiles()
+        CloudSession.removeSavedRequests()
         ExternalAPIController.shared.apply()
         // Brings the Tailscale node back up only if "Control from iPhone" was
         // left on; off (the default), nothing Tailscale runs.

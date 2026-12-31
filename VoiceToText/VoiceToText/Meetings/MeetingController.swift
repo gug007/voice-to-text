@@ -177,6 +177,7 @@ final class MeetingController {
         ) { _ in
             MainActor.assumeIsolated {
                 try? FileManager.default.removeItem(at: MeetingController.discardedDirectory)
+                ElevenLabsTranscriptionEngine.removeUploads()
             }
         }
     }
@@ -1061,6 +1062,8 @@ final class MeetingController {
     /// start), not when it was found, so it files beside that day's work.
     /// A screen video left beside the audio is filed with it, if it plays.
     static func recoverOrphanedTempFiles() {
+        // Only copies: the recordings they were made of are elsewhere.
+        ElevenLabsTranscriptionEngine.removeUploads()
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(
             at: meetingsTempDirectory,

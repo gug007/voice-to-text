@@ -52,6 +52,8 @@ struct TranscriptionFailureHarness {
         try absurdRetryAftersAreBounded()
         try exhaustedQuotaIsNotARateLimit()
         try groqFailuresClassifyByStatus()
+        try elevenLabsFailuresSayWhatIsWrong()
+        try elevenLabsWordsAreSafeToShow()
         try serverErrorsAreServer()
         try otherStatusesKeepTheEngineMessage()
         try onlyNoNetworkCodesAreOffline()
@@ -196,6 +198,101 @@ struct TranscriptionFailureHarness {
         try expect(TranscriptionFailure.classify(failure(402, body: "")), .quotaExhausted, "the simulated empty balance")
     }
 
+    private static func elevenLabs(_ status: Int, _ body: String, headers: [String: String] = [:]) -> CloudTranscriptionError {
+        CloudTranscriptionError.elevenLabs(
+            HTTPURLResponse(
+                url: URL(string: "https://api.elevenlabs.io/v1/speech-to-text")!,
+                statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers
+            )!,
+            body: Data(body.utf8), apiKey: "sk_secret", now: now
+        )
+    }
+
+    /// The body as ElevenLabs documents it, with only the names given.
+    private static func detail(type: String? = nil, code: String? = nil, status: String? = nil, message: String = "What happened.") -> String {
+        let fields = [("type", type), ("code", code), ("status", status), ("message", message), ("request_id", "r1")]
+            .compactMap { name, value in value.map { "\"\(name)\": \"\($0)\"" } }
+        return "{\"detail\": {\(fields.joined(separator: ", "))}}"
+    }
+
+    private static func elevenLabsFailuresSayWhatIsWrong() throws {
+        func kind(_ status: Int, _ body: String, headers: [String: String] = [:]) -> TranscriptionFailure {
+            TranscriptionFailure.classify(elevenLabs(status, body, headers: headers))
+        }
+        for body in [
+            detail(type: "authentication_error", code: "invalid_api_key", status: "invalid_api_key"),
+            detail(status: "invalid_api_key"),
+            detail(type: "authentication_error", code: "missing_api_key"),
+            "",
+        ] {
+            try expect(kind(401, body), .unauthorized, "a refused key: \(body)")
+        }
+        try expect(kind(401, detail(type: "authentication_error", code: "unauthorized", status: "quota_exceeded")), .quotaExhausted,
+                   "an empty balance sent as a 401 isn't a wrong key")
+        for (status, body) in [
+            (401, detail(status: "quota_exceeded")), (400, detail(status: "quota_exceeded")),
+            (402, detail(type: "payment_required", code: "insufficient_credits")), (402, ""),
+            (429, detail(code: "quota_exceeded")),
+        ] {
+            try expect(kind(status, body), .quotaExhausted, "HTTP \(status), out of credit: \(body)")
+        }
+
+        for body in [detail(type: "authentication_error", code: "unauthorized", status: "invalid_api_key"), "", "{}"] {
+            try expect(CloudTranscriptionError.namesMissingPermission(Data(body.utf8)), false, "the key test refuses a bad key: \(body)")
+        }
+        let paused = elevenLabs(401, detail(status: "detected_unusual_activity", message: "Unusual activity detected."))
+        try expect(TranscriptionFailure.classify(paused), .other, "the key itself is fine")
+        try expect(paused.localizedDescription, "Transcription failed: ElevenLabs: Unusual activity detected.", "so the card says what ElevenLabs said")
+        for body in [
+            detail(type: "authentication_error", code: "missing_permissions", message: "The API key you used is missing the permission speech_to_text."),
+            detail(status: "missing_permissions"), detail(type: "authorization_error", code: "insufficient_permissions", message: ""),
+        ] {
+            try expect(CloudTranscriptionError.namesMissingPermission(Data(body.utf8)), true, "the key test takes that key: \(body)")
+            for status in [401, 403] {
+                let error = elevenLabs(status, body)
+                try expect(TranscriptionFailure.classify(error), .other, "HTTP \(status), a key without the permission: \(body)")
+                let card = TranscriptionFailure.other.message(provider: "ElevenLabs", fallback: error.localizedDescription)
+                try expect(card, "Transcription failed: ElevenLabs: this key can't use Speech to Text. "
+                    + "Turn on that permission in your ElevenLabs account, or use another key.", "in words that say what to do")
+                try expect(card.count <= 150, true, "that fit the failure card's two lines: \(card.count)")
+            }
+        }
+
+        for (status, code) in [(404, "model_not_found"), (403, "model_access_denied"), (400, "model_not_found")] {
+            let error = elevenLabs(status, detail(type: "not_found", code: code, message: "No model scribe_v3"))
+            try expect(TranscriptionFailure.classify(error), .modelUnavailable, "HTTP \(status) \(code)")
+            try expect(error.reason, "ElevenLabs: No model scribe_v3. Pick another model in Settings → Models.", "and what to do")
+        }
+
+        for code in ["rate_limit_exceeded", "concurrent_limit_exceeded", "system_busy"] {
+            try expect(kind(429, detail(type: "rate_limit_error", code: code)), .rateLimited(retryAfter: nil), code)
+        }
+        try expect(kind(429, detail(code: "system_busy"), headers: ["Retry-After": "12"]), .rateLimited(retryAfter: 12), "with its wait")
+        for status in [500, 502, 503, 504] {
+            try expect(kind(status, detail(type: "internal_error")), .server, "HTTP \(status)")
+        }
+        try expect(kind(400, detail(type: "validation_error", code: "invalid_parameters")), .other, "a bad request")
+        try expect(kind(422, #"{"detail": [{"loc": ["body", "file"], "msg": "Field required", "type": "missing"}]}"#), .other, "a bad field")
+    }
+
+    private static func elevenLabsWordsAreSafeToShow() throws {
+        for (status, body, reason) in [
+            (400, detail(message: " Audio is too long. "), "Audio is too long."),
+            (422, #"{"detail": [{"loc": ["body", "model_id"], "msg": "Field required"}, {"msg": "Bad value"}]}"#,
+             "Field required (model_id), Bad value"),
+            (404, #"{"detail": "Not Found"}"#, "Not Found"),
+            (400, detail(message: ""), "HTTP 400"),
+            (400, #"{"detail": {"status": 7}}"#, "HTTP 400"),
+            (400, #"{"detail": []}"#, "HTTP 400"),
+            (400, #"{"surprise": {"nested": true}}"#, "HTTP 400"),
+            (502, "<html>Bad Gateway</html>", "HTTP 502"),
+            (500, "", "HTTP 500"),
+            (401, detail(message: "Key sk_secret is invalid"), "Key your key is invalid"),
+        ] {
+            try expect(elevenLabs(status, body).reason, "ElevenLabs: \(reason)", body)
+        }
+    }
+
     private static func serverErrorsAreServer() throws {
         for status in [500, 502, 503, 504] {
             try expect(httpFailure(status), .server, "\(status) is the provider's trouble")
@@ -232,6 +329,11 @@ struct TranscriptionFailureHarness {
 
     private static func messagesSayWhatHelps() throws {
         let fallback = "Transcription failed: OpenAI: nope"
+        try expect(
+            TranscriptionFailure.unauthorized.message(provider: "ElevenLabs", fallback: fallback),
+            "ElevenLabs didn't accept your API key. Check that it's right and allows Speech to Text.",
+            "a live session can't tell a bad key from one without the permission"
+        )
         try expect(
             TranscriptionFailure.unauthorized.message(provider: "OpenAI", fallback: fallback),
             "OpenAI didn't accept your API key.",
@@ -281,5 +383,9 @@ struct TranscriptionFailureHarness {
             "the same sentence the engine always threw"
         )
         try expect(error.cause, .http(status: 401, retryAfter: nil, apiCode: "invalid_api_key"), "status and code are kept")
+        for body in ["", "nonsense", "{}", #"{"error": "text"}"#, #"{"error": {"message": "x"}}"#] {
+            let error = CloudTranscriptionError.http(response(401), body: Data(body.utf8), reason: "OpenAI: nope")
+            try expect(error.cause, .http(status: 401, retryAfter: nil, apiCode: nil), "no code in \(body)")
+        }
     }
 }

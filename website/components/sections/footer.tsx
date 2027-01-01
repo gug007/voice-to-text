@@ -12,6 +12,9 @@ import {
 import { ExternalLink } from "@/components/ui/external-link";
 import { APP_REQUIREMENTS, IPHONE_APP } from "@/lib/app-facts";
 
+/** The year of the build. */
+const YEAR = new Date().getFullYear();
+
 type FooterLink =
   | { kind: "hash"; href: string; label: string }
   | { kind: "route"; href: string; label: string }
@@ -21,8 +24,6 @@ type FooterColumn = {
   /** Column heading; also seeds the id that labels the column's <nav>. */
   id: string;
   title: string;
-  /** Runs its links in two columns on a wide page. */
-  long?: boolean;
   links: FooterLink[];
 };
 
@@ -32,7 +33,7 @@ const COLUMNS: FooterColumn[] = [
     title: "Product",
     links: [
       { kind: "hash", href: "#how-it-works", label: "How it works" },
-      { kind: "hash", href: "#features", label: "Privacy & features" },
+      { kind: "hash", href: "#features", label: "Features" },
       { kind: "hash", href: "#models", label: "Local models" },
       { kind: "route", href: "/meeting-recording", label: "Meeting recorder for Mac" },
       { kind: "route", href: "/iphone", label: "iPhone app" },
@@ -41,9 +42,8 @@ const COLUMNS: FooterColumn[] = [
     ],
   },
   {
-    id: "ft-learn",
-    title: "Learn",
-    long: true,
+    id: "ft-guides",
+    title: "Guides",
     links: [
       { kind: "route", href: GUIDE_PATH, label: "Mac voice-to-text setup" },
       { kind: "route", href: "/record-meetings-without-a-bot-mac", label: "Record meetings without a bot" },
@@ -52,6 +52,12 @@ const COLUMNS: FooterColumn[] = [
       { kind: "route", href: "/offline-speech-to-text-mac", label: "Offline speech to text" },
       { kind: "route", href: "/voice-to-text-for-coding", label: "Voice to text for coding" },
       { kind: "route", href: "/macos-meeting-recording-sdk", label: "Developer guide: meeting audio" },
+    ],
+  },
+  {
+    id: "ft-compare",
+    title: "Compare",
+    links: [
       { kind: "route", href: "/apple-dictation-alternative", label: "Apple Dictation alternative" },
       { kind: "route", href: "/dragon-for-mac-alternative", label: "Dragon for Mac alternative" },
       { kind: "route", href: "/whisper-vs-parakeet-mac", label: "Whisper vs. Parakeet" },
@@ -117,7 +123,7 @@ export function Footer({ linkPrefix = "" }: FooterProps) {
             </p>
           </div>
           {COLUMNS.map((column) => (
-            <nav key={column.id} className={column.long ? "foot__col--long" : undefined} aria-labelledby={column.id}>
+            <nav key={column.id} aria-labelledby={column.id}>
               <p className="foot__h" id={column.id}>{column.title}</p>
               <ul>
                 {column.links.map((link) => (
@@ -130,7 +136,7 @@ export function Footer({ linkPrefix = "" }: FooterProps) {
           ))}
         </div>
         <div className="foot__bar">
-          <span>© 2026 VoiceToText contributors</span>
+          <span>© {YEAR} VoiceToText contributors</span>
           <span className="sep" aria-hidden="true" />
           <span>Free forever &middot; no accounts</span>
           <span className="sep" aria-hidden="true" />
@@ -141,7 +147,7 @@ export function Footer({ linkPrefix = "" }: FooterProps) {
           </span>
           <span className="sep" aria-hidden="true" />
           <Link href="/privacy" prefetch={false}>
-            Privacy
+            Privacy policy
           </Link>
         </div>
       </div>

@@ -20,7 +20,11 @@ import {
   localModels,
   MICROPHONE_SETTING,
   DIARIZE_MODEL,
-  MODEL_CATALOG,
+  INTEL_LOCAL_MODEL_COUNT,
+  LOCAL_MODEL_COUNT,
+  MODEL_COUNT,
+  DIARIZE_MODEL_CLOSES,
+  SPEAKER_MODEL,
   QUALITY_SCORE_SOURCES,
   type ModelFact,
   WHISPER_OFFLINE_NOTE,
@@ -118,6 +122,7 @@ function modelLine(model: ModelFact): string {
   const tags = [
     model.isDefault ? "default" : null,
     model.live ? "LIVE" : null,
+    model.intelOnly ? "Intel Macs only" : null,
   ].filter(Boolean);
   const name = tags.length > 0 ? `${model.name} (${tags.join(", ")})` : model.name;
   const where = model.isLocal
@@ -142,7 +147,7 @@ function buildLlmsTxt(): string {
 
   return `# VoiceToText
 
-> VoiceToText is a free, local-first dictation and meeting-transcription app for Mac (${APP_REQUIREMENTS.short}). Press a global shortcut, speak, review the text, and it is pasted into whatever app you were using. It offers ${MODEL_CATALOG.length} transcription models: by default it transcribes on the Mac with the local ${fallback.name} model, which works with the network off once downloaded, and ${local.length - 1} more local models are available; ${cloud.length} ${CLOUD_PROVIDERS_AND} cloud models are optional and use your own API key. It also records meetings and calls (your microphone plus system audio, with no bot joining the call), transcribes audio and video files, and keeps a searchable local history. A free companion iPhone app records and transcribes on the phone, and can control VoiceToText on a Mac. No account, no paid tier; the source is on GitHub under the MIT license.
+> VoiceToText is a free, local-first dictation and meeting-transcription app for Mac (${APP_REQUIREMENTS.short}). Press a global shortcut, speak, review the text, and it is pasted into whatever app you were using. It offers ${MODEL_COUNT} transcription models: by default it transcribes on the Mac with the local ${fallback.name} model, which works with the network off once downloaded, and ${LOCAL_MODEL_COUNT - 1} more local models are available (${INTEL_LOCAL_MODEL_COUNT - 1} on an Intel Mac); ${cloud.length} ${CLOUD_PROVIDERS_AND} cloud models are optional and use your own API key. It also records meetings and calls (your microphone plus system audio, with no bot joining the call), transcribes audio and video files, and keeps a searchable local history. A free companion iPhone app records and transcribes on the phone, and can control VoiceToText on a Mac. No account, no paid tier; the source is on GitHub under the MIT license.
 
 Facts below describe ${CATALOG_SNAPSHOT}.
 
@@ -181,10 +186,10 @@ ${list(BUILT_IN_ACTIONS)}
 - If macOS stops the capture or the disk fills up mid-recording, everything captured up to then is saved and transcribed.
 - Start from the Conversations pane, the menu bar, or an optional Conversation shortcut (no default key; press to start, press again to stop).
 - While a conversation records, a floating Conversation HUD sits at the top centre of the screen with a level meter, the running clock, and two buttons: Stop & Transcribe, and Stop & Save, which keeps the audio in History to transcribe later. Discard is only in the Conversations pane, with a 10-second Undo. It can be dragged, and it closes once the recording is saved; the transcript is then made in History. Conversations → Recording Options → Conversation HUD: ${CONVERSATION_HUD_SETTINGS.join(", ")} (default ${CONVERSATION_HUD_DEFAULT}); Off hides it, leaving the clock in the menu bar menu.
-- Transcribed after you stop, not live. Recordings over 12 minutes are split at quiet points into roughly 10-minute segments.
+- Transcribed after you stop, not live. Recordings over 12 minutes are split at quiet points into roughly 10-minute segments, except with ${SPEAKER_MODEL.name}, which gets the whole recording at once.
 - ${APP_LABELS.transcribeFile} or drag one audio or video file that macOS can read (MP3, M4A, WAV, AIFF, FLAC, MP4, MOV and similar). Uses the Conversations transcription model, which is on-device by default. History keeps the extracted audio, not the original video.
 - Conversations have their own transcription model setting (default: same as dictation); live models are not available there.
-- Speaker labels ("Speaker 1", "Speaker 2"…) only by transcribing a saved recording again with the cloud model ${DIARIZE_MODEL.name}, until OpenAI closes it on February 26, 2027. Rename them with "Name Speakers…". Local models do not separate speakers.
+- Speaker labels ("Speaker 1", "Speaker 2"…) need a cloud model: ${SPEAKER_MODEL.name} (ElevenLabs key, ${formatPrice(SPEAKER_MODEL)}), chosen for Conversations or used to transcribe a saved recording again. ${DIARIZE_MODEL.name} (OpenAI key, ${formatPrice(DIARIZE_MODEL)}) also labels a saved recording until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}. Rename the speakers with "Name Speakers…". Local models do not separate speakers.
 - Quitting mid-recording asks first: Stop & Transcribe saves and transcribes the recording, then quits. After a crash, a force quit, a power loss or Quit Anyway, the audio appears in History on the next launch, untranscribed; choose ${APP_LABELS.transcribeUntranscribed} on its History row to transcribe it.
 
 ## History and AI insights
@@ -197,7 +202,7 @@ ${list(BUILT_IN_ACTIONS)}
 
 ## Models
 
-${MODEL_CATALOG.length} models: ${local.length} local and ${cloud.length} cloud. ${QUALITY_SCORE_SOURCES}
+${MODEL_COUNT} models: ${LOCAL_MODEL_COUNT} local (${INTEL_LOCAL_MODEL_COUNT} on an Intel Mac) and ${cloud.length} cloud. ${QUALITY_SCORE_SOURCES}
 
 On this Mac (downloaded once from Hugging Face; audio stays on the Mac). ${WHISPER_OFFLINE_NOTE}
 ${local.map(modelLine).join("\n")}
@@ -205,10 +210,10 @@ ${local.map(modelLine).join("\n")}
 Cloud (your own API key; audio goes directly from the Mac to the provider, which bills you at its list price${priceNotes.length > 0 ? `; ${priceNotes.join(" ")}` : ""}):
 ${cloud.map(modelLine).join("\n")}
 
-- LIVE models are for dictation only, and their text shows while you speak only in the Large recording HUD; with Small (the default) or Medium it appears when you stop. In the Large HUD, ${joinNames(liveTextModelNames("word by word"))} shows text word by word as you speak. With ${joinNames(liveTextModelNames("phrase by phrase"))}, OpenAI transcribes each phrase after a short pause (about half a second), so text appears phrase by phrase. With ${joinNames(liveOnStopModelNames())}, the text appears only when you stop.
+- LIVE models are for dictation only, and their text shows while you speak only in the Large recording HUD; with Small (the default) or Medium it appears when you stop. In the Large HUD, ${joinNames(liveTextModelNames("word by word"))} show text word by word as you speak. With ${joinNames(liveTextModelNames("phrase by phrase"))}, OpenAI transcribes each phrase after a short pause (about half a second), so text appears phrase by phrase. With ${joinNames(liveOnStopModelNames())}, the text appears only when you stop.
 - Languages: ${fallback.name} covers ${fallback.languagesInApp}, detected automatically. Local Whisper models cover 99 languages, also detected automatically (once per recording, or per 10-minute part of a longer one, from its first speech), most accurately in English and other major languages. For a language outside ${fallback.name}'s 25, use a Whisper model or a cloud model: OpenAI models cover 99+ languages, Groq's Whisper models 99 and ElevenLabs Scribe 90+, detected automatically.
-- Language setting (since v0.3.19): ${APP_LABELS.languageSetting} is Auto-detect by default and can be set to one language, for dictations, conversations and files. Local Whisper and most cloud models use it; ${fallback.name}, the ElevenLabs model and GPT Realtime Whisper ignore it and always detect.
-- Custom words (since v0.3.19): ${APP_LABELS.vocabularySetting} holds names and terms that local Whisper and most cloud models get as a hint; with ${fallback.name}, the default, the list only fixes capitals, spaces and hyphens. Corrections, in the same pane, replace a misheard phrase in the transcript of any model.
+- Language setting (since v0.3.19): ${APP_LABELS.languageSetting} is Auto-detect by default and can be set to one language, for dictations, conversations and files. Local Whisper and most cloud models use it; ${fallback.name}, Scribe v2 Realtime and GPT Realtime Whisper ignore it and always detect.
+- Custom words (since v0.3.19): ${APP_LABELS.vocabularySetting} holds names and terms that local Whisper and most OpenAI and Groq models get as a hint (ElevenLabs models get none); with ${fallback.name}, the default, the list only fixes capitals, spaces and hyphens. Corrections, in the same pane, replace a misheard phrase in the transcript of any model.
 
 ## Privacy and network
 

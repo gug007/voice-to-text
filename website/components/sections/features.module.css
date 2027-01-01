@@ -381,11 +381,15 @@
 }
 @media (max-width: 640px) {
   .ledgerTop > :last-child { display: none; }
-  .row { grid-template-columns: 20px minmax(0, 1fr); padding-block: 11px; }
+  /* the answer stays on the question's line, and the note runs under both */
+  .row { align-items: first baseline; padding-block: 11px; }
+  .what { display: contents; }
+  .mark { align-self: start; }
+  .row em { grid-area: 2 / 2 / auto / -1; }
   .row b { font-size: 15px; }
   .row em, .ledgerFoot, .tag, .optInHead, .ledgerTop { font-size: 13px; }
   .ledgerTop, .tag, .optInHead { letter-spacing: .06em; }
-  .tag { grid-column: 2; }
+  .tag { grid-area: 1 / 3; }
 }
 
 /* ---------- Permissions ---------- */

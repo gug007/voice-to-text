@@ -39,6 +39,7 @@
 
 .eyebrowDot,
 .gateDot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: var(--radius-full);
@@ -195,8 +196,8 @@
   text-wrap: pretty;
 }
 
-/* Quick picks: four short columns, so it fits the card on desktop and only
-   slides sideways at phone width (same shading cue as the full matrix). */
+/* Quick picks: four short columns. They fit the card on a desktop, slide sideways on a
+   tablet, and become a card per app on a phone. */
 .quickPicks {
   width: 100%;
   min-width: 640px;
@@ -234,6 +235,10 @@
   border-bottom: 0;
 }
 
+.cellLabel {
+  display: none;
+}
+
 .answerCopy {
   display: grid;
   gap: var(--space-5);
@@ -268,28 +273,8 @@
   background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
 }
 
-.pickTopline {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-5);
-}
-
-.pickIndex {
-  display: inline-flex;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
-  color: var(--text-muted);
-  font-family: var(--font-mono-tokens);
-  font-size: var(--fs-code);
-}
-
 .pickLabel {
+  margin-bottom: var(--space-3);
   color: var(--text-muted);
   font-size: var(--fs-caption);
   font-weight: var(--fw-semibold);
@@ -509,6 +494,45 @@
   border-right: 0;
 }
 
+/* From a laptop's width up, this one table leaves the page's column: it takes the window and
+   shares it between its eight columns, so Price is in view without scrolling. */
+@media (min-width: 1280px) {
+  .matrixWrap {
+    --matrix-width: min(100vw - 2 * var(--space-6), 1800px);
+
+    width: var(--matrix-width);
+    margin-left: calc((100% - var(--matrix-width)) / 2);
+  }
+
+  .matrix {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .matrix th,
+  .matrix td {
+    width: auto;
+    padding: var(--space-3);
+    font-size: 12.5px;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  .matrix thead th {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+
+  .matrix th:first-child {
+    width: 134px;
+    min-width: 0;
+  }
+
+  .scrollHow {
+    display: none;
+  }
+}
+
 /* The status card is a margin note, not a column of its own: the copy takes the
    page's type rail and the card annotates it from the right, so the heading stops
    starting 300px in and the card stops being an orphan above 330px of dead column. */
@@ -553,15 +577,6 @@
 
 .metricCallout > div:last-child > p + p {
   margin-top: var(--space-5);
-}
-
-.metricCallout code {
-  padding: 2px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-primary);
-  font-size: 0.82em;
 }
 
 .privacySteps,
@@ -765,6 +780,13 @@
   justify-content: center;
 }
 
+.finalCta > div > p.needs {
+  margin: var(--space-4) auto 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-body-sm);
+  text-wrap: balance;
+}
+
 @media (min-width: 1040px) {
   .pickCard:first-child {
     grid-column: span 2;
@@ -814,6 +836,77 @@
   .eyebrow {
     align-items: flex-start;
     border-radius: var(--radius-md);
+  }
+
+  /* Centred on the first line, in case a label wraps. */
+  .eyebrowDot {
+    margin-top: calc((1lh - 7px) / 2);
+  }
+
+  /* Each app is a small card: the job, the app, then price and place on labelled lines. */
+  .quickWrap {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .quickPicks {
+    position: relative;
+    display: block;
+    min-width: 0;
+  }
+
+  .quickPicks thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .quickPicks tbody {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .quickPicks tr {
+    display: grid;
+    gap: 6px;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .quickPicks tbody th,
+  .quickPicks td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .quickPicks tbody th {
+    color: var(--text-muted);
+    font-weight: var(--fw-medium);
+  }
+
+  .quickPicks td a {
+    display: inline-block;
+    font-size: 17px;
+  }
+
+  .quickPicks td:has(.cellLabel) {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .quickPicks .cellLabel {
+    display: block;
+    color: var(--text-muted);
   }
 
   .heroActions,

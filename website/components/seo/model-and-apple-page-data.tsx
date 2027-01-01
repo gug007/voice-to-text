@@ -9,13 +9,18 @@ import {
   cheapestCloudModel,
   cloudModels,
   DIARIZE_MODEL,
+  DIARIZE_MODEL_CLOSES,
   DOWNLOAD_SIZE_NOTE,
   QUALITY_SCORE_SOURCES,
   formatDownloadSize,
   formatPrice,
   formatQuality,
+  LOCAL_MODEL_COUNT,
+  joinNames,
   localModels,
   modelById,
+  PARAKEET_LANGUAGES,
+  SPEAKER_MODEL,
   type ModelFact,
   type WerBenchmark,
 } from "@/lib/app-facts";
@@ -47,15 +52,26 @@ export const appleDictationAlternativeConfig: SeoLandingConfig = {
     "Test both side by side",
   ],
   summaryTitle: "Should you switch?",
-  summary: (
-    <>
-      Stay with Apple Dictation if you want a built-in tool with no installation, spoken punctuation and
-      editing commands, and its text-entry workflow already fits. Try VoiceToText if you want to review a
-      complete transcript before it reaches the app, choose between speech models, record meetings, import
-      recordings, or search everything you have said. They can run side by side, so the lowest-risk
-      comparison is to dictate the same sentences with both.
-    </>
-  ),
+  summaryChoices: [
+    {
+      title: "Choose VoiceToText if",
+      points: [
+        "you want to review the whole transcript before it reaches the app",
+        "you want to choose between speech models",
+        "you want to record meetings, import recordings, or search everything you have said",
+      ],
+    },
+    {
+      title: "Stay with Apple Dictation if",
+      points: [
+        "you want a built-in tool with nothing to install",
+        "you use spoken punctuation and editing commands",
+        "the way it enters text already fits",
+      ],
+    },
+  ],
+  summary:
+    "They can run side by side, so the lowest-risk comparison is to dictate the same sentences with both.",
   disclosure: (
     <>
       This is VoiceToText’s own website, written by its developer. There are no affiliate links or
@@ -71,7 +87,7 @@ export const appleDictationAlternativeConfig: SeoLandingConfig = {
       { label: "Install", cells: ["Free download (macOS 15+, Apple Silicon or Intel)", "Built into macOS"] },
       { label: "Text flow", cells: ["Review, then paste; or instant paste", "Types live at the cursor"] },
       { label: "Spoken commands", cells: ["None; optional AI cleanup actions", "Spoken punctuation, emoji and formatting"] },
-      { label: "Models", cells: [`${localModels().length} local + ${cloudModels().length} optional cloud`, "Apple’s system engine"] },
+      { label: "Models", cells: [`${LOCAL_MODEL_COUNT} local + ${cloudModels().length} optional cloud`, "Apple’s system engine"] },
       { label: "Meetings and files", cells: ["Records calls and imports files; searchable history", "Not part of Dictation"] },
       { label: "Price", cells: ["Free; cloud and AI features bill your own key", "Included with macOS"] },
     ],
@@ -121,10 +137,10 @@ export const appleDictationAlternativeConfig: SeoLandingConfig = {
           title: "Choose a model",
           body: (
             <>
-              Six local models run on the Mac: Parakeet (the default, 25 European languages) and five Whisper
-              sizes (99 languages). {cloudModels().length} optional cloud models from {CLOUD_PROVIDERS_AND} cover
+              {countWord(LOCAL_MODEL_COUNT)} local models run on the Mac: Parakeet (the default, 25 European
+              languages) and four Whisper sizes (99 languages); Intel Macs have a fifth. {cloudModels().length} optional cloud models from {CLOUD_PROVIDERS_AND} cover
               90 to 99+ languages and add live text, on your own API key. The{" "}
-              <Link href="/whisper-vs-parakeet-mac">Whisper vs. Parakeet guide</Link> compares the local six.
+              <Link href="/whisper-vs-parakeet-mac">Whisper vs. Parakeet guide</Link> compares them.
             </>
           ),
         },
@@ -394,13 +410,11 @@ const LARGE_V3 = LOCAL.find((m) => m.id === "whisper-large-v3")!;
 const TURBO = LOCAL.find((m) => m.id === "whisper-large-v3-turbo")!;
 const TINY = LOCAL.find((m) => m.id === "whisper-tiny")!;
 const GPT_TRANSCRIBE = modelById("openai-gpt-transcribe")!;
-const SCRIBE = modelById("elevenlabs-scribe-v2-realtime")!;
+const SCRIBE_LIVE = modelById("elevenlabs-scribe-v3-live")!;
 const CHEAPEST_CLOUD = cheapestCloudModel();
 
 const openAsr = (m: ModelFact) => werCell(m, "Open ASR Leaderboard");
 const aaWer = (m: ModelFact) => werCell(m, "Artificial Analysis AA-WER");
-/** Parakeet's AA-WER as a bare number, for prose that says "an estimated …%" itself. */
-const PARAKEET_AA = PARAKEET.wer.find((wer) => wer.benchmark === "Artificial Analysis AA-WER")?.percent;
 const size = (m: ModelFact) => formatDownloadSize(m) ?? "—";
 /** "25" from "25 European languages". */
 const languageCount = (m: ModelFact) => m.languagesInApp.match(/\d+/)?.[0] ?? m.languagesInApp;
@@ -408,17 +422,17 @@ const languageCount = (m: ModelFact) => m.languagesInApp.match(/\d+/)?.[0] ?? m.
 export const whisperVsParakeetConfig: SeoLandingConfig = {
   path: "/whisper-vs-parakeet-mac",
   title: "Parakeet vs Whisper on Mac: TDT v3 vs Large v3 and Turbo",
-  description: `Parakeet TDT v3 vs Whisper Large v3: ${openAsr(PARAKEET)} vs ${openAsr(LARGE_V3)} Open ASR WER, ≈${PARAKEET_AA}% vs ${aaWer(LARGE_V3)} AA-WER, ${languageCount(PARAKEET)} vs ${languageCount(LARGE_V3)} languages. Parakeet is faster; Whisper covers more.`,
+  description: `Parakeet TDT v3 vs Whisper Large v3: ${openAsr(PARAKEET)} vs ${openAsr(LARGE_V3)} Open ASR WER, ${aaWer(PARAKEET)} vs ${aaWer(LARGE_V3)} AA-WER, ${languageCount(PARAKEET)} vs ${languageCount(LARGE_V3)} languages. Parakeet is faster; Whisper covers more.`,
   breadcrumb: "Parakeet vs Whisper on Mac",
   parent: { name: "Compare", path: "/compare" },
   eyebrow: "Local model guide",
   readingTime: "9 min",
   h1: "Parakeet vs Whisper on Mac: Parakeet TDT v3 compared with Whisper Large v3 and Turbo.",
-  lead: `Parakeet TDT v3 (NVIDIA’s Parakeet TDT 0.6B v3) is the faster, smaller choice for ${PARAKEET.languagesInApp}. Whisper Large v3 and Large v3 Turbo cover ${LARGE_V3.languagesInApp} and lead one of the two public benchmarks. VoiceToText runs all three on your Mac, offline after a one-time download, and ${APP_LABELS.transcribeAgain} in History reruns one saved recording through each, so you can compare them on your own voice.`,
+  lead: `Parakeet TDT v3 (NVIDIA’s Parakeet TDT 0.6B v3) is the faster, smaller choice for ${PARAKEET.languagesInApp}. Whisper Large v3 and Large v3 Turbo cover ${LARGE_V3.languagesInApp}, and Large v3 leads one of the two public benchmarks. VoiceToText runs Parakeet and Turbo on any Mac, and Large v3 on Intel Macs, all offline after a one-time download. ${APP_LABELS.transcribeAgain} in History reruns one saved recording through each, so you can compare them on your own voice.`,
   heroPoints: [
     "Two public WER benchmarks",
     `${languageCount(PARAKEET)} vs ${languageCount(LARGE_V3)} languages`,
-    "All three run offline",
+    "All of them run offline",
     "Test method included",
   ],
   summaryTitle: "Which should you use?",
@@ -426,20 +440,20 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
     <>
       Start with Parakeet TDT v3 if you speak one of its {PARAKEET.languagesInApp}. It is VoiceToText’s
       default and, in the app’s words, the fastest model on your Mac; it is also the smallest download of the
-      three ({size(PARAKEET)}, against {size(LARGE_V3)} for Whisper Large v3) and has the lowest Open ASR
-      Leaderboard error rate: {openAsr(PARAKEET)}, against {openAsr(LARGE_V3)} for Large v3 and{" "}
-      {openAsr(TURBO)} for Turbo. Choose Whisper for any other language, since it covers{" "}
-      {LARGE_V3.languagesInApp}, or when Parakeet stumbles on your audio: on Artificial Analysis’s AA-WER,
-      Large v3 scores {aaWer(LARGE_V3)} and Turbo {aaWer(TURBO)}, against an estimated {PARAKEET_AA}% for
-      Parakeet. Of the two Whisper models, Turbo is the quicker one, and Large v3, noticeably slower, has the
-      highest quality score of any local model ({formatQuality(LARGE_V3)}). None of these figures were measured
-      on a Mac, so dictate the same minute of your own speech with each and keep the one that makes fewer
-      meaning-changing mistakes.
+      three ({size(PARAKEET)}, against {size(TURBO)} for Turbo) and has the lowest Open ASR Leaderboard error
+      rate: {openAsr(PARAKEET)}, against {openAsr(LARGE_V3)} for Large v3 and {openAsr(TURBO)} for Turbo. Choose
+      Whisper Large v3 Turbo for any other language, since Whisper covers {TURBO.languagesInApp}, or when Parakeet
+      stumbles on your audio. On Artificial Analysis’s AA-WER the two are level at {aaWer(TURBO)}. Whisper Large v3
+      does best there ({aaWer(LARGE_V3)}) and has the highest quality score of any local model
+      ({formatQuality(LARGE_V3)}), but it is the slowest, and VoiceToText offers it on Intel Macs only. None of these
+      figures were measured on a Mac, so dictate the same minute of your own speech with each and keep the one that
+      makes fewer meaning-changing mistakes.
     </>
   ),
   atAGlance: {
-    title: "Six local models, by the numbers.",
+    title: "The local models, by the numbers.",
     rowHeader: "Model",
+    leadColumn: 5,
     caption: `Third-party figures as the VoiceToText Models pane shows them (${CATALOG_SNAPSHOT}). Word error rate (WER): lower is better. Quality score: 1–10, higher is better.`,
     columns: [
       "Quality score",
@@ -450,7 +464,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       "Role",
     ],
     rows: LOCAL.map((model) => ({
-      label: model.name,
+      label: model.intelOnly ? `${model.name} (Intel Macs)` : model.name,
       cells: [
         formatQuality(model),
         openAsr(model),
@@ -464,9 +478,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       <>
         {QUALITY_SCORE_SOURCES} {DOWNLOAD_SIZE_NOTE} The Models pane lists 99 languages for the Whisper
         models, which is the upstream model’s count; VoiceToText detects the language automatically.
-        Artificial Analysis has not benchmarked Parakeet v3, so
-        its AA-WER is the v2 model’s result carried over. Its Whisper figures come from hosted cloud versions,
-        not from a Mac.
+        The AA-WER figures come from hosted cloud versions of these models, not from a Mac.
       </>
     ),
   },
@@ -478,13 +490,14 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       intro: (
         <>
           The three models most comparisons are about: NVIDIA’s parakeet-tdt-0.6b-v3, often called Parakeet v3,
-          against OpenAI’s largest Whisper and its faster Turbo variant. VoiceToText runs all three locally.
+          against OpenAI’s largest Whisper and its faster Turbo variant. VoiceToText runs Parakeet and Turbo on any
+          Mac, and Large v3 on Intel Macs.
         </>
       ),
       cards: [
         {
           title: "Accuracy depends on the benchmark",
-          body: `On the Open ASR Leaderboard, Parakeet TDT v3 has the lowest word error rate at ${openAsr(PARAKEET)}, ahead of Whisper Large v3 (${openAsr(LARGE_V3)}) and Turbo (${openAsr(TURBO)}). On Artificial Analysis’s AA-WER the order flips: Large v3 ${aaWer(LARGE_V3)}, Turbo ${aaWer(TURBO)}, Parakeet about ${PARAKEET_AA}%, a figure carried over from v2. Lower is better.`,
+          body: `On the Open ASR Leaderboard, Parakeet TDT v3 has the lowest word error rate at ${openAsr(PARAKEET)}, ahead of Whisper Large v3 (${openAsr(LARGE_V3)}) and Turbo (${openAsr(TURBO)}). On Artificial Analysis’s AA-WER, Large v3 leads at ${aaWer(LARGE_V3)}, and Parakeet and Turbo are level at ${aaWer(TURBO)}. Lower is better.`,
         },
         {
           title: `${languageCount(PARAKEET)} languages vs ${languageCount(LARGE_V3)}`,
@@ -492,7 +505,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         },
         {
           title: "0.6 billion parameters vs 1.55 billion",
-          body: `NVIDIA lists 600 million parameters for Parakeet TDT v3, a ${size(PARAKEET)} download in the app. OpenAI lists 1,550 million for Whisper Large v3 (${size(LARGE_V3)}) and 809 million for Turbo (${size(TURBO)}).`,
+          body: `NVIDIA lists 600 million parameters for Parakeet TDT v3, a ${size(PARAKEET)} download in the app. OpenAI lists 1,550 million for Whisper Large v3 (${size(LARGE_V3)}, compressed for Intel Macs) and 809 million for Turbo (${size(TURBO)}).`,
         },
         {
           title: "Speed: Parakeet first, Large v3 last",
@@ -500,7 +513,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
             "VoiceToText calls Parakeet the fastest model on your Mac and Large v3 noticeably slower than Turbo, which OpenAI describes as an optimized Large v3 with faster transcription and minimal loss of accuracy. The app publishes no timings, so time a few dictations on your own Mac.",
         },
       ],
-      note: `Turbo or Large v3? Turbo scores ${formatQuality(TURBO)} in the app against ${formatQuality(LARGE_V3)} for Large v3 and is the quicker of the two, so it is the easier Whisper to live with. Move to Large v3 when Turbo misses words that matter.`,
+      note: `Turbo or Large v3? On a Mac with Apple Silicon, Turbo is the one you get. On an Intel Mac you can choose: Turbo scores ${formatQuality(TURBO)} in the app against ${formatQuality(LARGE_V3)} for Large v3 and is the quicker of the two. Move to Large v3 when Turbo misses words that matter.`,
     },
     {
       id: "engines",
@@ -546,8 +559,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         },
         {
           title: "25 European languages, automatically",
-          body:
-            "NVIDIA lists Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian and Ukrainian. The model detects which one you speak by itself; the app’s language setting doesn’t apply to it.",
+          body: `NVIDIA lists ${joinNames(PARAKEET_LANGUAGES)}. The model detects which one you speak by itself; the app’s language setting doesn’t apply to it.`,
         },
         {
           title: "Punctuation and capitalization",
@@ -567,8 +579,8 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       paragraphs: [
         <>
           OpenAI’s model card lists Tiny, Base, Small, Medium, Large and Turbo variants. VoiceToText offers
-          Tiny, Base, Small, Large v3 and Large v3 Turbo, from {size(TINY)} for Tiny to {size(LARGE_V3)} for
-          Large v3 in the app’s catalog. The smaller sizes suit a Mac short on space or memory; the larger
+          Tiny, Base, Small and Large v3 Turbo, from {size(TINY)} for Tiny to {size(TURBO)} for Turbo in the
+          app’s catalog, plus Large v3 on Intel Macs. The smaller sizes suit a Mac short on space or memory; the larger
           ones are for when transcript quality matters more than turnaround.
         </>,
         <>
@@ -583,8 +595,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
           OpenAI also warns that performance is uneven across accents and that these weakly supervised models
           can produce text that was never spoken. Choose Whisper when you speak a language outside
           Parakeet’s 25, when you want to compare sizes, or when it handles your microphone, accent or
-          vocabulary better. Large v3 has the
-          app’s highest accuracy score among local models; keep a smaller size handy if it slows you down.
+          vocabulary better. Start with Turbo, and keep a smaller size handy if it slows you down.
         </>,
       ],
     },
@@ -594,21 +605,20 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       title: "Why the two leaderboards disagree about Parakeet and Whisper.",
       paragraphs: [
         <>
-          On Hugging Face’s Open ASR Leaderboard, Parakeet TDT v3 has the lowest error rate of the six local
-          models at {openAsr(PARAKEET)}. On Artificial Analysis’s AA-WER, Whisper Large v3 ({aaWer(LARGE_V3)})
-          and Turbo ({aaWer(TURBO)}) come out ahead of Parakeet’s estimated {PARAKEET_AA}%.
+          On Hugging Face’s Open ASR Leaderboard, Parakeet TDT v3 has the lowest error rate of the local models
+          at {openAsr(PARAKEET)}. On Artificial Analysis’s AA-WER, Whisper Large v3 ({aaWer(LARGE_V3)}) comes out
+          ahead of Parakeet and Turbo, which are level at {aaWer(TURBO)}.
         </>,
         <>
           Both can be right. The Open ASR Leaderboard averages results over a set of public English test sets.
           AA-WER uses Artificial Analysis’s own mix, half of it its AgentTalk set and the rest cleaned
-          VoxPopuli and Earnings22 audio. It measured Whisper on hosted cloud versions, and it hasn’t tested
-          Parakeet v3 at all, so the Parakeet figure is v2’s result carried over. Different audio, text
+          VoxPopuli and Earnings22 audio, and measured every model on hosted cloud versions. Different audio, text
           normalization and runtimes produce different orderings.
         </>,
         <>
           VoiceToText’s quality score uses AA-WER first and the Open ASR Leaderboard only where AA has no
           figure. That is why the app scores Whisper Large v3 at {formatQuality(LARGE_V3)} and Parakeet at{" "}
-          {formatQuality(PARAKEET)} while recommending Parakeet as the default. Treat the score as a summary,
+          {formatQuality(PARAKEET)}, the same as Turbo, while recommending Parakeet as the default. Treat the score as a summary,
           not a verdict: none of these numbers were measured by VoiceToText, on a Mac, or on your voice.
         </>,
       ],
@@ -623,8 +633,8 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         <>
           Whisper is OpenAI’s open speech-recognition and speech-translation model family. Its official model
           card documents multiple sizes, multilingual models, and translation into English. VoiceToText ships
-          five local sizes, through WhisperKit on Apple Silicon: Tiny, Base, Small, Large v3 and Large v3 Turbo. That gives you an
-          explicit storage, memory and accuracy tradeoff.
+          four of them on Apple Silicon, through WhisperKit: Tiny, Base, Small and Large v3 Turbo. Intel Macs also
+          have Large v3. That gives you an explicit storage, memory and accuracy tradeoff.
         </>,
         <>
           Parakeet is NVIDIA’s family of speech-recognition models built on a FastConformer encoder with CTC,
@@ -653,12 +663,12 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       ),
       cards: [
         {
-          title: `Highest quality score: ${GPT_TRANSCRIBE.name}`,
-          body: `OpenAI’s ${GPT_TRANSCRIBE.name} tops the app’s quality scores at ${formatQuality(GPT_TRANSCRIBE)} (AA-WER ${aaWer(GPT_TRANSCRIBE)}) for ${formatPrice(GPT_TRANSCRIBE)}. It works for dictation, meetings and imported files.`,
+          title: `Highest quality score: ${SPEAKER_MODEL.name}`,
+          body: `ElevenLabs’ ${SPEAKER_MODEL.name} tops the app’s quality scores at ${formatQuality(SPEAKER_MODEL)} (AA-WER ${aaWer(SPEAKER_MODEL)}) for ${formatPrice(SPEAKER_MODEL)}, in ${SPEAKER_MODEL.languagesInApp}. It works for dictation, meetings and imported files. OpenAI’s best is ${GPT_TRANSCRIBE.name}, at ${formatQuality(GPT_TRANSCRIBE)}.`,
         },
         {
-          title: `Words as you speak: ${SCRIBE.name}`,
-          body: `ElevenLabs’ ${SCRIBE.name} shows words one by one in the Large recording HUD while you talk, scores ${formatQuality(SCRIBE)}, covers ${SCRIBE.languagesInApp} and costs ${formatPrice(SCRIBE)}. Live models work for dictation only; local models show text when you stop.`,
+          title: `Words as you speak: ${SCRIBE_LIVE.name}`,
+          body: `ElevenLabs’ ${SCRIBE_LIVE.name} shows words one by one in the Large recording HUD while you talk, scores ${formatQuality(SCRIBE_LIVE)}, covers ${SCRIBE_LIVE.languagesInApp} and costs ${formatPrice(SCRIBE_LIVE)}. Live models work for dictation only; local models show text when you stop.`,
         },
         {
           title: `Lowest cost: ${CHEAPEST_CLOUD.name} on ${CHEAPEST_CLOUD.provider}`,
@@ -666,7 +676,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
         },
         {
           title: "Other languages and speaker labels",
-          body: `OpenAI models detect 99+ languages and ElevenLabs 90+, worth comparing with local Whisper for a language outside Parakeet’s 25. To see who said what in a meeting, transcribe the saved recording again with ${DIARIZE_MODEL.name} (${formatPrice(DIARIZE_MODEL)}) until OpenAI closes it on February 26, 2027; no other model labels speakers.`,
+          body: `OpenAI models detect 99+ languages and ElevenLabs 90+, worth comparing with local Whisper for a language outside Parakeet’s 25. To see who said what in a meeting, choose ${SPEAKER_MODEL.name} for Conversations or transcribe the saved recording again with it. ${DIARIZE_MODEL.name} (${formatPrice(DIARIZE_MODEL)}) also labels speakers, until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}.`,
         },
       ],
     },
@@ -714,7 +724,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
     rows: [
       {
         label: "Practical role",
-        cells: ["Default local model for regular dictation.", "Alternative family with five local sizes."],
+        cells: ["Default local model for regular dictation.", "Alternative family with four local sizes, five on an Intel Mac."],
       },
       {
         label: "Upstream developer",
@@ -722,7 +732,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
       },
       {
         label: "Choices in VoiceToText",
-        cells: ["One option: Parakeet TDT v3.", "Large v3 Turbo, Large v3, Small, Base, and Tiny."],
+        cells: ["One option: Parakeet TDT v3.", "Large v3 Turbo, Small, Base, and Tiny, plus Large v3 on an Intel Mac."],
       },
       {
         label: "Languages in VoiceToText",
@@ -773,7 +783,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
   faq: [
     {
       question: "Is Parakeet TDT 0.6B v3 more accurate than Whisper Large v3 or Large v3 Turbo?",
-      answer: `It depends on the benchmark. On the Open ASR Leaderboard, Parakeet TDT 0.6B v3 (${openAsr(PARAKEET)}) beats Whisper Large v3 (${openAsr(LARGE_V3)}) and Large v3 Turbo (${openAsr(TURBO)}). On Artificial Analysis AA-WER, Large v3 (${aaWer(LARGE_V3)}) and Turbo (${aaWer(TURBO)}) beat Parakeet's estimated ${PARAKEET_AA}%, a figure carried over from v2. Parakeet is the faster model in VoiceToText; Whisper covers ${LARGE_V3.languagesInApp} to Parakeet's ${languageCount(PARAKEET)}. Test both on your own audio.`,
+      answer: `It depends on the benchmark. On the Open ASR Leaderboard, Parakeet TDT 0.6B v3 (${openAsr(PARAKEET)}) beats Whisper Large v3 (${openAsr(LARGE_V3)}) and Large v3 Turbo (${openAsr(TURBO)}). On Artificial Analysis AA-WER, Large v3 (${aaWer(LARGE_V3)}) beats Parakeet and Turbo, which are level at ${aaWer(TURBO)}. Parakeet is the faster model in VoiceToText; Whisper covers ${LARGE_V3.languagesInApp} to Parakeet's ${languageCount(PARAKEET)}. Test both on your own audio.`,
     },
     {
       question: "WhisperKit vs Parakeet: which should I use?",
@@ -781,7 +791,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
     },
     {
       question: "Should I use Whisper Large v3 or Large v3 Turbo?",
-      answer: `Try Turbo first. OpenAI describes it as an optimized Large v3 with faster transcription and minimal loss of accuracy, and the app scores it ${formatQuality(TURBO)} against ${formatQuality(LARGE_V3)} for Large v3, which it calls noticeably slower than Turbo. Both cover ${LARGE_V3.languagesInApp} and run offline; switch to Large v3 if Turbo misses words you need.`,
+      answer: `On a Mac with Apple Silicon, Turbo: VoiceToText offers Large v3 on Intel Macs only. On an Intel Mac, try Turbo first too. OpenAI describes it as an optimized Large v3 with faster transcription and minimal loss of accuracy, and the app scores it ${formatQuality(TURBO)} against ${formatQuality(LARGE_V3)} for Large v3, which it calls noticeably slower than Turbo. Both cover ${LARGE_V3.languagesInApp} and run offline; switch to Large v3 if Turbo misses words you need.`,
     },
     {
       question: "Which model is faster on a Mac?",
@@ -800,7 +810,7 @@ export const whisperVsParakeetConfig: SeoLandingConfig = {
     },
     {
       question: "How much disk space do the local models need?",
-      answer: `The app's catalog lists downloads from ${size(TINY)} for Whisper Tiny to ${size(LARGE_V3)} for Whisper Large v3 and ${size(TURBO)} for Large v3 Turbo; Parakeet TDT v3, the default, is ${size(PARAKEET)}. The space a model takes once installed can differ. Each model downloads once and then runs fully offline.`,
+      answer: `The app's catalog lists downloads from ${size(TINY)} for Whisper Tiny to ${size(TURBO)} for Whisper Large v3 Turbo; Parakeet TDT v3, the default, is ${size(PARAKEET)}. The space a model takes once installed can differ. Each model downloads once and then runs fully offline.`,
     },
     {
       question: "Did VoiceToText run these accuracy tests?",

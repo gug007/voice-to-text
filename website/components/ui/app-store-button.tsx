@@ -1,10 +1,26 @@
 import { ExternalLink } from "@/components/ui/external-link";
 import { APP_STORE_URL } from "@/lib/constants";
 
-export function AppStoreButton({ placement, label = "Get it on the App Store" }: { placement: string; label?: string }) {
+/** What the button says where the page is about the Mac app. */
+export const GET_IPHONE_APP = "Get the iPhone app";
+
+type AppStoreButtonProps = {
+  /** Analytics placement, sent with app_store_outbound. */
+  placement: string;
+  label?: string;
+  size?: "md" | "lg";
+  className?: string;
+};
+
+export function AppStoreButton({
+  placement,
+  label = "Get it on the App Store",
+  size = "lg",
+  className,
+}: AppStoreButtonProps) {
   return (
     <ExternalLink
-      className="btn btn--primary btn--lg"
+      className={["btn btn--primary", size === "lg" ? "btn--lg" : null, className].filter(Boolean).join(" ")}
       href={APP_STORE_URL}
       data-analytics-event="app_store_outbound"
       data-analytics-placement={placement}

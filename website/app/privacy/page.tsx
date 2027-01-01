@@ -98,7 +98,7 @@ const RECIPIENTS: Recipient[] = [
     name: "ElevenLabs",
     policy: POLICY_URLS.elevenLabs,
     receives:
-      "Mac app, only with your own API key: your audio, streamed as you speak, when you use Scribe v2 Realtime.",
+      "Mac app, only with your own API key. With Scribe v3: the whole recording of anything you transcribe with it, whether a conversation, a file or a dictation. With Scribe v3 Live or Scribe v2 Realtime: your voice, streamed as you speak.",
   },
   {
     name: "Tailscale",
@@ -112,6 +112,15 @@ const RECIPIENTS: Recipient[] = [
     receives: "This website only, through Google Analytics.",
   },
 ];
+
+/* The links under the introduction; each id is a heading below. */
+const PARTS = [
+  { id: "mac", label: "Mac app" },
+  { id: "iphone", label: "iPhone app" },
+  { id: "website", label: "This website" },
+  { id: "recipients", label: "Who receives what" },
+  { id: "delete", label: "Delete your data" },
+] as const;
 
 export default function PrivacyPage() {
   return (
@@ -127,10 +136,6 @@ export default function PrivacyPage() {
                   <li aria-current="page">Privacy Policy</li>
                 </ol>
               </nav>
-              <p className="hero__eyebrow">
-                <span className="hero__eyebrow-dot" aria-hidden="true" />
-                Mac app · iPhone app · Website
-              </p>
               <h1 id="privacy-title" className="hero__title guide-hero__title">
                 Privacy Policy
               </h1>
@@ -141,6 +146,13 @@ export default function PrivacyPage() {
               <p className="guide__meta">
                 <time dateTime={UPDATED}>Last updated: {formatDisplayDate(UPDATED)}</time>
               </p>
+              <nav aria-label="Parts of this policy">
+                <ul className={styles.parts} role="list">
+                  {PARTS.map(({ id, label }) => (
+                    <li key={id}><a href={`#${id}`}>{label}</a></li>
+                  ))}
+                </ul>
+              </nav>
             </div>
           </header>
 
@@ -245,7 +257,8 @@ export default function PrivacyPage() {
                   The app can also use cloud models from OpenAI, Groq and ElevenLabs, each with your own API key.
                   When you choose one, the app sends your audio straight to that provider (api.openai.com,
                   api.groq.com or api.elevenlabs.io): after you stop recording, or streamed as you speak for live
-                  models. A request can also include the language, optional wording hints, and the end of the
+                  models. ElevenLabs’ Scribe v3 gets the whole recording in one request, and other models get a long
+                  one in parts. A request can also include the language, optional wording hints, and the end of the
                   previous part’s transcript so that a long recording stays consistent. Adding a key sends one
                   request to the provider to check that the key works.
                 </p>
@@ -285,8 +298,9 @@ export default function PrivacyPage() {
                 <p>
                   voicetotext.cc uses Google Analytics 4. Google Analytics records the pages you view and, under its
                   standard settings, interactions such as scrolling and clicks on links to other sites. The site
-                  also reports four named events: download clicks, the demo video starting, taps on “Send to your
-                  Mac”, and clicks on links to GitHub, each labelled with where on the page it happened.
+                  also reports six named events: download clicks, clicks on “Setup steps” after a download, the demo
+                  video starting, taps on “Send to your Mac”, and clicks on links to GitHub and to the App Store,
+                  each labelled with where on the page it happened.
                 </p>
                 <p>
                   With these, Google Analytics collects the referring site, browser and device type, and an

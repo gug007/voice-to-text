@@ -10,6 +10,7 @@ import { StickyCta } from "@/components/sticky-cta";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Icon } from "@/components/ui/icon";
+import { APP_NEEDS } from "@/lib/app-facts";
 import { AUTHOR_URL, ISSUES_URL, REPO_URL, SITE_URL } from "@/lib/constants";
 import { formatDisplayDate, page, pageUrl, type PagePath } from "@/lib/pages";
 import { INDEXABLE_ROBOTS, PERSON_ID, SOFTWARE_ID, WEBSITE_ID, personJsonLd } from "@/lib/seo";
@@ -119,7 +120,7 @@ const GROUPS: ComparisonGroup[] = [
         path: "/whisper-vs-parakeet-mac",
         title: "Whisper vs. Parakeet on Mac",
         verdict:
-          "Parakeet is the quick default for 25 European languages. Whisper Large v3 scores higher on the app’s quality scale and covers 99 languages, but takes longer.",
+          "Parakeet is the quick default for 25 European languages. Whisper Large v3 Turbo scores the same in the app, covers 99 languages, and takes longer.",
       },
     ],
   },
@@ -256,6 +257,7 @@ export default function ComparePage() {
                   <Icon name="arrow-right" />
                 </a>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
               <p className={styles.byline}>
                 Written by <a href={AUTHOR_URL} rel="author">Gurgen Abagyan</a>
                 {" "}· Published <time dateTime={published}>{formatDisplayDate(published)}</time>
@@ -351,6 +353,7 @@ export default function ComparePage() {
                   <span>Inspect the source</span>
                 </ExternalLink>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
             </div>
           </section>
         </article>

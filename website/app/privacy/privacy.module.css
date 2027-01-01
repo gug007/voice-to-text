@@ -1,6 +1,28 @@
 /* /privacy only. Long-form reading on the Clear Coat tokens in globals.css,
    so both themes follow without overrides here. */
 
+/* Jump links to the five parts people come for, on as many lines as they need. */
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+.parts a {
+  display: block;
+  padding: 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
+}
+@media (hover: hover) and (pointer: fine) {
+  .parts a:hover { background: var(--plate-hover); }
+}
+
 .policy {
   max-width: 760px;
 }

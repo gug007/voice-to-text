@@ -20,7 +20,7 @@ import { StickyCta } from "@/components/sticky-cta";
 import { Icon } from "@/components/ui/icon";
 import type { PagePath } from "@/lib/pages";
 import { getLatestRelease } from "@/lib/release";
-import { SITE_URL } from "@/lib/constants";
+import { GUIDE_PATH, SITE_URL } from "@/lib/constants";
 import {
   HOME_DESCRIPTION,
   HOME_TITLE,
@@ -62,6 +62,11 @@ type ReadNextLink = { href: PagePath; title: string; body: string };
 
 const TOPIC_GUIDES: readonly ReadNextLink[] = [
   {
+    href: GUIDE_PATH,
+    title: "Set up voice to text on your Mac",
+    body: "Install the app, allow the microphone and pasting, and dictate your first sentence, with fixes for when something doesn’t work.",
+  },
+  {
     href: "/offline-speech-to-text-mac",
     title: "Offline speech to text on Mac",
     body: "How the local Parakeet and Whisper models keep transcription on your Mac after a one-time download, and where cloud features begin.",
@@ -85,6 +90,11 @@ const TOPIC_GUIDES: readonly ReadNextLink[] = [
     href: "/transcription-app-mac",
     title: "Transcribe audio and video files",
     body: "Drop in an interview, lecture or voice memo and get a searchable transcript, on your Mac by default.",
+  },
+  {
+    href: "/free-meeting-recorder-mac",
+    title: "Free meeting recorder for Mac",
+    body: "What’s free, with no account and no minute cap, and what the optional cloud features cost on your own API key.",
   },
 ];
 

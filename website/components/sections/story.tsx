@@ -134,10 +134,10 @@ function ReviewCard() {
 
 type Beat = {
   title: ReactNode;
-  /** Completes "More about step N, …" for a screen reader. */
-  topic: string;
   art: ReactNode;
   body: string;
+  /** What `more` is about: the label that opens it. */
+  moreTitle: string;
   more: string;
   note: string;
 };
@@ -145,9 +145,9 @@ type Beat = {
 const BEATS: readonly Beat[] = [
   {
     title: "You’re already in the app.",
-    topic: "the app you are in",
     art: <SlackWindow />,
     body: "You don’t switch to VoiceToText to use it. It waits in the background while you work in Slack, Mail, Cursor or a browser.",
+    moreTitle: "Dock and menu bar",
     more: "It keeps running in the Dock and the menu bar (hide the Dock icon to run from the menu bar alone), and works in anything with a text field, a browser address bar included.",
     note: "Nothing to launch first, and no per-app setup.",
   },
@@ -157,33 +157,33 @@ const BEATS: readonly Beat[] = [
         Press <HotkeyCombo />.
       </>
     ),
-    topic: "the shortcut",
     art: <Keyboard />,
     body: "One global shortcut starts a take, and the same one stops it.",
+    moreTitle: "Change the shortcut",
     more: "It toggles by default; switch it to hold-to-record if you prefer push to talk. Rebind it to any key with a modifier, a lone F-key, or Right Control on its own, which also needs Input Monitoring.",
     note: "In the review panel, pressing the shortcut again pastes.",
   },
   {
     title: "Say what you mean.",
-    topic: "speaking",
     art: <Speaking />,
     body: "A small HUD floats over your work with a live level meter and a timer. Esc cancels at any point.",
+    moreTitle: "HUD sizes and live text",
     more: "Pick Small, Medium or Large in Settings. Speak in full sentences, casual or technical; punctuation is inferred.",
     note: "With a local model the audio never leaves your Mac. Text appears while you speak only with the Large HUD and a streaming cloud model.",
   },
   {
     title: "Read it before anyone else does.",
-    topic: "the review",
     art: <ReviewCard />,
     body: "The transcript opens in a review panel. Fix a name, cut a sentence, or press ⌘R to resume and add another take at the caret.",
+    moreTitle: "AI actions, or no review",
     more: "Optional AI actions such as Clean transcript, Fix grammar, and Improve prompt run with ⌘1–⌘9 on your own OpenAI key, and Undo steps back through them; they stay off until you turn them on.",
     note: "In a hurry? Turn review off and it pastes right away.",
   },
   {
     title: "It pastes where your cursor was.",
-    topic: "the paste",
     art: <SlackWindow pasted />,
     body: "⌥Space or Return pastes the text into the field you were in: the composer, the terminal, the address bar.",
+    moreTitle: "Clipboard and permission",
     more: "VoiceToText saves your clipboard, pastes with ⌘V, then puts the clipboard back. macOS calls the permission for that Accessibility; it is also what lets the global shortcut and Esc work anywhere. It is not keylogging.",
     note: "Back to work — you never left the app you were in.",
   },
@@ -208,8 +208,8 @@ export function Story() {
         </div>
 
         <ol className={styles.board} data-pause-offscreen>
-          {BEATS.map(({ title, topic, art, body, more, note }, i) => (
-            <li key={topic} className={styles.panel}>
+          {BEATS.map(({ title, art, body, moreTitle, more, note }, i) => (
+            <li key={moreTitle} className={styles.panel}>
               <div className={styles.art} aria-hidden="true">
                 {art}
               </div>
@@ -224,8 +224,7 @@ export function Story() {
               </div>
               <details className={styles.more}>
                 <summary>
-                  More
-                  <span className="sr-only">{` about step ${i + 1}, ${topic}`}</span>
+                  {moreTitle}
                   <Icon name="chevron-down" />
                 </summary>
                 <p>{more}</p>

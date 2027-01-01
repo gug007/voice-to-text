@@ -10,7 +10,7 @@ export default function OpengraphImage() {
     title: "Parakeet vs. Whisper",
     titleMuted: "on your Mac.",
     subtitle:
-      "Six local models, one choice: how they differ in accuracy, languages, and download size inside VoiceToText.",
-    chips: ["6 local models", "Free to run", "Audio stays on your Mac"],
+      "Two model families, one choice: how they differ in accuracy, languages, and download size inside VoiceToText.",
+    chips: ["25 vs 99 languages", "Free to run", "Audio stays on your Mac"],
   });
 }

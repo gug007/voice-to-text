@@ -17,7 +17,7 @@
 // When the app's catalog changes, update this file and bump CATALOG_SNAPSHOT.
 
 /** The release whose source the facts below were checked against. */
-export const APP_VERSION = "v0.3.25";
+export const APP_VERSION = "v0.3.26";
 export const CATALOG_SNAPSHOT = `December 2026 · VoiceToText ${APP_VERSION}`;
 
 export const APP_REQUIREMENTS = {
@@ -29,12 +29,15 @@ export const APP_REQUIREMENTS = {
   short: "macOS 15.0+ · Apple Silicon or Intel",
 } as const;
 
+/** The line under a download button. */
+export const APP_NEEDS = `Needs ${APP_REQUIREMENTS.os}, on ${APP_REQUIREMENTS.processor}.`;
+
 /** The cloud providers in CloudProvider.swift's order. Each bills the user's own API key. */
 export const CLOUD_PROVIDERS = ["OpenAI", "ElevenLabs", "Groq"] as const;
 export type CloudProviderName = (typeof CLOUD_PROVIDERS)[number];
 export type ModelProvider = "On this Mac" | CloudProviderName;
 export type WerBenchmark = "Artificial Analysis AA-WER" | "Open ASR Leaderboard";
-export type ModelChip = "Recommended" | "Most accurate" | "Fastest";
+export type ModelChip = "Recommended" | "Most accurate";
 export type LiveTextCadence = "word by word" | "phrase by phrase";
 
 export type WerFigure = {
@@ -55,6 +58,11 @@ export type ModelFact = {
   isLocal: boolean;
   /** The dictation model on a fresh install. */
   isDefault: boolean;
+  /**
+   * Offered on Intel Macs only. On Apple Silicon the app's "Whisper Large v3" was Turbo under another
+   * name, and v0.3.26 took it off the list there (MergedModels.swift). Left out of the counts below.
+   */
+  intelOnly?: boolean;
   /** Shows the LIVE badge: a streaming model, dictation only. */
   live: boolean;
   /**
@@ -95,7 +103,10 @@ export type ModelFact = {
   /** The pane prefixes the score with "≈": it rests on indirect evidence. */
   qualityApprox: boolean;
   wer: WerFigure[];
-  /** Catalog download estimate in MB (local only). Real on-disk size can be larger. */
+  /**
+   * Catalog download estimate in MB (local only), on Apple Silicon; for an `intelOnly` model, on Intel
+   * (Engine/Intel/TranscribeCppModel.swift). Real on-disk size can be larger.
+   */
   approxDownloadMB?: number;
   /** The site's own tag for the model, if any (at most one). Of these the app shows only "Recommended". */
   chip?: ModelChip;
@@ -114,7 +125,7 @@ const OPEN_ASR = "Open ASR Leaderboard" as const;
 
 /**
  * Every model the app offers, in its catalog order: the local ones, then the cloud ones. Count with
- * MODEL_CATALOG.length. The OpenAI models closing on February 26, 2027 are left out, as the app no longer
+ * MODEL_COUNT, which leaves out the Intel-only one. The OpenAI models closing on February 26, 2027 are left out, as the app no longer
  * offers them as new choices; the one it still offers for transcribing again is DIARIZE_MODEL below.
  */
 export const MODEL_CATALOG: readonly ModelFact[] = [
@@ -132,14 +143,9 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     languagesInApp: "25 European languages",
     pricePerHourUSD: 0,
     quality: 7.4,
-    qualityApprox: true,
+    qualityApprox: false,
     wer: [
-      {
-        benchmark: AA,
-        percent: 6.4,
-        estimate: true,
-        note: "Artificial Analysis has not benchmarked v3; this is its predecessor Parakeet TDT 0.6B v2's figure.",
-      },
+      { benchmark: AA, percent: 4.5, estimate: false, note: "Best-host figure (Together AI)." },
       { benchmark: OPEN_ASR, percent: 6.32, estimate: false },
     ],
     approxDownloadMB: 470,
@@ -159,15 +165,15 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     diarize: false,
     languagesInApp: "99 languages",
     pricePerHourUSD: 0,
-    quality: 7.5,
+    quality: 7.4,
     qualityApprox: false,
     wer: [
       { benchmark: OPEN_ASR, percent: 7.75, estimate: false },
-      { benchmark: AA, percent: 4.6, estimate: false, note: "Best-host figure (Groq)." },
+      { benchmark: AA, percent: 4.5, estimate: false, note: "Best-host figure (Groq)." },
     ],
     approxDownloadMB: 1638,
-    bestFor: "Whisper on your Mac in 99 languages, quicker than Large v3.",
-    switchWhen: "you need one of 99 languages, quicker than Large v3",
+    bestFor: "The most accurate Whisper on a Mac with Apple Silicon, in 99 languages.",
+    switchWhen: "you speak a language outside Parakeet’s 25, and want few mistakes",
   },
   {
     id: "whisper-large-v3",
@@ -175,6 +181,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     provider: "On this Mac",
     isLocal: true,
     isDefault: false,
+    intelOnly: true,
     live: false,
     showsLiveText: false,
     worksOffline: true,
@@ -186,12 +193,11 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     qualityApprox: false,
     wer: [
       { benchmark: OPEN_ASR, percent: 7.44, estimate: false },
-      { benchmark: AA, percent: 4.1, estimate: false, note: "Best-host figure (fal.ai)." },
+      { benchmark: AA, percent: 3.9, estimate: false, note: "Best-host figure (fal.ai)." },
     ],
-    approxDownloadMB: 1620,
-    chip: "Most accurate",
-    bestFor: "The most accurate model that stays on your Mac, if you can wait a little longer.",
-    switchWhen: "you want the most accurate local model, and can wait a little longer",
+    approxDownloadMB: 1161,
+    bestFor: "On an Intel Mac, the most accurate local model and the slowest. Apple Silicon Macs don’t have it.",
+    switchWhen: "you have an Intel Mac, want the most accurate local model, and can wait for it",
   },
   {
     id: "whisper-small",
@@ -254,6 +260,25 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     switchWhen: "you’re only testing your setup; too many mistakes for daily use",
   },
   {
+    id: "elevenlabs-scribe-v3-live",
+    name: "Scribe v3 Live",
+    provider: "ElevenLabs",
+    isLocal: false,
+    isDefault: false,
+    live: true,
+    showsLiveText: true,
+    liveTextCadence: "word by word",
+    worksOffline: false,
+    conversations: false,
+    diarize: false,
+    languagesInApp: "90+ languages",
+    pricePerHourUSD: 0.22,
+    quality: 9.6,
+    qualityApprox: false,
+    wer: [{ benchmark: AA, percent: 2.7, estimate: false, note: "AA-WER Streaming, final transcript." }],
+    bestFor: "Live dictation with the fewest mistakes; with the Large HUD, text appears word by word as you speak.",
+  },
+  {
     id: "elevenlabs-scribe-v2-realtime",
     name: "Scribe v2 Realtime",
     provider: "ElevenLabs",
@@ -266,12 +291,30 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     conversations: false,
     diarize: false,
     languagesInApp: "90+ languages",
-    pricePerHourUSD: 0.39,
-    quality: 8.6,
+    pricePerHourUSD: 0.22,
+    quality: 8.7,
     qualityApprox: false,
-    wer: [{ benchmark: AA, percent: 3.6, estimate: false, note: "AA-WER Streaming, final transcript." }],
-    chip: "Fastest",
-    bestFor: "Live dictation in 90+ languages; with the Large HUD, text appears word by word as you speak.",
+    wer: [{ benchmark: AA, percent: 3.3, estimate: false, note: "AA-WER Streaming, final transcript." }],
+    bestFor: "The earlier version of Scribe v3 Live, at the same price; with the Large HUD, text appears word by word as you speak.",
+  },
+  {
+    id: "elevenlabs-scribe-v3",
+    name: "Scribe v3",
+    provider: "ElevenLabs",
+    isLocal: false,
+    isDefault: false,
+    live: false,
+    showsLiveText: false,
+    worksOffline: false,
+    conversations: true,
+    diarize: true,
+    languagesInApp: "90+ languages",
+    pricePerHourUSD: 0.2,
+    quality: 10,
+    qualityApprox: false,
+    wer: [{ benchmark: AA, percent: 1.9, estimate: false }],
+    chip: "Most accurate",
+    bestFor: "The highest quality score in the catalog, and the one that labels who said what in conversations and files.",
   },
   {
     id: "openai-gpt-live-transcribe",
@@ -287,9 +330,9 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     diarize: false,
     languagesInApp: "99+ languages",
     pricePerHourUSD: 1.02,
-    quality: 8.2,
+    quality: 8.1,
     qualityApprox: false,
-    wer: [{ benchmark: AA, percent: 3.9, estimate: false, note: "AA-WER Streaming, final transcript." }],
+    wer: [{ benchmark: AA, percent: 3.8, estimate: false, note: "AA-WER Streaming, final transcript." }],
     bestFor: "Live dictation with OpenAI's newest streaming model; with the Large HUD, text appears phrase by phrase, after each short pause.",
   },
   {
@@ -310,9 +353,9 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     wer: [
       {
         benchmark: AA,
-        percent: 4.9,
+        percent: 4.7,
         estimate: false,
-        note: "AA-WER Streaming, final transcript (7.5% at first partial).",
+        note: "AA-WER Streaming, final transcript (7.2% at first partial).",
       },
     ],
     bestFor: "Low-latency OpenAI dictation; the text appears only when you stop, not while you speak.",
@@ -332,9 +375,8 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     pricePerHourUSD: 0.27,
     quality: 8.9,
     qualityApprox: false,
-    wer: [{ benchmark: AA, percent: 3.3, estimate: false }],
-    chip: "Most accurate",
-    bestFor: "The highest quality score in the catalog, for dictation, meetings and files.",
+    wer: [{ benchmark: AA, percent: 3.2, estimate: false }],
+    bestFor: "OpenAI’s highest quality score, for dictation, meetings and files.",
   },
   {
     id: "groq-whisper-large-v3-turbo",
@@ -350,13 +392,13 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
     languagesInApp: "99 languages",
     pricePerHourUSD: 0.04,
     priceNote: "Groq bills each request as at least 10 seconds of audio.",
-    quality: 7.5,
+    quality: 7.4,
     qualityApprox: false,
     wer: [
       { benchmark: OPEN_ASR, percent: 7.75, estimate: false },
       {
         benchmark: AA,
-        percent: 4.6,
+        percent: 4.5,
         estimate: false,
         note: "Measured on Groq — Artificial Analysis's best host for this model.",
       },
@@ -383,7 +425,7 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
       { benchmark: OPEN_ASR, percent: 7.44, estimate: false },
       {
         benchmark: AA,
-        percent: 4.1,
+        percent: 3.9,
         estimate: true,
         note: "Artificial Analysis's best-host figure for these weights (fal.ai); Groq serves the same model.",
       },
@@ -393,11 +435,10 @@ export const MODEL_CATALOG: readonly ModelFact[] = [
 ];
 
 /**
- * The one model that labels speakers. The app no longer offers it as a new choice for dictation or
- * conversations, only under "Transcribe Again With…" on a saved recording (ModelRegistry.swift,
- * `isOfferedForTranscribingAgain`), so it isn't in MODEL_CATALOG. OpenAI closes it on February 26, 2027
- * and nothing replaces its speaker labels: on that day, search the site for that date and rewrite
- * every sentence that mentions speaker labels.
+ * The other model that labels speakers, next to SPEAKER_MODEL. The app no longer offers it as a new
+ * choice for dictation or conversations, only under "Transcribe Again With…" on a saved recording
+ * (ModelRegistry.swift, `isOfferedForTranscribingAgain`), so it isn't in MODEL_CATALOG. OpenAI closes it
+ * on DIARIZE_MODEL_CLOSES: on that day, remove it, that constant and every sentence that uses either.
  */
 export const DIARIZE_MODEL: ModelFact = {
   id: "openai-gpt-4o-transcribe-diarize",
@@ -412,7 +453,7 @@ export const DIARIZE_MODEL: ModelFact = {
   diarize: true,
   languagesInApp: "99+ languages",
   pricePerHourUSD: 0.36,
-  quality: 8.1,
+  quality: 7.9,
   qualityApprox: true,
   wer: [
     {
@@ -425,11 +466,14 @@ export const DIARIZE_MODEL: ModelFact = {
   bestFor: "Meetings where you need to know who said what: it labels speakers.",
 };
 
+/** The day OpenAI closes DIARIZE_MODEL. */
+export const DIARIZE_MODEL_CLOSES = "February 26, 2027";
+
 export const QUALITY_SCORE_SOURCES =
   "Quality scores (1–10) are the ones the app's Models pane shows. They are derived from third-party published word error rates — Artificial Analysis AA-WER first, the Hugging Face Open ASR Leaderboard where Artificial Analysis has no figure — on a log scale anchored so Whisper Large v3 scores 8.0. \"≈\" marks a score built from indirect evidence. VoiceToText does not run its own accuracy tests.";
 
 export const DOWNLOAD_SIZE_NOTE =
-  "Download sizes are the app's catalog estimates on an Apple Silicon Mac; the space a model takes once installed can differ, and Intel Macs download different builds of the same models.";
+  "Download sizes are the app's catalog estimates on an Apple Silicon Mac (for Whisper Large v3, on an Intel one); the space a model takes once installed can differ, and Intel Macs download different builds of the same models.";
 
 /**
  * The offline note, worded once for every page that needs it in full.
@@ -510,8 +554,25 @@ export function joinNames(names: readonly string[]): string {
 /** Live models that show nothing until you stop (GPT Realtime Whisper). */
 export const liveOnStopModelNames = (): string[] =>
   MODEL_CATALOG.filter((m) => m.live && !m.showsLiveText).map((m) => m.name);
+/** The models every Mac is offered; an Intel Mac has the `intelOnly` ones as well. */
+export const MODEL_COUNT = MODEL_CATALOG.filter((m) => !m.intelOnly).length;
+export const LOCAL_MODEL_COUNT = localModels().filter((m) => !m.intelOnly).length;
+export const INTEL_LOCAL_MODEL_COUNT = localModels().length;
 export const defaultModel = (): ModelFact => MODEL_CATALOG.find((m) => m.isDefault) ?? MODEL_CATALOG[0];
 export const modelById = (id: string): ModelFact | undefined => MODEL_CATALOG.find((m) => m.id === id);
+
+/**
+ * The model that labels speakers, in conversations and files. Choose it for Conversations, or transcribe a
+ * saved recording again with it; it is used only where it was picked (`standsInForLive` in ModelRegistry.swift).
+ */
+export const SPEAKER_MODEL: ModelFact = modelById("elevenlabs-scribe-v3")!;
+
+/** What the default model, Parakeet TDT v3, transcribes (`languageCodes` in ModelRegistry.swift). */
+export const PARAKEET_LANGUAGES = [
+  "Bulgarian", "Croatian", "Czech", "Danish", "Dutch", "English", "Estonian", "Finnish", "French", "German",
+  "Greek", "Hungarian", "Italian", "Latvian", "Lithuanian", "Maltese", "Polish", "Portuguese", "Romanian",
+  "Russian", "Slovak", "Slovenian", "Spanish", "Swedish", "Ukrainian",
+] as const;
 
 /** The iPhone app (Mobile/), checked against project.yml, Model/Transcriber.swift,
  *  Model/RecordingPlayer.swift, Views/SettingsView.swift and its App Store
@@ -563,10 +624,17 @@ export function formatPrice(model: Pick<ModelFact, "pricePerHourUSD">): string {
   return model.pricePerHourUSD === 0 ? "Free" : `$${model.pricePerHourUSD.toFixed(2)}/hr`;
 }
 
-/** "8.9" or "≈7.4", as the Models pane prints the score. */
+/** "8.9" or "≈7.4", as the Models pane prints the score; a full score is "10". */
 export function formatQuality(model: Pick<ModelFact, "quality" | "qualityApprox">): string {
-  return `${model.qualityApprox ? "≈" : ""}${model.quality.toFixed(1)}`;
+  return `${model.qualityApprox ? "≈" : ""}${scoreDigits(model.quality)}`;
 }
+
+/** The same for a screen reader, which often skips "≈": "about 7.4". */
+export function spokenQuality(model: Pick<ModelFact, "quality" | "qualityApprox">): string {
+  return `${model.qualityApprox ? "about " : ""}${scoreDigits(model.quality)}`;
+}
+
+const scoreDigits = (score: number) => (score === 10 ? "10" : score.toFixed(1));
 
 /** "~470 MB" or "~1.64 GB", the catalog estimate as the Models pane prints it; undefined for cloud models. */
 export function formatDownloadSize(model: Pick<ModelFact, "approxDownloadMB">): string | undefined {

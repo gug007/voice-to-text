@@ -883,7 +883,7 @@ span.brand__mark {
 }
 /* a cue hover cannot produce, so the current page never reads weaker than
    whatever the pointer happens to be resting on */
-.nav__links a[aria-current="page"] {
+.nav__links a[aria-current] {
   color: var(--text-primary);
   text-decoration: underline;
   text-decoration-color: var(--accent);
@@ -1017,7 +1017,7 @@ span.brand__mark {
   font-size: 15px;
   font-weight: var(--fw-medium);
 }
-.nav__menu li a[aria-current="page"] { color: var(--text-primary); background: var(--well); }
+.nav__menu li a[aria-current] { color: var(--text-primary); background: var(--well); }
 @media (hover: hover) and (pointer: fine) {
   .nav__menu li a:hover { color: var(--text-primary); background: var(--well); }
 }
@@ -1288,9 +1288,9 @@ span.brand__mark {
 @media (max-width: 640px) { .macos-window__dot { width: 10px; height: 10px; } }
 
 /* ---------- How it works ---------- */
+/* One row per step, read top to bottom: number, title, then the text beside it. */
 .how__steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   /* --divider is translucent, so a bare `background: var(--divider)` composites
      over whatever SECTION the grid sits in — in a --bg-deep band the dark-theme
@@ -1302,8 +1302,10 @@ span.brand__mark {
   box-shadow: var(--plate-ring);
 }
 .how__step {
-  position: relative;
-  padding: var(--space-8) var(--space-6) var(--space-8);
+  display: grid;
+  grid-template-columns: 30px minmax(0, 15em) minmax(0, 1fr);
+  column-gap: var(--space-5);
+  padding: var(--space-8) var(--space-6);
   background: var(--surface);
 }
 .how__index {
@@ -1320,17 +1322,21 @@ span.brand__mark {
   font-size: var(--fs-code);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
-  margin-bottom: var(--space-5);
 }
 .how__title {
   font-size: 19px;
   font-weight: var(--fw-semibold);
   color: var(--text-primary);
-  margin-bottom: var(--space-2);
+  /* centred on the number's 30px circle */
+  padding-top: 3px;
   line-height: var(--lh-heading);
   letter-spacing: var(--ls-heading);
 }
-@media (max-width: 800px) { .how__steps { grid-template-columns: 1fr; } .how__step { padding: var(--space-6); } }
+@media (max-width: 800px) {
+  .how__step { grid-template-columns: minmax(0, 1fr); padding: var(--space-6); }
+  .how__index { margin-bottom: var(--space-5); }
+  .how__title { padding-top: 0; margin-bottom: var(--space-2); }
+}
 
 /* ---------- Guides (home list) ---------- */
 .guide-list {
@@ -1429,11 +1435,9 @@ span.brand__mark {
   font-variant-numeric: tabular-nums;
 }
 .guide__step h3,
-.guide__choice h3,
-.guide__troubleshooting h3 { margin-bottom: var(--space-2); font-size: var(--fs-h3); line-height: var(--lh-heading); }
+.guide__choice h3 { margin-bottom: var(--space-2); font-size: var(--fs-h3); line-height: var(--lh-heading); }
 .guide__step p,
 .guide__choice p,
-.guide__troubleshooting p,
 .guide__note p,
 .guide__context-link { color: var(--text-secondary); font-size: 15px; line-height: var(--lh-body); max-width: var(--measure); }
 .guide__note {
@@ -1470,10 +1474,8 @@ span.brand__mark {
   font-weight: var(--fw-medium);
 }
 .guide__context-link { margin-top: var(--space-6); }
-.guide__troubleshooting { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); text-align: left; }
-.guide__troubleshooting article { padding: var(--space-6); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--plate-ring); }
 .faq .guide__context-link { max-width: var(--measure); margin-inline: auto; text-align: center; }
-@media (max-width: 820px) { .guide__choices, .guide__troubleshooting { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .guide__choices { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
   .guide-hero { padding-top: 104px; padding-bottom: 64px; }
   .guide-hero__title { font-size: clamp(32px, 9vw, 44px); }
@@ -1665,7 +1667,7 @@ span.brand__mark {
 }
 
 /* ---------- Star prompt ----------
-   The note StarPrompt raises once a DMG download starts. Fixed, so it never
+   The note StarPrompt raises once a DMG download starts: what to do next, then the star. Fixed, so it never
    moves the page; at the sticky bar's breakpoint it goes full width and sits
    just above the bar. `visibility` lags the fade so the note can animate out. */
 .star-prompt {
@@ -1697,7 +1699,7 @@ span.brand__mark {
   color: var(--text-secondary);
 }
 .star-prompt__text strong { color: var(--text-primary); font-weight: var(--fw-semibold); }
-.star-prompt__star { flex-shrink: 0; }
+.star-prompt__actions { display: flex; flex-shrink: 0; gap: var(--space-2); }
 .star-prompt__close:active { background: var(--well); color: var(--text-primary); }
 @media (hover: hover) and (pointer: fine) {
   .star-prompt__close:hover { background: var(--well); color: var(--text-primary); }
@@ -1706,8 +1708,13 @@ span.brand__mark {
   .star-prompt {
     width: auto;
     bottom: calc(max(var(--space-3), env(safe-area-inset-bottom, 0px)) + var(--sticky-cta-h) + var(--space-3));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
   }
-  .star-prompt__text { flex: 1 1 auto; }
+  .star-prompt__actions { grid-area: 2 / 1 / auto / -1; }
+  .star-prompt__close { grid-area: 1 / 2; margin-top: -8px; }
 }
 
 /* ============================================================
@@ -1955,8 +1962,9 @@ span.brand__mark {
 .cloud__head p { font-size: 14.5px; }
 .cloud__lede { font-size: 14.5px; line-height: 1.6; color: var(--text-muted); max-width: 52em; }
 .cloud__lede .badge { font-size: 10px; padding: 2px 6px; vertical-align: 1px; }
-/* cloud models: three per row, one column on phones */
-.cloud__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+/* eight cloud models: four per row, then two, one column on phones */
+.cloud__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1100px) { .cloud__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cm {
   display: grid;
   align-content: start;
@@ -1984,15 +1992,14 @@ span.brand__mark {
   .cm__name .badge, .cloud__lede .badge { font-size: 11px; }
   .cm__name .tag { font-size: 13px; }
 
-  /* Cloud models fold into a compact list on phones: one row each, best score
-     first (`--rank` from models.tsx), six shown until "Show all". The generic
+  /* Cloud models fold into a compact list on phones: one row each, the four
+     with the best scores shown until "Show all" (models.tsx). The generic
      "Dictation, conversations and files" note drops; notes that say something
      specific (live cadence, speaker labels) stay under their row. */
   .cloud__lede:not(.cloud__lede--short) { display: none; }
   .cloud__lede--short { display: block; }
   .cloud__grid { gap: 0; border-top: 1px solid var(--border); }
   .cm {
-    order: var(--rank);
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 3px 14px;
     align-items: center;
@@ -2101,6 +2108,8 @@ span.brand__mark {
 }
 .qa details[open] summary::after { transform: rotate(180deg); background-size: 11px 1.4px, 0 0; }
 .qa__a { padding: 0 44px 20px 4px; font-size: 15px; line-height: 1.62; color: var(--text-muted); max-width: var(--measure); }
+.qa__more { margin-top: 10px; }
+.qa__more a { display: inline-block; padding-block: 4px; font-weight: var(--fw-medium); }
 .qa__a code {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -2116,18 +2125,16 @@ span.brand__mark {
    ============================================================ */
 .foot { border-top: 1px solid var(--border); background: var(--bg-deep); padding-block: clamp(44px, 5vw, 64px) 34px; }
 .foot__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
-@media (min-width: 641px) { .foot__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 760px) {
-  .foot__grid { grid-template-columns: 166px minmax(0, 1fr) 116px; gap: 36px 28px; }
+@media (min-width: 641px) {
+  .foot__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* the description, above the links */
   .foot__grid > :first-child { grid-column: 1 / -1; }
-  /* Learn has sixteen links; in one column it left the other three hanging over
-     empty space. */
-  .foot__col--long ul { columns: 2; column-gap: 24px; }
-  .foot__col--long li { break-inside: avoid; }
+}
+@media (min-width: 760px) {
+  .foot__grid { grid-template-columns: 166px minmax(0, 1fr) minmax(0, 1fr) 116px; gap: 36px 24px; }
 }
 @media (min-width: 1180px) {
-  .foot__grid { grid-template-columns: minmax(0, 1fr) 166px 440px 116px; gap: 32px 40px; }
+  .foot__grid { grid-template-columns: minmax(0, 1fr) 166px 208px 192px 116px; gap: 32px 40px; }
   .foot__grid > :first-child { grid-column: auto; }
 }
 .foot__h {

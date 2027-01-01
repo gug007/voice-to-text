@@ -6,16 +6,17 @@ import { JsonLd } from "@/components/json-ld";
 import { ScrollEffects } from "@/components/scroll-effects";
 import { Footer } from "@/components/sections/footer";
 import { Nav } from "@/components/sections/nav";
+import { StickyCta } from "@/components/sticky-cta";
 import { AppStoreButton } from "@/components/ui/app-store-button";
+import { AppStoreQr } from "@/components/ui/app-store-qr";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Icon } from "@/components/ui/icon";
 import { PhoneStage } from "@/components/ui/phone-stage";
-import { APP_REQUIREMENTS, IPHONE_APP, MODEL_CATALOG, localModels } from "@/lib/app-facts";
+import { APP_REQUIREMENTS, IPHONE_APP, LOCAL_MODEL_COUNT, MODEL_COUNT, SPEAKER_MODEL } from "@/lib/app-facts";
 import { REPO_URL } from "@/lib/constants";
 import { page, pageUrl, type PagePath } from "@/lib/pages";
 import { IPHONE_APP_ID, PERSON_ID, WEBSITE_ID, iphoneAppJsonLd, personJsonLd } from "@/lib/seo";
 import { INDEXABLE_ROBOTS, type FaqEntry } from "@/lib/seo-ids";
-import { DIARIZE_MODEL } from "@/lib/seo-meeting";
 
 import {
   Breadcrumbs,
@@ -151,7 +152,7 @@ const IPHONE_VS_MAC: ComparisonTable = {
       label: "Speech models",
       cells: [
         `${IPHONE_APP.model}, on the phone`,
-        `${MODEL_CATALOG.length} models: ${localModels().length} on the Mac, the rest in the cloud on your own key`,
+        `${MODEL_COUNT} models: ${LOCAL_MODEL_COUNT} on the Mac, the rest in the cloud on your own key`,
       ],
     },
     {
@@ -163,7 +164,7 @@ const IPHONE_VS_MAC: ComparisonTable = {
     },
     {
       label: "Speaker labels",
-      cells: ["No", `When you transcribe a recording again with ${DIARIZE_MODEL.name} on your own OpenAI key, until February 26, 2027`],
+      cells: ["No", `With the cloud model ${SPEAKER_MODEL.name}, on your own ElevenLabs key`],
     },
     { label: "Summary and action items", cells: ["Your own OpenAI key", "Your own OpenAI key"] },
   ],
@@ -288,12 +289,20 @@ export function IPhonePage() {
                   on the phone. No account, no upload, and free. It also works as a remote for VoiceToText on your
                   Mac.
                 </p>
-                <div className={styles.heroActions}>
+                {/* `hero__ctas` is the hook StickyCta watches to know the hero CTA has scrolled away. */}
+                <div className={`hero__ctas ${styles.heroActions}`}>
                   <AppStoreButton placement="iphone_page_hero" />
                   <Link className="btn btn--secondary btn--lg" href="/#download">
                     <span>Get the Mac app</span>
                     <Icon name="arrow-right" />
                   </Link>
+                </div>
+                <div className={own.scan}>
+                  <AppStoreQr className={own.qr} />
+                  <div>
+                    <p className={own.scanTitle}>Scan with your iPhone</p>
+                    <p>Point the camera here to open the App Store on your phone.</p>
+                  </div>
                 </div>
                 <Byline path={PATH} />
                 <ul className={styles.heroPoints} role="list">
@@ -471,7 +480,7 @@ export function IPhonePage() {
             </div>
           </section>
 
-          <section className={styles.finalCta} aria-labelledby="final-cta-title">
+          <section className={styles.finalCta} aria-labelledby="final-cta-title" data-download-cta>
             <div className="container">
               <h2 id="final-cta-title">Try it at your next meeting.</h2>
               <p>
@@ -490,6 +499,7 @@ export function IPhonePage() {
         </article>
       </main>
       <Footer linkPrefix="/" />
+      <StickyCta app="iphone" />
       <ScrollEffects />
     </>
   );

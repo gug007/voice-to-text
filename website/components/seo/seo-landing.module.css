@@ -82,6 +82,15 @@
   justify-content: flex-start;
 }
 
+/* What the app runs on, one quiet line under the download buttons. */
+.needs {
+  margin-bottom: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-caption);
+  text-wrap: balance;
+}
+
 .byline {
   color: var(--text-muted);
   font-size: var(--fs-caption);
@@ -185,6 +194,7 @@
 .sectionIntro a,
 .summary a,
 .card a,
+.topics a,
 .note a,
 .comparisonTable td a,
 .faqList a,
@@ -202,6 +212,7 @@
 .sectionIntro a:hover,
 .summary a:hover,
 .card a:hover,
+.topics a:hover,
 .note a:hover,
 .comparisonTable td a:hover,
 .byline a:hover,
@@ -254,6 +265,111 @@
   color: var(--text-secondary);
   font-size: var(--fs-body-lg);
   line-height: 1.7;
+}
+
+/* The short answer as lists: one column for each product, the advice for both under them. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--space-6) var(--space-8);
+  margin-top: var(--space-6);
+}
+
+.choices h3 {
+  margin-bottom: var(--space-3);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-heading);
+}
+
+.choices ul {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.choices li {
+  position: relative;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: var(--fs-body-md);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.choices li::before {
+  position: absolute;
+  top: .62em;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  content: "";
+}
+
+.choices + p {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-body-md);
+}
+
+/* Short texts under a heading each: side by side where there is room for three. */
+.topics {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.topics h3,
+.steps h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-h3);
+  line-height: var(--lh-heading);
+}
+
+.topics p,
+.steps p {
+  max-width: var(--measure, 34em);
+  color: var(--text-secondary);
+  font-size: var(--fs-body-md);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+@media (min-width: 960px) {
+  .topics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-10);
+  }
+
+  .topics p { font-size: 15px; }
+}
+
+/* A method with an order. */
+.steps {
+  display: grid;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.steps h3 { padding-top: 5px; margin-bottom: var(--space-1); }
+
+.stepNumber {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-family: var(--font-mono-tokens);
+  font-size: var(--fs-code);
 }
 
 .cards {
@@ -443,6 +559,11 @@
 .comparisonTable tr:last-child th,
 .comparisonTable tr:last-child td {
   border-bottom: 0;
+}
+
+/* A cell's own column name, for the cards a phone shows instead of columns. */
+.cellLabel {
+  display: none;
 }
 
 /* Reuses the site's `.faq__list` disclosure card, left-aligned with the page. */
@@ -754,6 +875,11 @@
   line-height: 1.7;
 }
 
+.finalCta .needs {
+  margin: var(--space-4) auto 0;
+  font-size: var(--fs-body-sm);
+}
+
 .finalActions {
   display: flex;
   flex-wrap: wrap;
@@ -813,16 +939,125 @@
     grid-template-columns: 1fr;
   }
 
-  .comparisonTable,
-  .compactTable {
-    min-width: max(460px, calc(120px + var(--cols, 2) * 150px));
+  /* The comparison tables fit the phone instead of scrolling sideways. */
+  .swipeHint {
+    display: none;
   }
 
+  /* `clip`, unlike `auto` or `hidden`, lets the column names stick to the window. */
+  .tableWrap {
+    overflow: clip;
+    background: var(--surface);
+  }
+
+  .comparisonTable {
+    display: block;
+    min-width: 0;
+  }
+
+  .comparisonTable thead,
+  .comparisonTable tbody {
+    display: block;
+  }
+
+  .comparisonTable tr {
+    display: grid;
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .comparisonTable tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .comparisonTable th,
+  .comparisonTable td,
   .comparisonTable tbody th,
   .comparisonTable thead th:first-child {
-    width: 120px;
-    min-width: 120px;
-    padding-inline: var(--space-4);
+    position: static;
+    width: auto;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    overflow-wrap: break-word;
+  }
+
+  .comparisonTable tbody th {
+    font-size: 15px;
+  }
+
+  /* Two columns: the label on its own line, the pair under it, the names pinned under the nav. */
+  .phonePair tr {
+    grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+    gap: 6px var(--space-4);
+  }
+
+  .phonePair tbody th {
+    grid-column: 1 / -1;
+  }
+
+  .phonePair thead {
+    position: sticky;
+    top: var(--nav-h);
+    z-index: 2;
+    background: var(--surface-sunken);
+  }
+
+  .phonePair thead tr {
+    align-items: end;
+    padding-block: var(--space-3);
+  }
+
+  .comparisonTable thead th {
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--fw-semibold);
+    letter-spacing: 0;
+    line-height: 1.35;
+    text-transform: none;
+  }
+
+  /* Hidden from view only: a screen reader still announces these column names. */
+  .phonePair thead th:first-child,
+  .phoneCards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* More than two: each row is a card whose cells say which column they are. */
+  .phoneCards {
+    position: relative;
+  }
+
+  .phoneCards tr {
+    gap: var(--space-3) var(--space-4);
+  }
+
+  .phoneCards[data-cells="short"] tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .phoneCards tbody th {
+    order: -2;
+    grid-column: 1 / -1;
+  }
+
+  .phoneCards td[data-lead] {
+    order: -1;
+    grid-column: 1 / -1;
+    margin-top: calc(var(--space-2) * -1);
+  }
+
+  .phoneCards .cellLabel {
+    display: block;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.4;
   }
 
   .summary,

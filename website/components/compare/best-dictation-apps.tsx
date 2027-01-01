@@ -8,6 +8,7 @@ import { StickyCta } from "@/components/sticky-cta";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Icon } from "@/components/ui/icon";
+import { APP_NEEDS } from "@/lib/app-facts";
 import { priceText, products, sourceGroups, type Product } from "@/lib/best-dictation-apps-data";
 import { AUTHOR_URL, REPO_URL, SITE_URL } from "@/lib/constants";
 import { formatDisplayDate, page, pageUrl } from "@/lib/pages";
@@ -142,13 +143,10 @@ function schemas() {
   return { breadcrumb, article, webPage, itemList };
 }
 
-function PickCard({ product, index }: { product: Product; index: number }) {
+function PickCard({ product }: { product: Product }) {
   return (
     <article className={styles.pickCard} id={`pick-${product.id}`}>
-      <div className={styles.pickTopline}>
-        <span className={styles.pickIndex}>{String(index + 1).padStart(2, "0")}</span>
-        <span className={styles.pickLabel}>{product.label}</span>
-      </div>
+      <p className={styles.pickLabel}>{product.label}</p>
       <h3>{product.name}</h3>
       <p className={styles.pickVerdict}>{product.verdict}</p>
       <dl className={styles.pickNotes}>
@@ -189,7 +187,7 @@ export function BestDictationAppsPage() {
       <JsonLd data={itemList} />
       <JsonLd data={personJsonLd} />
 
-      <Nav linkPrefix="/" current={PATH} />
+      <Nav linkPrefix="/" current={PATH} parent="/compare" />
       <main id="main" tabIndex={-1}>
         <article className={styles.article}>
           <header className={styles.hero} id="top" aria-labelledby="page-title">
@@ -203,7 +201,7 @@ export function BestDictationAppsPage() {
               </nav>
               <p className={styles.eyebrow}>
                 <span className={styles.eyebrowDot} aria-hidden="true" />
-                Seven apps · seven decision points · 10 min
+                Seven apps · 10 min
               </p>
               <h1 className={styles.title} id="page-title">
                 {HEADLINE}
@@ -214,9 +212,9 @@ export function BestDictationAppsPage() {
                 dictation, files, meetings, correction workflow, privacy path, languages, and price.
               </p>
               <div className={styles.heroActions}>
-                <a className="btn btn--primary btn--lg" href="#picks">See the category picks</a>
-                <a className="btn btn--secondary btn--lg" href="#methodology">
-                  <span>Audit the methodology</span>
+                <a className="btn btn--primary btn--lg" href="#picks">See a pick for each need</a>
+                <a className="btn btn--secondary btn--lg" href="#matrix">
+                  <span>Compare all seven apps</span>
                   <Icon name="arrow-right" />
                 </a>
               </div>
@@ -240,8 +238,7 @@ export function BestDictationAppsPage() {
                   <p className={styles.sectionLabel}>The short answer</p>
                   <h2 id="short-answer-title">The best dictation app for Mac, by what you need.</h2>
                   <p>
-                    Pick the row that matches your main job, then read that app&apos;s card below for what you
-                    give up. These are fit picks from documented features, not an accuracy ranking.
+                    Find your main job, then read that app&apos;s card below for what you give up. These are fit picks from documented features, not an accuracy ranking.
                   </p>
                 </div>
                 <div
@@ -250,25 +247,32 @@ export function BestDictationAppsPage() {
                   role="region"
                   aria-labelledby="quick-picks-caption"
                 >
-                  <table className={styles.quickPicks}>
+                  {/* A phone shows each row as a card, so the parts say their roles (see ComparisonTableView). */}
+                  <table className={styles.quickPicks} role="table">
                     <caption className="sr-only" id="quick-picks-caption">
                       Quick picks: the best Mac dictation app for each job, with price and where speech is transcribed.
                     </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Best for</th>
-                        <th scope="col">App</th>
-                        <th scope="col">Price</th>
-                        <th scope="col">Where speech is transcribed</th>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th scope="col" role="columnheader">Best for</th>
+                        <th scope="col" role="columnheader">App</th>
+                        <th scope="col" role="columnheader">Price</th>
+                        <th scope="col" role="columnheader">Where speech is transcribed</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {products.map((product) => (
-                        <tr key={product.id}>
-                          <th scope="row">{product.bestFor}</th>
-                          <td><a href={`#pick-${product.id}`}>{product.name}</a></td>
-                          <td>{product.price.headline}</td>
-                          <td>{product.transcribes}</td>
+                        <tr role="row" key={product.id}>
+                          <th scope="row" role="rowheader">{product.bestFor}</th>
+                          <td role="cell"><a href={`#pick-${product.id}`}>{product.name}</a></td>
+                          <td role="cell">
+                            <span className={styles.cellLabel} aria-hidden="true">Price</span>
+                            <span>{product.price.headline}</span>
+                          </td>
+                          <td role="cell">
+                            <span className={styles.cellLabel} aria-hidden="true">Transcribed</span>
+                            <span>{product.transcribes}</span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -309,9 +313,7 @@ export function BestDictationAppsPage() {
                 </p>
               </header>
               <div className={styles.pickGrid}>
-                {products.map((product, index) => (
-                  <PickCard key={product.id} product={product} index={index} />
-                ))}
+                {products.map((product) => <PickCard key={product.id} product={product} />)}
               </div>
             </div>
           </section>
@@ -342,12 +344,15 @@ export function BestDictationAppsPage() {
                   . Correction time is intentionally unranked until every app completes the published benchmark.
                 </p>
                 <p className={styles.scrollHint} id="matrix-hint">
-                  Seven apps down, seven dimensions across. The table is wider than the page: scroll it sideways
-                  (swipe, or Shift and the scroll wheel) to reach Languages and Price. The app column stays put.
+                  Seven apps down, seven dimensions across.
+                  <span className={styles.scrollHow}>
+                    {" "}The table is wider than the page: scroll it sideways (swipe, or Shift and the scroll wheel)
+                    to reach Languages and Price. The app column stays put.
+                  </span>
                 </p>
               </div>
               <div
-                className={styles.tableWrap}
+                className={`${styles.tableWrap} ${styles.matrixWrap}`}
                 tabIndex={0}
                 role="region"
                 aria-labelledby="matrix-title"
@@ -388,7 +393,7 @@ export function BestDictationAppsPage() {
               <div className={styles.metricCallout}>
                 <div className={styles.metricStatus}>
                   <span>Correction-time benchmark</span>
-                  <strong>Protocol ready · results not run</strong>
+                  <strong>Not run yet</strong>
                 </div>
                 <div>
                   <p className={styles.sectionLabel}>The metric vendors skip</p>
@@ -399,9 +404,8 @@ export function BestDictationAppsPage() {
                     output separately, then times one editor correcting each final output to an exact published target.
                   </p>
                   <p>
-                    Until every app is run on the same fixtures, hardware, release, privacy mode, and randomized
-                    order, this page reports correction workflows—not invented seconds. Blank and
-                    <code> not_tested </code> rows are rejected by the ranking script.
+                    Until every app has been tested the same way on the same Mac, this page describes how each
+                    one lets you correct text and gives no times.
                   </p>
                 </div>
               </div>
@@ -422,7 +426,7 @@ export function BestDictationAppsPage() {
                 <li><span>01</span><div><h3>Where is audio transcribed?</h3><p>On this Mac, the vendor&apos;s cloud, or a provider selected with your own key?</p></div></li>
                 <li><span>02</span><div><h3>Where is text rewritten?</h3><p>A local LLM, a vendor proxy, your own provider account, or nowhere?</p></div></li>
                 <li><span>03</span><div><h3>What is retained?</h3><p>Audio, raw text, polished text, history, context, and telemetry can follow different rules.</p></div></li>
-                <li><span>04</span><div><h3>What happens offline?</h3><p>The release gate verifies the chosen path with outbound traffic blocked after model setup.</p></div></li>
+                <li><span>04</span><div><h3>What happens offline?</h3><p>Does the path you chose still work with the network blocked, once its model is on your Mac?</p></div></li>
               </ol>
               <aside className={styles.note}>
                 The local-first choices in this set are VoiceToText, Superwhisper, MacWhisper, and VoiceInk when
@@ -435,20 +439,20 @@ export function BestDictationAppsPage() {
           <section className={`${styles.section} ${styles.sectionAlt}`} id="methodology" aria-labelledby="methodology-title">
             <div className={`container ${styles.content}`}>
               <header className={styles.sectionHeader}>
-                <p className={styles.sectionLabel}>Reproducible methodology</p>
-                <h2 id="methodology-title">The test plan is part of the page, not a private spreadsheet.</h2>
+                <p className={styles.sectionLabel}>The test plan</p>
+                <h2 id="methodology-title">How we would time the apps, step by step.</h2>
                 <p>
-                  Version 1 freezes the fixtures, reference text, normalization, timing boundaries, app settings,
-                  repetitions, privacy checks, and missing-data policy. Anyone can rerun it or challenge the choices.
+                  The test isn’t run yet. This is the plan: the same recordings, settings and timing for all seven
+                  apps, written down before anyone sees a result, so you can rerun it or challenge it.
                 </p>
               </header>
 
               <ol className={styles.protocol}>
-                <li><span>1</span><div><h3>Freeze the environment</h3><p>Record Mac model, macOS, microphone/input route, app build, plan, model, language, account state, network state, and every cleanup setting.</p></div></li>
-                <li><span>2</span><div><h3>Separate raw from polished</h3><p>Run literal transcription without AI cleanup, then run the app&apos;s recommended polished mode as a different condition. Never compare one with the other.</p></div></li>
-                <li><span>3</span><div><h3>Repeat in a published order</h3><p>Warm each model once, run three measured blocks in the exact manifest order across at least two days, and report medians plus every raw output.</p></div></li>
-                <li><span>4</span><div><h3>Measure what users repair</h3><p>Publish WER/CER, final-text latency, deterministic edit distance, and human correction seconds to an exact target. Preserve names, numbers, and negations as critical errors.</p></div></li>
-                <li><span>5</span><div><h3>Verify privacy and price</h3><p>Test the declared local mode with outbound traffic denied, retain the network log, and archive a dated official pricing snapshot in the run record.</p></div></li>
+                <li><span>1</span><div><h3>Use the same setup for every app</h3><p>One Mac, one microphone, the same recordings, and each app’s version, plan, model, language and settings written down.</p></div></li>
+                <li><span>2</span><div><h3>Test with and without AI cleanup</h3><p>First the words as the app hears them, then with its own cleanup on. The two are never compared with each other.</p></div></li>
+                <li><span>3</span><div><h3>Repeat it</h3><p>Three rounds over at least two days, in an order set in advance. We report the middle result and publish every transcript.</p></div></li>
+                <li><span>4</span><div><h3>Time the fixing</h3><p>One editor corrects each text until it matches the original, and we time it. Wrong names, numbers and a missed “not” count as serious errors.</p></div></li>
+                <li><span>5</span><div><h3>Check privacy and price</h3><p>For an app’s local mode, we block the network and check that it still works. We save each official price with its date.</p></div></li>
               </ol>
 
               <div className={styles.artifactGrid}>
@@ -465,12 +469,11 @@ export function BestDictationAppsPage() {
               <aside className={styles.releaseGate}>
                 <div>
                   <span className={styles.gateDot} aria-hidden="true" />
-                  <strong>Methodology publication gate: passed</strong>
+                  <strong>The plan is ready. The results aren’t.</strong>
                 </div>
                 <p>
-                  The protocol, references, manifest, blank results schema, and scoring code must validate before
-                  the site can build. A future measured ranking remains blocked until all seven apps have complete,
-                  reviewable rows and raw outputs.
+                  The files above hold the full plan, the test recordings’ texts and the scoring code. There will be no
+                  ranking until all seven apps have been tested and every transcript is published here.
                 </p>
               </aside>
             </div>
@@ -517,6 +520,7 @@ export function BestDictationAppsPage() {
                   <span>Inspect the open source code</span>
                 </ExternalLink>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
             </div>
           </section>
         </article>

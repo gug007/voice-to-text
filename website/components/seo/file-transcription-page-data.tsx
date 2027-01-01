@@ -6,7 +6,8 @@ import {
   APP_REQUIREMENTS,
   defaultModel,
   formatPrice,
-  localModels,
+  INTEL_LOCAL_MODEL_COUNT,
+  LOCAL_MODEL_COUNT,
   modelById,
   type ModelFact,
 } from "@/lib/app-facts";
@@ -15,11 +16,12 @@ import {
   CONVERSATION_CLOUD_BY_PRICE,
   CONVERSATION_PROVIDERS_OR,
   DIARIZE_MODEL,
+  DIARIZE_MODEL_CLOSES,
   LOCAL_WHISPER_LANGUAGES,
-  LOCAL_WHISPER_MODELS,
   pricePerHour,
   RECORDING_MB_PER_HOUR,
   REGENERATE_MODEL_COUNT,
+  SPEAKER_MODEL,
 } from "@/lib/seo-meeting";
 
 import type { SeoLandingConfig } from "./seo-landing";
@@ -37,10 +39,9 @@ import type { SeoLandingConfig } from "./seo-landing";
 //   Engine/OpenAITranscriptionEngine.swift diarize pins each speaker across a long file's parts
 // Export writes Markdown, plain text or the audio. There are no timestamps, subtitles, batch import or transcript editing.
 
-const LOCAL = localModels();
 const DEFAULT_MODEL = defaultModel();
-const MOST_ACCURATE_LOCAL = LOCAL.find((m) => m.chip === "Most accurate") ?? LOCAL[0];
-const GPT_TRANSCRIBE = modelById("openai-gpt-transcribe")!;
+const TURBO = modelById("whisper-large-v3-turbo")!;
+const LARGE_V3 = modelById("whisper-large-v3")!;
 const CHEAPEST_CLOUD = CONVERSATION_CLOUD_BY_PRICE[0];
 
 /** "GPT Transcribe on OpenAI": local and Groq Whisper share names, so the provider is always said. */
@@ -87,9 +88,9 @@ export const transcriptionAppConfig: SeoLandingConfig = {
       { label: "Audio files", cells: ["Yes", "MP3, M4A, WAV, AIFF, FLAC and other formats macOS reads"] },
       { label: "Video files", cells: ["Yes", "MP4, MOV and M4V; the audio track is extracted"] },
       { label: FORMATS_NO, cells: ["No", "macOS can’t read them; convert to MP4 or M4A first"] },
-      { label: "Offline transcription", cells: ["Yes", `${countWord(LOCAL.length)} local models, the default included`] },
+      { label: "Offline transcription", cells: ["Yes", `${countWord(LOCAL_MODEL_COUNT)} local models, the default included`] },
       { label: "Long recordings", cells: ["Yes", "Over 12 minutes, transcribed in parts of about 10 minutes"] },
-      { label: "Speaker labels", cells: ["Cloud only", `${DIARIZE_MODEL.name}, when you transcribe a file again, until February 26, 2027`] },
+      { label: "Speaker labels", cells: ["Cloud only", `${SPEAKER_MODEL.name}, on your own ElevenLabs key`] },
       { label: "Summary and action items", cells: ["Optional", "OpenAI, on your key; sends the text, not the audio"] },
       { label: "Several files at once", cells: ["No", "One file per run"] },
       { label: "Timestamps or subtitles", cells: ["No", "No SRT or VTT; the transcript is plain text"] },
@@ -176,15 +177,15 @@ export const transcriptionAppConfig: SeoLandingConfig = {
         },
         {
           title: "Whisper, for other languages",
-          body: `${countWord(LOCAL_WHISPER_MODELS.length)} local Whisper sizes cover ${LOCAL_WHISPER_LANGUAGES}. ${MOST_ACCURATE_LOCAL.name} is the most accurate model that stays on your Mac, if you can wait a little longer. Whisper detects the language from the first speech and keeps it, once per 10-minute part of a long file.`,
+          body: `The local Whisper sizes cover ${LOCAL_WHISPER_LANGUAGES}. Start with ${TURBO.name}; an Intel Mac also has ${LARGE_V3.name}, which is more accurate and slower. Whisper detects the language from the first speech and keeps it, once per 10-minute part of a long file.`,
         },
         {
           title: "Cloud, for hard audio or a slow Mac",
-          body: `With your own key, ${CONVERSATION_PROVIDERS_OR} transcribes instead. ${onProvider(GPT_TRANSCRIBE)} has the highest quality score in the app (${formatPrice(GPT_TRANSCRIBE)}); ${onProvider(CHEAPEST_CLOUD)} is the cheapest (${formatPrice(CHEAPEST_CLOUD)}).`,
+          body: `With your own key, ${CONVERSATION_PROVIDERS_OR} transcribes instead. ${onProvider(SPEAKER_MODEL)} has the highest quality score in the app (${formatPrice(SPEAKER_MODEL)}); ${onProvider(CHEAPEST_CLOUD)} is the cheapest (${formatPrice(CHEAPEST_CLOUD)}).`,
         },
         {
           title: "Speaker labels for interviews",
-          body: `Only ${DIARIZE_MODEL.name} labels turns as Speaker 1, Speaker 2 and so on, at ${pricePerHour(DIARIZE_MODEL)} of audio on your OpenAI key. Pick it with ${APP_LABELS.transcribeAgain} on the saved file, until OpenAI closes it on February 26, 2027. On a long file, each speaker’s numbering carries across the parts, and Name Speakers… swaps the labels for real names. Local models don’t label speakers.`,
+          body: `${SPEAKER_MODEL.name} labels turns as Speaker 1, Speaker 2 and so on, at ${pricePerHour(SPEAKER_MODEL)} of audio on your ElevenLabs key. Choose it for Conversations, which files use too, or with ${APP_LABELS.transcribeAgain} on a saved file. It gets the whole file at once, so each speaker keeps the same number, and Name Speakers… swaps the labels for real names. ${DIARIZE_MODEL.name} also labels a saved file, until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}. Local models don’t label speakers.`,
         },
       ],
       note: (
@@ -208,8 +209,7 @@ export const transcriptionAppConfig: SeoLandingConfig = {
           audio never leaves it,” or which provider the audio is uploaded to.
         </>,
         <>
-          Three things send a file’s audio or text to a cloud provider, and only when you choose them. A cloud model sends the audio, in parts of about
-          10 minutes for a long file, directly to {CONVERSATION_PROVIDERS_OR} under your own API key. Summarize, Find Action Items and Ask AI…
+          Three things send a file’s audio or text to a cloud provider, and only when you choose them. A cloud model sends the audio directly to {CONVERSATION_PROVIDERS_OR} under your own API key. Summarize, Find Action Items and Ask AI…
           send the transcript text, not the audio, to OpenAI’s {AI_TEXT_MODEL} on your key; the menu labels them
           “AI · sends the transcript to OpenAI.” Ask History, which answers a question about all your recordings,
           sends the question and a few short excerpts there too.
@@ -262,7 +262,7 @@ export const transcriptionAppConfig: SeoLandingConfig = {
     },
     {
       question: "Can I transcribe audio offline on a Mac?",
-      answer: `Yes. VoiceToText's ${countWord(LOCAL.length).toLowerCase()} local models, including the default ${DEFAULT_MODEL.name}, transcribe with the network off once they have downloaded, and the audio stays on your Mac. The internet is needed to download the app and models, and for any cloud model or AI feature you choose.`,
+      answer: `Yes. VoiceToText's ${countWord(LOCAL_MODEL_COUNT).toLowerCase()} local models (${countWord(INTEL_LOCAL_MODEL_COUNT).toLowerCase()} on an Intel Mac), including the default ${DEFAULT_MODEL.name}, transcribe with the network off once they have downloaded, and the audio stays on your Mac. The internet is needed to download the app and models, and for any cloud model or AI feature you choose.`,
     },
     {
       question: "Which audio and video formats can it transcribe?",
@@ -270,11 +270,11 @@ export const transcriptionAppConfig: SeoLandingConfig = {
     },
     {
       question: "How do I transcribe an interview recording on Mac?",
-      answer: `Open Conversations in VoiceToText, click ${APP_LABELS.transcribeFile} and choose the recording, or drag it onto the pane. It is transcribed with the Conversations model, ${DEFAULT_MODEL.name} on your Mac by default. To label who said what, rerun the file with ${DIARIZE_MODEL.name} using ${APP_LABELS.transcribeAgain}, until OpenAI closes that model on February 26, 2027; it sends the audio to OpenAI at ${pricePerHour(DIARIZE_MODEL)}. Local models don't separate speakers.`,
+      answer: `Open Conversations in VoiceToText, click ${APP_LABELS.transcribeFile} and choose the recording, or drag it onto the pane. It is transcribed with the Conversations model, ${DEFAULT_MODEL.name} on your Mac by default. To label who said what, choose ${SPEAKER_MODEL.name} there, or rerun the file with it using ${APP_LABELS.transcribeAgain}; it sends the audio to ElevenLabs at ${pricePerHour(SPEAKER_MODEL)}, on your own key. Local models don't separate speakers.`,
     },
     {
       question: "Which model is best for long recordings like lectures and interviews?",
-      answer: `Start with ${DEFAULT_MODEL.name}, the free default, if the language is one of its ${DEFAULT_MODEL.languagesInApp}; otherwise use a local Whisper model, which covers ${LOCAL_WHISPER_LANGUAGES}, with ${MOST_ACCURATE_LOCAL.name} the most accurate on-device choice. For difficult audio, ${onProvider(GPT_TRANSCRIBE)} has the highest quality score in the app at ${pricePerHour(GPT_TRANSCRIBE)}. Files longer than 12 minutes are transcribed in parts of about 10 minutes, cut at quiet moments.`,
+      answer: `Start with ${DEFAULT_MODEL.name}, the free default, if the language is one of its ${DEFAULT_MODEL.languagesInApp}; otherwise use ${TURBO.name}, which covers ${LOCAL_WHISPER_LANGUAGES} on your Mac. For difficult audio, ${onProvider(SPEAKER_MODEL)} has the highest quality score in the app at ${pricePerHour(SPEAKER_MODEL)}. Files longer than 12 minutes are transcribed in parts of about 10 minutes, cut at quiet moments.`,
     },
     {
       question: "Is there a limit on file length or minutes?",

@@ -1,14 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { ExternalLink } from "@/components/ui/external-link";
 import { Glyph } from "@/components/ui/glyph";
-import { REPO_URL } from "@/lib/constants";
+import { GUIDE_PATH, REPO_URL } from "@/lib/constants";
 
 const VISIBLE_MS = 10_000;
-const TITLE = "Download started";
-const ASK = "While you wait, a GitHub star helps others find it.";
+const TITLE = "Download started.";
+const NEXT = "Next: open VoiceToText.dmg and drag the app to Applications.";
 
 const listeners = new Set<() => void>();
 
@@ -17,8 +18,8 @@ export function showStarPrompt() {
   listeners.forEach((listener) => listener());
 }
 
-/** Asks for a GitHub star while the DMG downloads. Mounted once in the root
- *  layout, so every download button on a page shares this one note. */
+/** Says what to do next while the DMG downloads, and asks for a GitHub star. Mounted once in the
+ *  root layout, so every download button on a page shares this one note. */
 export function StarPrompt() {
   const [shows, setShows] = useState(0);
   const [open, setOpen] = useState(false);
@@ -48,7 +49,7 @@ export function StarPrompt() {
   return (
     <>
       <span className="sr-only" role="status" aria-live="polite">
-        {open ? `${TITLE}. ${ASK}` : ""}
+        {open ? `${TITLE} ${NEXT}` : ""}
       </span>
       {/* Not rendered before the first click, so the copy never ships in the server HTML. */}
       {shows > 0 ? (
@@ -66,21 +67,32 @@ export function StarPrompt() {
         >
           <p className="star-prompt__text">
             <strong>{TITLE}</strong>
-            <span>{ASK}</span>
+            <span>{NEXT}</span>
           </p>
-          <ExternalLink
-            className="btn btn--primary btn--sm star-prompt__star"
-            href={REPO_URL}
-            data-analytics-event="github_outbound"
-            data-analytics-placement="post_download"
-            onClick={close}
-          >
-            <Glyph name="star" />
-            <span>
-              Star<span className="sr-only"> on GitHub</span>
-            </span>
-          </ExternalLink>
-          <button type="button" className="star-prompt__close" aria-label="Dismiss star request" onClick={close}>
+          <div className="star-prompt__actions">
+            <Link
+              className="btn btn--primary btn--sm"
+              href={`${GUIDE_PATH}#quick-start`}
+              data-analytics-event="setup_guide_click"
+              data-analytics-placement="post_download"
+              onClick={close}
+            >
+              Setup steps
+            </Link>
+            <ExternalLink
+              className="btn btn--ghost btn--sm"
+              href={REPO_URL}
+              data-analytics-event="github_outbound"
+              data-analytics-placement="post_download"
+              onClick={close}
+            >
+              <Glyph name="star" />
+              <span>
+                Star<span className="sr-only"> on GitHub</span>
+              </span>
+            </ExternalLink>
+          </div>
+          <button type="button" className="star-prompt__close" aria-label="Close this note" onClick={close}>
             &times;
           </button>
         </div>

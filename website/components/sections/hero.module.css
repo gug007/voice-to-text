@@ -20,7 +20,15 @@
    and the accessibility tree as well. */
 .ctaMac { display: contents; }
 .ctaIPhone { display: none; }
-:global(:root[data-device="iphone"]) .ctaMac { display: none; }
+.needs {
+  margin-bottom: 8px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+:global(:root[data-device="iphone"]) .ctaMac,
+:global(:root[data-device="iphone"]) .needs { display: none; }
 :global(:root[data-device="iphone"]) .ctaIPhone { display: grid; justify-items: center; }
 .ctaIPhone {
   gap: 10px;

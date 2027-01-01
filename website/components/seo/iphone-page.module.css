@@ -12,6 +12,44 @@
   min-width: 0;
 }
 
+/* The home page's code to scan (iphone.module.css there): an iPhone app is installed on
+   another device than a computer. A phone gets the buttons alone. */
+.scan { display: none; }
+@media (min-width: 641px) and (any-pointer: fine) {
+  .scan {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 18px;
+    align-items: center;
+    max-width: 29em;
+    margin-bottom: var(--space-6);
+    padding: 9px 18px 9px 9px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+    color: var(--text-secondary);
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  .scanTitle {
+    margin-bottom: 4px;
+    color: var(--text-primary);
+    font-size: 20px;
+    font-weight: var(--fw-semibold);
+    line-height: 1.25;
+    letter-spacing: -.018em;
+  }
+  /* 45 modules with the quiet zone, so 4px each: whole pixels stay sharp */
+  .qr {
+    width: 180px;
+    height: 180px;
+    border-radius: 12px;
+    forced-color-adjust: none;
+  }
+}
+
 .steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -6,9 +6,12 @@ import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { REPO_URL } from "@/lib/constants";
+import { navCurrent } from "@/lib/nav-current";
+import { AppStoreButton, GET_IPHONE_APP } from "@/components/ui/app-store-button";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Glyph } from "@/components/ui/glyph";
+import { useIsIPhone } from "@/lib/platform";
 
 type MobileNavLink = {
   href: string;
@@ -17,6 +20,7 @@ type MobileNavLink = {
 
 type MobileNavProps = {
   current?: string;
+  parent?: string;
   /** In-page anchors, in document order. */
   links: readonly MobileNavLink[];
   /** Sub-page routes — the same array the desktop bar renders. */
@@ -51,7 +55,8 @@ function inertOutside(keep: Element): () => void {
     });
 }
 
-export function MobileNav({ current, links, routes, linkPrefix }: MobileNavProps) {
+export function MobileNav({ current, parent, links, routes, linkPrefix }: MobileNavProps) {
+  const isIPhone = useIsIPhone();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -161,7 +166,7 @@ export function MobileNav({ current, links, routes, linkPrefix }: MobileNavProps
             ))}
             {routes.map(({ href, label }) => (
               <li key={href}>
-                <Link href={href} aria-current={current === href ? "page" : undefined} onClick={close}>
+                <Link href={href} aria-current={navCurrent(href, current, parent)} onClick={close}>
                   {label}
                 </Link>
               </li>
@@ -179,12 +184,21 @@ export function MobileNav({ current, links, routes, linkPrefix }: MobileNavProps
               </ExternalLink>
             </li>
           </ul>
-          <DownloadButton
-            placement="mobile_nav"
-            size="md"
-            label="Download free"
-            className="nav__menu-download"
-          />
+          {isIPhone ? (
+            <AppStoreButton
+              placement="mobile_nav"
+              size="md"
+              label={GET_IPHONE_APP}
+              className="nav__menu-download"
+            />
+          ) : (
+            <DownloadButton
+              placement="mobile_nav"
+              size="md"
+              label="Download free"
+              className="nav__menu-download"
+            />
+          )}
         </nav>
       </div>
 

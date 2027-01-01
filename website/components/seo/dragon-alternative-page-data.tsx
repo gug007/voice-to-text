@@ -6,7 +6,7 @@ import {
   CLOUD_PROVIDERS_AND,
   CLOUD_PROVIDERS_OR,
   cloudModels,
-  localModels,
+  LOCAL_MODEL_COUNT,
 } from "@/lib/app-facts";
 import { formatDisplayDate, page } from "@/lib/pages";
 
@@ -21,7 +21,6 @@ import type { SeoLandingConfig } from "./seo-landing";
 
 const PATH = "/dragon-for-mac-alternative";
 const SOURCES_CHECKED = formatDisplayDate(page(PATH).sourcesReviewed ?? page(PATH).published);
-const LOCAL_COUNT = localModels().length;
 const CLOUD_COUNT = cloudModels().length;
 
 export const dragonForMacAlternativeConfig: SeoLandingConfig = {
@@ -53,16 +52,28 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
     </>
   ),
   summaryTitle: "What should a former Dragon user switch to?",
-  summary: (
-    <>
-      It depends on what you used Dragon for. To control the Mac by voice, with commands, custom words and
-      editing by voice, turn on Voice Control: it is built into macOS and works offline after a one-time
-      download. For dictating prose with spoken punctuation, start with Apple Dictation. Try VoiceToText when
-      you want to read and fix the whole transcript before it is pasted, pick a local or cloud speech model,
-      or transcribe meetings and recordings. It has none of Dragon’s voice commands, and it is not a medical
-      dictation product.
-    </>
-  ),
+  summaryChoices: [
+    {
+      title: "Choose Voice Control if",
+      points: [
+        "you used Dragon to control the Mac by voice, with commands, custom words and editing by voice",
+        "you want it built into macOS and working offline after a one-time download",
+      ],
+    },
+    {
+      title: "Choose Apple Dictation if",
+      points: ["you used Dragon to dictate prose with spoken punctuation"],
+    },
+    {
+      title: "Choose VoiceToText if",
+      points: [
+        "you want to read and fix the whole transcript before it is pasted",
+        "you want to pick a local or cloud speech model",
+        "you want to transcribe meetings and recordings",
+      ],
+    },
+  ],
+  summary: "VoiceToText has none of Dragon’s voice commands, and it is not a medical dictation product.",
   atAGlance: {
     caption: `Dragon for Mac v6 as Nuance described it in 2016, Apple’s features from its Mac User Guide, and VoiceToText as of ${CATALOG_SNAPSHOT}. Checked ${SOURCES_CHECKED}.`,
     columns: ["Dragon for Mac (v6)", "Apple Dictation & Voice Control", "VoiceToText"],
@@ -216,8 +227,8 @@ export const dragonForMacAlternativeConfig: SeoLandingConfig = {
           title: "A choice of speech models",
           body: (
             <>
-              {LOCAL_COUNT} models run on the Mac: Parakeet TDT v3, the default, for 25 European languages, and
-              five Whisper sizes for 99. {CLOUD_COUNT} optional {CLOUD_PROVIDERS_AND} models use your own API key.{" "}
+              {LOCAL_MODEL_COUNT} models run on the Mac: Parakeet TDT v3, the default, for 25 European languages, and
+              four Whisper sizes for 99. Intel Macs have a fifth. {CLOUD_COUNT} optional {CLOUD_PROVIDERS_AND} models use your own API key.{" "}
               <Link href="/whisper-vs-parakeet-mac">Parakeet vs. Whisper</Link> explains the local choice.
             </>
           ),

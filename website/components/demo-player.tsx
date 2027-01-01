@@ -34,6 +34,8 @@ type Coarse = {
 };
 
 const REST: Coarse = { cue: REST_CUE_INDEX, chapter: -1, key: null, second: 0, spoken: DEMO_WORDS.length };
+/** What a phone zooms in on in each chapter (demo.module.css). At rest, the poster shows the review card. */
+const CHAPTER_VIEWS = ["document", "recording", "review", "document"] as const;
 const TOTAL = formatClock(DEMO_SECONDS);
 /** The caption that needs the most room: the CSS reserves its height. */
 const LONGEST_CUE = DEMO_CUES.reduce((longest, cue) => {
@@ -217,6 +219,7 @@ export function DemoPlayer() {
         <video
           ref={videoRef}
           className={styles.video}
+          data-view={CHAPTER_VIEWS[coarse.chapter] ?? "review"}
           width={DEMO_TAKE.width}
           height={DEMO_TAKE.height}
           muted

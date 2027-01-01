@@ -5,10 +5,13 @@ import {
   APP_LABELS,
   APP_REQUIREMENTS,
   defaultModel,
+  DIARIZE_MODEL_CLOSES,
   formatPrice,
   joinNames,
-  localModels,
+  INTEL_LOCAL_MODEL_COUNT,
+  LOCAL_MODEL_COUNT,
   MICROPHONE_SETTING,
+  SPEAKER_MODEL,
   type ModelFact,
 } from "@/lib/app-facts";
 import { RELEASES_URL, REPO_URL } from "@/lib/constants";
@@ -18,7 +21,6 @@ import {
   countWord,
   DIARIZE_MODEL,
   LOCAL_WHISPER_LANGUAGES,
-  LOCAL_WHISPER_MODELS,
   pricePerHour,
   RECORDING_MB_PER_HOUR,
 } from "@/lib/seo";
@@ -36,7 +38,6 @@ import type { SeoLandingConfig } from "./seo-landing";
 // change can't leave a stale number behind. Neither page names another
 // vendor's prices: the "how pricing usually works" cards describe categories.
 
-const LOCAL = localModels();
 const DEFAULT_MODEL = defaultModel();
 
 const CHEAPEST_CLOUD = CONVERSATION_CLOUD_BY_PRICE[0];
@@ -45,7 +46,7 @@ const PRICIEST_CLOUD = CONVERSATION_CLOUD_BY_PRICE[CONVERSATION_CLOUD_BY_PRICE.l
 /** "GPT Transcribe on OpenAI ($0.27/hr)": local and cloud Whisper share names, so the provider is always said. */
 const cloudModelLabel = (m: ModelFact) => `${m.name} on ${m.provider} (${formatPrice(m)})`;
 
-const DIARIZE_HALF_HOUR = `$${(DIARIZE_MODEL.pricePerHourUSD / 2).toFixed(2)}`;
+const LABELS_HALF_HOUR = `$${(SPEAKER_MODEL.pricePerHourUSD / 2).toFixed(2)}`;
 
 /* ---------- /record-meetings-without-a-bot-mac ---------- */
 
@@ -166,7 +167,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         },
         {
           title: "Check the transcription model",
-          body: `In Settings → Conversations, Transcription model is “Same as dictation” by default, which keeps on-device ${DEFAULT_MODEL.name}. For speaker labels, use ${APP_LABELS.transcribeAgain} on the saved recording and pick ${DIARIZE_MODEL.name}, which sends the audio to OpenAI and closes on February 26, 2027.`,
+          body: `In Settings → Conversations, Transcription model is “Same as dictation” by default, which keeps on-device ${DEFAULT_MODEL.name}. For speaker labels, choose ${SPEAKER_MODEL.name} there, which sends the audio to ElevenLabs on your own key.`,
         },
         {
           title: "Start just before the call",
@@ -227,7 +228,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         },
         {
           title: "Names from the meeting",
-          body: `A bot inside the call can often take speaker names from the meeting itself. VoiceToText hears one mixed recording: local models return one unlabeled transcript, and only ${DIARIZE_MODEL.name} labels Speaker 1, Speaker 2 and so on, for you to rename.`,
+          body: `A bot inside the call can often take speaker names from the meeting itself. VoiceToText hears one mixed recording: local models return one unlabeled transcript, and the cloud model ${SPEAKER_MODEL.name} labels Speaker 1, Speaker 2 and so on, for you to rename.`,
         },
         {
           title: "Notes during the call",
@@ -283,7 +284,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
         label: "Speaker names",
         cells: [
           "Often taken from the meeting’s participant list.",
-          `Speaker 1, Speaker 2… with ${DIARIZE_MODEL.name}, renamed by you. None with local models.`,
+          `Speaker 1, Speaker 2… with ${SPEAKER_MODEL.name}, renamed by you. None with local models.`,
         ],
       },
       {
@@ -332,7 +333,7 @@ export const noBotMeetingConfig: SeoLandingConfig = {
     },
     {
       question: "Can it tell who said what?",
-      answer: `Only by transcribing a saved recording again with the optional cloud model ${DIARIZE_MODEL.name}, until OpenAI closes it on February 26, 2027. It needs your OpenAI API key and sends the audio to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)}. It labels Speaker 1, Speaker 2 and so on, and ${APP_LABELS.nameSpeakers} replaces the labels with names. Local models give one transcript without speaker labels.`,
+      answer: `Yes, with the optional cloud model ${SPEAKER_MODEL.name}. Choose it for Conversations, or transcribe a saved recording again with it. It needs your ElevenLabs API key and sends the audio to ElevenLabs at a list price of ${pricePerHour(SPEAKER_MODEL)}. It labels Speaker 1, Speaker 2 and so on, and ${APP_LABELS.nameSpeakers} replaces the labels with names. Local models give one transcript without speaker labels.`,
     },
     {
       question: "Is it free?",
@@ -406,10 +407,10 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
   summary: (
     <>
       VoiceToText is free. There is no paid plan, no account, no trial period and no limit on minutes or
-      meetings. Recording your microphone and the call’s audio, transcribing with any of the {LOCAL.length} local
+      meetings. Recording your microphone and the call’s audio, transcribing with any of the {LOCAL_MODEL_COUNT} local
       models, importing files and searching your history are all included. Three things can cost money, all
       optional: cloud transcription models ({formatPrice(CHEAPEST_CLOUD)} to {formatPrice(PRICIEST_CLOUD)} at
-      list price), speaker labels with {DIARIZE_MODEL.name} ({pricePerHour(DIARIZE_MODEL)}), and AI summaries or
+      list price), speaker labels with {SPEAKER_MODEL.name} ({pricePerHour(SPEAKER_MODEL)}), and AI summaries or
       action items, which OpenAI bills per use. You pay the provider on your own API key; VoiceToText never
       charges you.
     </>
@@ -435,7 +436,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
           `${CONVERSATION_PROVIDERS_OR}, on your own key`,
         ],
       },
-      { label: "Speaker labels", cells: [formatPrice(DIARIZE_MODEL), "OpenAI, on your own key"] },
+      { label: "Speaker labels", cells: [formatPrice(SPEAKER_MODEL), "ElevenLabs, on your own key"] },
       {
         label: "Summary, action items, custom prompts",
         cells: ["OpenAI’s token rates, per run", "OpenAI, on your own key (text only)"],
@@ -455,7 +456,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         },
         {
           title: "On-device transcription",
-          body: `${countWord(LOCAL.length)} local models: ${DEFAULT_MODEL.name}, the default, covers ${DEFAULT_MODEL.languagesInApp}, and ${countWord(LOCAL_WHISPER_MODELS.length).toLowerCase()} Whisper sizes cover ${LOCAL_WHISPER_LANGUAGES}. They run on your Mac and work with the network off once downloaded.`,
+          body: `${countWord(LOCAL_MODEL_COUNT)} local models (${countWord(INTEL_LOCAL_MODEL_COUNT).toLowerCase()} on an Intel Mac): ${DEFAULT_MODEL.name}, the default, covers ${DEFAULT_MODEL.languagesInApp}, and the Whisper sizes cover ${LOCAL_WHISPER_LANGUAGES}. They run on your Mac and work with the network off once downloaded.`,
         },
         {
           title: "History and search",
@@ -493,10 +494,11 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
           audio goes directly from your Mac to that provider.
         </>,
         <>
-          <strong>Speaker labels.</strong> Only {DIARIZE_MODEL.name} labels who said what (Speaker 1, Speaker 2
-          and so on), at {pricePerHour(DIARIZE_MODEL)} of audio. You pick it with {APP_LABELS.transcribeAgain} on a
-          saved recording, until OpenAI closes it on February 26, 2027. A 30-minute call costs about{" "}
-          {DIARIZE_HALF_HOUR}. Local models are free but return one transcript without labels.
+          <strong>Speaker labels.</strong> {SPEAKER_MODEL.name} labels who said what (Speaker 1, Speaker 2 and so
+          on), at {pricePerHour(SPEAKER_MODEL)} of audio on your ElevenLabs key, so a 30-minute call costs about{" "}
+          {LABELS_HALF_HOUR}. Choose it for Conversations, or with {APP_LABELS.transcribeAgain} on a saved recording.{" "}
+          {DIARIZE_MODEL.name} ({pricePerHour(DIARIZE_MODEL)}) also works on a saved recording, until OpenAI closes
+          it on {DIARIZE_MODEL_CLOSES}. Local models are free but return one transcript without labels.
         </>,
         <>
           <strong>Summaries, action items and custom prompts.</strong> These run on OpenAI’s {AI_TEXT_MODEL}{" "}
@@ -589,7 +591,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
         },
         {
           title: "Speaker labels are cloud-only",
-          body: `Only ${DIARIZE_MODEL.name} separates speakers, and it sends the audio to OpenAI.`,
+          body: `${SPEAKER_MODEL.name} separates speakers, and it sends the audio to ElevenLabs. Local models don’t.`,
         },
         {
           title: "Calls need a Mac",
@@ -622,7 +624,7 @@ export const freeMeetingRecorderConfig: SeoLandingConfig = {
     },
     {
       question: "How much do speaker labels cost?",
-      answer: `Speaker labels come only from transcribing a saved recording again with ${DIARIZE_MODEL.name}, until OpenAI closes that model on February 26, 2027. It sends the audio to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)} of audio, billed to your OpenAI key. A 30-minute call costs about ${DIARIZE_HALF_HOUR} at that rate. Local models are free but don't label speakers.`,
+      answer: `${pricePerHour(SPEAKER_MODEL)} of audio with ${SPEAKER_MODEL.name}, billed to your ElevenLabs key, so a 30-minute call costs about ${LABELS_HALF_HOUR}. It sends the audio to ElevenLabs. ${DIARIZE_MODEL.name} costs ${pricePerHour(DIARIZE_MODEL)} on your OpenAI key and works on a saved recording until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}. Local models are free but don't label speakers.`,
     },
     {
       question: "What do cloud transcription models cost?",

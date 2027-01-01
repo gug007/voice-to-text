@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CSSProperties } from "react";
 
 import { ExternalLink } from "@/components/ui/external-link";
@@ -29,10 +30,17 @@ export function Faq() {
           </div>
 
           <div className="qa">
-            {faqEntries.map(({ question, answer }, index) => (
+            {faqEntries.map(({ question, answer, link }, index) => (
               <details key={question} open={index === 0}>
                 <summary>{question}</summary>
-                <div className="qa__a">{answer}</div>
+                <div className="qa__a">
+                  {answer}
+                  {link ? (
+                    <p className="qa__more">
+                      <Link className="link" href={link.href}>{link.label} →</Link>
+                    </p>
+                  ) : null}
+                </div>
               </details>
             ))}
           </div>

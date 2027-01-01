@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { ExternalLink } from "@/components/ui/external-link";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { CLOUD_PROVIDERS_OR } from "@/lib/app-facts";
@@ -92,7 +94,7 @@ function LedgerRows({ rows, optIn = false }: { rows: LedgerRow[]; optIn?: boolea
           <span className={s.mark} aria-hidden="true">
             {icon ? <Icon name={icon} size="sm" /> : "×"}
           </span>
-          <span>
+          <span className={s.what}>
             <b>{label}</b> <em>{note}</em>
           </span>{" "}
           <span className={s.tag}>{tag}</span>
@@ -179,7 +181,9 @@ export function Features() {
             public on GitHub
           </ExternalLink>
           , and you can point <code>Little Snitch</code> at the app and watch it stay quiet while
-          you dictate with Parakeet, the default model.
+          you dictate with Parakeet, the default model. The{" "}
+          <Link className="link" href="/privacy">privacy policy</Link> lists every connection for both apps and
+          this site.
         </p>
       </div>
     </section>

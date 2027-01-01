@@ -44,6 +44,7 @@ The website emits the following exact event names:
 - `send_to_mac`, with `placement`. Sent when a visitor who is not on a Mac taps **Send to your Mac**
 - `github_outbound`, with `placement` and `link_url`, for links to the GitHub repository
 - `app_store_outbound`, with `placement` and `link_url`, for links to the iPhone app on the App Store
+- `setup_guide_click`, with `placement` and `link_url`. Sent from the **Setup steps** button in the note that appears after a download (`post_download`; added 2027-01-01)
 
 Do not create renamed copies in GA4. Event names are case-sensitive.
 
@@ -60,9 +61,9 @@ Do not create renamed copies in GA4. Event names are case-sensitive.
 
 `github_outbound` placements: `desktop_nav`, `mobile_nav`, `home_hero_release`, `home_download`, `home_download_release`, `privacy`, `everywhere_automation`, `contributors`, `meeting_footer`, `compare_hub_bottom`, `best_dictation_apps_bottom`, each landing page's `<prefix>_bottom`, `iphone_page_requirements` on `/iphone`, and `post_download`.
 
-`post_download` is the **Star** link in the note that appears for about 10 seconds after any `download_click` (added 2026-11-30). The note is shared by every download button, so the originating button is in that session's `download_click` placement, not here.
+`post_download` is the note that appears for about 10 seconds after any `download_click` (added 2026-11-30). With `github_outbound` it is the **Star** button, and with `setup_guide_click` it is **Setup steps**, which opens the guide at its five steps. Until 2027-01-01 the note asked only for a star. Now it says what to do with the download, and **Star** is the quieter second button, so expect fewer `github_outbound` / `post_download` events from that date. The note is shared by every download button, so the originating button is in that session's `download_click` placement, not here.
 
-`app_store_outbound` placements: `home_hero` (the hero's **Get the iPhone app** button, shown only on an iPhone; added 2026-12-24), `home_iphone` (the iPhone section), `home_download`, and `iphone_page_hero` / `iphone_page_bottom` on `/iphone`. The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
+`app_store_outbound` placements: `home_hero` (the hero's **Get the iPhone app** button, shown only on an iPhone; added 2026-12-24), `home_iphone` (the iPhone section), `home_download`, `mobile_nav` and `mobile_sticky` (the phone menu and the bottom bar on the Mac pages, shown only on an iPhone; added 2027-01-01), and `iphone_page_hero` / `iphone_page_sticky` / `iphone_page_bottom` on `/iphone` (`iphone_page_sticky` is the bottom bar there, on every phone; added 2027-01-01). The site-wide Smart App Banner in Safari on iPhone links to the App Store directly and sends no event.
 
 `home_hero_trust` ran from 2026-12-01 to 2026-12-24. It was the hero's "Also on iPhone" item, which opened the App Store on an iPhone. The hero button replaced it, and the item now jumps to the iPhone section for everyone. Compare `home_hero` with it across that date.
 
@@ -72,7 +73,9 @@ A `.dmg` can't be installed on a phone, a PC or an iPad. The shared download but
 
 The home hero is different on an iPhone (since 2026-12-24): **Get the iPhone app** comes first, and `send_to_mac` with `home_hero` is the second button, **Send the Mac app to your Mac**. Expect `send_to_mac` / `home_hero` to fall from that date without any change in interest. An inline script marks `<html data-device="iphone">` before first paint and CSS picks the buttons, so nothing swaps after load.
 
-The button opens the system share sheet with the home page URL. Where sharing isn't available, it copies the URL to the clipboard and announces "Link copied — open it on your Mac".
+Since 2027-01-01 the phone menu and the bottom bar also offer **Get the iPhone app** on an iPhone, in place of **Send to your Mac**. Expect `send_to_mac` with `mobile_nav` and `mobile_sticky` to fall from that date, and to come from Android phones only.
+
+The button opens the system share sheet with the home page URL. Where sharing isn't available, it copies the URL to the clipboard and announces "Copied. Open it on your Mac". If the browser doesn't allow that either, the button reads "On your Mac: voicetotext.cc".
 
 The event carries the same `placement` values as `download_click` (for example `home_hero` or `mobile_sticky`). You can therefore compare the two events per placement. `send_to_mac` counts an intent to install later, not a download, so keep it a regular event. Do not mark it as a key event or add it to download totals.
 

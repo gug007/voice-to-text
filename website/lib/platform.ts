@@ -21,3 +21,8 @@ function canInstallHere(): boolean {
 export function useCanInstallHere(): boolean {
   return useSyncExternalStore(subscribe, canInstallHere, () => true);
 }
+
+/** An iPhone can install the iPhone app, which an iPad or an Android phone can't. The server answer is no. */
+export function useIsIPhone(): boolean {
+  return useSyncExternalStore(subscribe, () => /iPhone/.test(navigator.userAgent), () => false);
+}

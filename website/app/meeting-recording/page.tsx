@@ -19,6 +19,8 @@ import { AUTHOR_URL, RELEASES_URL } from "@/lib/constants";
 import { formatDisplayDate } from "@/lib/pages";
 import {
   CONVERSATION_PROVIDERS_OR,
+  DIARIZE_MODEL,
+  DIARIZE_MODEL_CLOSES,
   INDEXABLE_ROBOTS,
   MEETING_PATH,
   MEETING_PUBLISHED,
@@ -29,7 +31,9 @@ import {
   meetingFaqPageJsonLd,
   meetingPageJsonLd,
   personJsonLd,
+  pricePerHour,
   REGENERATE_MODEL_COUNT,
+  SPEAKER_MODEL,
 } from "@/lib/seo";
 
 import styles from "./meeting.module.css";
@@ -95,7 +99,7 @@ const STEPS: Step[] = [
       <p>
         Conversations has its own <strong>Transcription model</strong> setting. The default, “Same as
         dictation”, uses your dictation model, which is on-device Parakeet on a fresh install. You set
-        this once; speaker labels are added later, to a saved recording.
+        this once. To see who said what, choose {SPEAKER_MODEL.name} here; it needs your ElevenLabs key.
       </p>
     ),
   },
@@ -149,8 +153,9 @@ const STEPS: Step[] = [
     body: (
       <p>
         The recording lands in Conversations and History with its audio and transcript. Play it back, copy
-        the transcript, or open its ⋯ menu for a summary and action items. For speaker labels,
-        choose {APP_LABELS.transcribeAgain} there and pick GPT-4o Transcribe Diarize, then name the speakers.
+        the transcript, or open its ⋯ menu for a summary and action items. If it has
+        no speaker labels, choose {APP_LABELS.transcribeAgain} there and pick {SPEAKER_MODEL.name}, then name the
+        speakers.
       </p>
     ),
   },
@@ -196,7 +201,7 @@ const CAPABILITIES: Capability[] = [
   {
     icon: "bolt",
     title: "Long calls, in parts",
-    body: "Recordings over 12 minutes are transcribed in parts of about 10 minutes, each cut at the quietest nearby moment to avoid splitting a word. With a local model, memory use stays flat however long the call ran.",
+    body: `Recordings over 12 minutes are transcribed in parts of about 10 minutes, each cut at the quietest nearby moment to avoid splitting a word. With a local model, memory use stays flat however long the call ran. Only ${SPEAKER_MODEL.name} gets the whole recording at once.`,
   },
   {
     icon: "agent",
@@ -216,12 +221,12 @@ const PRIVACY_BULLETS = [
 
 const SPEAKER_WORKFLOW = [
   {
-    title: "Choose the diarizing model",
-    body: `Add your OpenAI API key in Settings → Models. Then choose ${APP_LABELS.transcribeAgain} in a saved recording’s ⋯ menu and pick GPT-4o Transcribe Diarize. The audio is sent to OpenAI, at a list price of $0.36 per hour billed to your key. OpenAI closes this model on February 26, 2027, and speaker labels end with it.`,
+    title: "Choose a model that labels speakers",
+    body: `Add your ElevenLabs API key in Settings → Models and choose ${SPEAKER_MODEL.name} for Conversations; every new recording then comes back with labels. For a saved one, choose ${APP_LABELS.transcribeAgain} in its ⋯ menu. The audio is sent to ElevenLabs, at a list price of ${pricePerHour(SPEAKER_MODEL)} billed to your key. ${DIARIZE_MODEL.name} (${pricePerHour(DIARIZE_MODEL)}, OpenAI key) also labels a saved recording, until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}.`,
   },
   {
     title: "See who said what",
-    body: "The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on, instead of paragraphs that don’t say who is talking. Turns carry no timestamps. Recordings over 12 minutes are sent in parts, and only the first four speakers are carried from part to part, so anyone else may get a new number in a later part. Give both labels the same name to merge them.",
+    body: `The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on, instead of paragraphs that don’t say who is talking. Turns carry no timestamps. ${SPEAKER_MODEL.name} gets the whole recording at once, so the numbers hold from start to finish. ${DIARIZE_MODEL.name} gets a long one in parts and carries only the first four speakers across them.`,
   },
   {
     title: "Replace labels with names",
@@ -472,8 +477,8 @@ export default function MeetingRecordingPage() {
                   ))}
                 </ul>
                 <figcaption className="ai__transcript-caption">
-                  <strong>Optional speaker-separated transcript.</strong> GPT-4o Transcribe Diarize sends audio
-                  directly to OpenAI under your API key; rename the detected speakers in History.
+                  <strong>Optional speaker-separated transcript.</strong> {SPEAKER_MODEL.name} sends audio directly
+                  to ElevenLabs under your API key; rename the detected speakers in History.
                 </figcaption>
               </figure>
             </div>
@@ -488,8 +493,7 @@ export default function MeetingRecordingPage() {
             </h2>
             <p className="section__deck">
               Local Parakeet and Whisper models produce one continuous transcript. When you need to tell
-              speakers apart, the optional GPT-4o Transcribe Diarize model adds labeled turns that you can
-              rename.
+              speakers apart, the optional {SPEAKER_MODEL.name} model adds labeled turns that you can rename.
             </p>
             <div className="guide__choices">
               {SPEAKER_WORKFLOW.map(({ title, body }) => (
@@ -504,8 +508,8 @@ export default function MeetingRecordingPage() {
               <div>
                 <strong>Diarization is cloud-only</strong>
                 <p>
-                  It needs an OpenAI API key and sends the recording directly to OpenAI. Keep a local model
-                  selected when the audio must stay on your Mac.
+                  {SPEAKER_MODEL.name} needs an ElevenLabs API key and sends the recording directly to ElevenLabs. Keep
+                  a local model selected when the audio must stay on your Mac.
                 </p>
               </div>
             </aside>
@@ -596,7 +600,7 @@ export default function MeetingRecordingPage() {
             <h2 id="mr-how-title" className="section__title">
               How to record a meeting on your Mac.
             </h2>
-            <ol className={`how__steps ${styles.steps}`} role="list">
+            <ol className="how__steps" role="list">
               {STEPS.map(({ index, title, body }) => (
                 <li key={index} className="how__step">
                   <span className="how__index" aria-hidden="true">{index}</span>
@@ -607,7 +611,7 @@ export default function MeetingRecordingPage() {
             </ol>
             <p className={styles.sectionNote}>
               Not sure which model to pick? Parakeet covers English and 24 other European languages on your Mac.
-              For other languages, choose a local Whisper model (99 languages) or an OpenAI model.{" "}
+              For other languages, choose a local Whisper model (99 languages) or a cloud model.{" "}
               <Link className="link" href="/whisper-vs-parakeet-mac">Compare Whisper and Parakeet on Mac</Link>.
             </p>
           </div>

@@ -213,13 +213,20 @@
 /* On a phone the picture runs nearly edge to edge. */
 @media (max-width: 640px) {
   .frame { margin-inline: calc(8px - var(--page-gutter)); border-radius: 12px; }
+  /* The whole Mac screen is too small to read here, so the picture moves in on what the
+     chapter is about. The origins are set for the current take (DEMO-TAKE.md). */
+  .video { transition: scale .6s var(--ease-standard), transform-origin .6s var(--ease-standard); }
+  .video[data-view="document"] { scale: 1.8; transform-origin: 11% 0; }
+  .video[data-view="recording"] { scale: 2.2; transform-origin: 50% 100%; }
+  .video[data-view="review"] { scale: 1.6; transform-origin: 50% 100%; }
+  .badge { bottom: 27%; } /* over the recording pill, which the zoom makes wider */
   .bar { grid-template-columns: auto minmax(0, 1fr); gap: 14px; margin-top: 16px; }
   .time { display: none; }
   .caption { margin-top: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .badge, .play, .track, .word { transition: none; }
+  .video, .badge, .play, .track, .word { transition: none; }
 }
 @media (forced-colors: active) {
   .frame, .badge, .play, .track { border: 1px solid CanvasText; }

@@ -34,15 +34,25 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
     "Local mode vs local mode",
   ],
   summaryTitle: "Which one should you try?",
-  summary: (
-    <>
-      Choose Superwhisper when cross-platform availability, its Super Mode formatting, a broad model catalog
-      with cloud options in Pro, and an established commercial product matter. Choose VoiceToText when you want
-      a free Mac app with source on GitHub, no account, a review-before-paste flow, and local meeting and file
-      transcription with optional AI summaries on your own key. Test both with your language and vocabulary;
-      this page does not claim either is more accurate.
-    </>
-  ),
+  summaryChoices: [
+    {
+      title: "Choose VoiceToText if",
+      points: [
+        "you want a free Mac app with its source on GitHub and no account",
+        "you want to review the text before it’s pasted",
+        "you want local meeting and file transcription, with optional AI summaries on your own key",
+      ],
+    },
+    {
+      title: "Choose Superwhisper if",
+      points: [
+        "you also dictate on Windows, iPhone or Android",
+        "you want Super Mode’s formatting, or a broad model catalog with cloud options in Pro",
+        "you prefer an established commercial product",
+      ],
+    },
+  ],
+  summary: "Test both with your language and vocabulary; this page does not claim either is more accurate.",
   disclosure: (
     <>
       This is VoiceToText’s own website, written by its developer. There are no affiliate links or
@@ -58,7 +68,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
       { label: "Platforms", cells: ["Mac (macOS 15+, Apple Silicon or Intel), plus an iPhone app that records and transcribes but doesn’t dictate into other apps", "Mac (macOS 14+), Windows, iOS and Android"] },
       {
         label: "Local transcription",
-        cells: ["Yes: Parakeet and 5 Whisper sizes", "Yes: Whisper on the free tier; Pro adds Parakeet, Cohere and more"],
+        cells: ["Yes: Parakeet and 4 Whisper sizes, 5 on an Intel Mac", "Yes: Whisper on the free tier; Pro adds Parakeet, Cohere and more"],
       },
       { label: "AI formatting", cells: ["Opt-in actions in review, on your OpenAI key", "Super Mode and custom modes, built in"] },
       {
@@ -73,8 +83,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
   sections: [
     {
       id: "superwhisper-case",
-      eyebrow: "The case for Superwhisper",
-      title: "It covers more platforms and more layers of the writing workflow.",
+      title: "Where Superwhisper is better",
       paragraphs: [
         <>
           Superwhisper’s site lists apps for Mac, Windows, iOS and Android. On a Mac it puts text at the cursor
@@ -106,8 +115,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "vtt-case",
-      eyebrow: "The case for VoiceToText",
-      title: "A smaller surface can be a feature when transparency and control come first.",
+      title: "Where VoiceToText is better",
       cards: [
         {
           title: "Free, with source on GitHub",
@@ -116,7 +124,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
         },
         {
           title: "Local by default",
-          body: `Parakeet (25 European languages) and five Whisper sizes (99 languages) run on your Mac after the model download. ${countWord(cloudModels().length)} optional cloud models need your own ${CLOUD_PROVIDERS_OR} key.`,
+          body: `Parakeet (25 European languages) and four Whisper sizes, five on an Intel Mac (99 languages), run on your Mac after the model download. ${countWord(cloudModels().length)} optional cloud models need your own ${CLOUD_PROVIDERS_OR} key.`,
         },
         {
           title: "Review as the core workflow",
@@ -147,8 +155,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "tradeoffs",
-      eyebrow: "Tradeoffs to accept",
-      title: "VoiceToText is not a drop-in copy of the broader product.",
+      title: "What VoiceToText doesn’t do",
       paragraphs: [
         <>
           VoiceToText dictates on macOS 15 or later, on Apple Silicon or Intel Macs. Its iPhone app records and
@@ -181,8 +188,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "other-alternatives",
-      eyebrow: "Other Superwhisper alternatives",
-      title: "Four more Mac dictation apps to consider.",
+      title: "Other Superwhisper alternatives",
       intro: (
         <>
           Each line comes from the app’s own site, checked {SUPERWHISPER_CHECKED}. We haven’t benchmarked any of
@@ -231,8 +237,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "decision",
-      eyebrow: "Choose by priority",
-      title: "Write down the non-negotiable before comparing transcript output.",
+      title: "How to choose",
       cards: [
         {
           title: "Pick Superwhisper for reach",
@@ -281,7 +286,7 @@ export const superwhisperAlternativeConfig: SeoLandingConfig = {
       {
         label: "Local transcription",
         cells: [
-          "Parakeet (25 European languages) and five Whisper sizes (99 languages) run on the Mac after download, even with the network off.",
+          "Parakeet (25 European languages) and four Whisper sizes, five on an Intel Mac (99 languages), run on the Mac after download, even with the network off.",
           "Free tier runs Whisper on the device without internet; Pro adds Parakeet, Cohere and other local models.",
         ],
       },
@@ -470,16 +475,26 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
     "No account needed",
     "Cloud strengths acknowledged",
   ],
-  summaryTitle: "The deciding difference",
-  summary: (
-    <>
-      If audio must be transcribed on the Mac, choose VoiceToText with a local model: Wispr’s privacy page says
-      “Transcription always happens in the cloud.” If you value Flow’s clients for Windows, iPhone and
-      Android, automatic polishing, personalization, Notetaker and managed team controls, its cloud design may
-      be an acceptable trade. In Flow, training use and cloud storage are separate settings, so check both
-      before dictating sensitive material.
-    </>
-  ),
+  summaryTitle: "Which one should you choose?",
+  summaryChoices: [
+    {
+      title: "Choose VoiceToText if",
+      points: [
+        "your audio must be transcribed on the Mac, with a local model. Wispr’s privacy page says “Transcription always happens in the cloud.”",
+        "you want it free, with no account",
+      ],
+    },
+    {
+      title: "Choose Wispr Flow if",
+      points: [
+        "you also dictate on Windows, iPhone or Android",
+        "you want automatic polishing, personalization or Notetaker",
+        "you need managed team controls, and its cloud design is an acceptable trade",
+      ],
+    },
+  ],
+  summary:
+    "In Flow, training use and cloud storage are separate settings, so check both before dictating sensitive material.",
   disclosure: (
     <>
       This is VoiceToText’s own website, written by its developer, so we have a stake in the outcome. There
@@ -526,8 +541,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
   sections: [
     {
       id: "flow-case",
-      eyebrow: "The case for Wispr Flow",
-      title: "A cloud service can coordinate features that a single-device app does not attempt.",
+      title: "Where Wispr Flow is better",
       paragraphs: [
         <>
           Wispr’s documentation lists Flow for Mac, Windows, iPhone and Android. Dictation comes with
@@ -552,8 +566,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "privacy",
-      eyebrow: "Read the controls carefully",
-      title: "Cloud processing, training use, and server storage are three different questions.",
+      title: "What Wispr Flow does with your audio",
       paragraphs: [
         <>
           Wispr’s privacy page says transcription always happens in the cloud “to provide the best speed and
@@ -579,13 +592,12 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "vtt-case",
-      eyebrow: "The case for VoiceToText",
-      title: "Local-first design reduces the number of parties in the audio path.",
+      title: "Where VoiceToText is better",
       cards: [
         {
           title: "On-device transcription",
           body:
-            "Parakeet (25 European languages) and five Whisper sizes (99 languages) run on your Mac after the model download. VoiceToText runs no server, so there is nowhere for it to send your recording.",
+            "Parakeet (25 European languages) and four Whisper sizes, five on an Intel Mac (99 languages), run on your Mac after the model download. VoiceToText runs no server, so there is nowhere for it to send your recording.",
         },
         {
           title: "No account",
@@ -621,8 +633,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "tradeoffs",
-      eyebrow: "What local-first does not give you",
-      title: "Privacy architecture is only one dimension of product fit.",
+      title: "What VoiceToText doesn’t do",
       paragraphs: [
         <>
           VoiceToText dictates on one platform: macOS 15 or later on Apple Silicon or Intel Macs. Its iPhone app records
@@ -637,8 +648,8 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
           HUD.
         </>,
         <>
-          VoiceToText’s speaker labels also come only from a cloud model (GPT-4o Transcribe Diarize), run on a
-          saved recording until OpenAI closes it on February 26, 2027, and names are yours to type, where Flow’s
+          VoiceToText’s speaker labels also come only from a cloud model, ElevenLabs Scribe v3 on your own key, and
+          names are yours to type, where Flow’s
           Notetaker names speakers from calendar and context. VoiceToText costs nothing, but local models use disk space and processing power, and there is no commercial
           support agreement.
         </>,
@@ -646,8 +657,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
     },
     {
       id: "decision",
-      eyebrow: "Choose by policy and workflow",
-      title: "Start with the question your organization can actually answer.",
+      title: "How to choose",
       cards: [
         {
           title: "Must audio stay on-device?",
@@ -728,7 +738,7 @@ export const wisprFlowAlternativeConfig: SeoLandingConfig = {
       {
         label: "Meetings and notes",
         cells: [
-          "Conversations: mic + system audio, file import, speaker labels via a cloud model until February 26, 2027, AI summaries, action items and custom prompts, searchable local history.",
+          "Conversations: mic + system audio, file import, speaker labels via a cloud model on your own key, AI summaries, action items and custom prompts, searchable local history.",
           "Notetaker on Mac and Windows: on-device capture without a visible bot, cloud transcripts with speaker names, summaries, action items and cross-meeting search.",
         ],
       },

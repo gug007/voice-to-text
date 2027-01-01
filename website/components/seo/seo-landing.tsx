@@ -11,6 +11,7 @@ import { StickyCta } from "@/components/sticky-cta";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Icon } from "@/components/ui/icon";
+import { APP_NEEDS } from "@/lib/app-facts";
 import { AUTHOR_URL, REPO_URL, SITE_URL } from "@/lib/constants";
 import { formatDisplayDate, page, pageUrl, type PagePath } from "@/lib/pages";
 import { PERSON_ID, SOFTWARE_ID, WEBSITE_ID, personJsonLd } from "@/lib/seo";
@@ -33,11 +34,22 @@ export type CodeSample = {
   href?: string;
 };
 
+/** One side of the short answer: "Choose VoiceToText if", and the reasons, each finishing that sentence. */
+export type SummaryChoice = {
+  title: string;
+  points: ReactNode[];
+};
+
 export type ContentSection = {
   id: string;
-  eyebrow: string;
+  /** The small label above the heading. Leave it out when the title is already the plain label. */
+  eyebrow?: string;
   title: string;
   intro?: ReactNode;
+  /** A numbered list, for a method with an order. Rendered before the paragraphs. */
+  steps?: ContentCard[];
+  /** Short texts under a heading each, side by side on a wide screen. Rendered before the paragraphs. */
+  topics?: ContentCard[];
   paragraphs?: ReactNode[];
   /** Rendered after the paragraphs, before any cards. */
   code?: CodeSample[];
@@ -63,6 +75,11 @@ export type ComparisonTable = {
   /** Header of the row-label column. Defaults to "Decision point". */
   rowHeader?: string;
   columns: string[];
+  /**
+   * With more than two columns, a phone shows each row as a card. This is the index of the column
+   * that says what the row is for: the card puts it right under the name, without its column label.
+   */
+  leadColumn?: number;
   rows: Array<{
     label: string;
     cells: ReactNode[];
@@ -108,7 +125,9 @@ export type SeoLandingConfig = {
   lead: string;
   heroPoints: string[];
   summaryTitle: string;
-  summary: ReactNode;
+  /** The short answer as lists side by side, one for each product. `summary` is then the line under them. */
+  summaryChoices?: SummaryChoice[];
+  summary?: ReactNode;
   /** Compact table shown right after the short answer, for readers who only want the verdict. */
   atAGlance?: ComparisonTable;
   sections: ContentSection[];
@@ -277,13 +296,13 @@ export function ChapterHeader({
   intro,
 }: {
   id: string;
-  label: string;
+  label?: string;
   title: string;
   intro?: ReactNode;
 }) {
   return (
     <header className={styles.chapterHeader}>
-      <p className={styles.sectionLabel}>{label}</p>
+      {label ? <p className={styles.sectionLabel}>{label}</p> : null}
       <h2 className={styles.sectionTitle} id={`${id}-title`}>{title}</h2>
       {intro ? <div className={styles.sectionIntro}>{intro}</div> : null}
     </header>
@@ -336,6 +355,12 @@ export function RelatedGrid({ related }: { related: readonly RelatedLink[] }) {
   );
 }
 
+/**
+ * On a phone the table gives up its columns (seo-landing.module.css). Two columns become a pair: the
+ * row's label on a line of its own, the two cells side by side under it, the column names pinned at the
+ * top. More than two become cards, where each cell carries its own column name. Changing `display` takes
+ * a table's meaning away from some screen readers, so every part says its role.
+ */
 export function ComparisonTableView({
   table,
   labelledBy,
@@ -346,6 +371,8 @@ export function ComparisonTableView({
   compact?: boolean;
 }) {
   const captionId = `${labelledBy}-caption`;
+  const cols = table.columns.length;
+  const phone = cols <= 2 ? styles.phonePair : styles.phoneCards;
   return (
     <>
       <p className={styles.scrollHint} id={captionId}>
@@ -360,21 +387,31 @@ export function ComparisonTableView({
         aria-describedby={captionId}
       >
         <table
-          className={`${styles.comparisonTable}${compact ? ` ${styles.compactTable}` : ""}`}
-          style={{ "--cols": table.columns.length } as CSSProperties}
+          className={`${styles.comparisonTable} ${phone}${compact ? ` ${styles.compactTable}` : ""}`}
+          // Long answers get the card's full width; the short figures of a wider table go two by two.
+          data-cells={cols > 3 ? "short" : undefined}
+          style={{ "--cols": cols } as CSSProperties}
+          role="table"
         >
           <caption className="sr-only">{table.caption}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{table.rowHeader ?? "Decision point"}</th>
-              {table.columns.map((column) => <th scope="col" key={column}>{column}</th>)}
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{table.rowHeader ?? "Decision point"}</th>
+              {table.columns.map((column) => <th scope="col" role="columnheader" key={column}>{column}</th>)}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {table.rows.map((row) => (
-              <tr key={row.label}>
-                <th scope="row">{row.label}</th>
-                {row.cells.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}
+              <tr role="row" key={row.label}>
+                <th scope="row" role="rowheader">{row.label}</th>
+                {row.cells.map((cell, cellIndex) => (
+                  <td role="cell" data-lead={cellIndex === table.leadColumn || undefined} key={cellIndex}>
+                    {cols > 2 && cellIndex !== table.leadColumn ? (
+                      <span className={styles.cellLabel} aria-hidden="true">{table.columns[cellIndex]}</span>
+                    ) : null}
+                    {cell}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -428,6 +465,19 @@ function MidCtaStrip({ cta, placement }: { cta: MidCta; placement: string }) {
 }
 
 function PageSection({ section, index }: { section: ContentSection; index: number }) {
+  const steps = section.steps?.length ? (
+    <ol className={styles.steps} role="list">
+      {section.steps.map((step, stepIndex) => (
+        <li key={step.title}>
+          <span className={styles.stepNumber} aria-hidden="true">{stepIndex + 1}</span>
+          <div>
+            <h3>{step.title}</h3>
+            <p>{step.body}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  ) : null;
   const paragraphs = section.paragraphs?.length ? (
     <div className={styles.paragraphs}>
       {section.paragraphs.map((paragraph, paragraphIndex) => (
@@ -437,7 +487,7 @@ function PageSection({ section, index }: { section: ContentSection; index: numbe
   ) : null;
   const note = section.note ? <aside className={styles.note}>{section.note}</aside> : null;
   // A prose-only chapter with a note sets the note beside the paragraphs on wide screens.
-  const proseWithNote = Boolean(paragraphs && note && !section.cards?.length);
+  const proseWithNote = Boolean(paragraphs && note && !section.cards?.length && !section.topics?.length);
 
   return (
     <section
@@ -448,13 +498,30 @@ function PageSection({ section, index }: { section: ContentSection; index: numbe
       <div className={`container ${styles.content}`}>
         <ChapterHeader id={section.id} label={section.eyebrow} title={section.title} intro={section.intro} />
 
+        {section.topics?.length ? (
+          <div className={styles.topics}>
+            {section.topics.map((topic) => (
+              <div key={topic.title}>
+                <h3>{topic.title}</h3>
+                <p>{topic.body}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         {proseWithNote ? (
           <div className={styles.prose}>
-            {paragraphs}
+            <div>
+              {steps}
+              {paragraphs}
+            </div>
             {note}
           </div>
         ) : (
-          paragraphs
+          <>
+            {steps}
+            {paragraphs}
+          </>
         )}
 
         {section.code?.length ? (
@@ -500,7 +567,7 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
       {faqPage ? <JsonLd data={faqPage} /> : null}
       <JsonLd data={personJsonLd} />
 
-      <Nav linkPrefix="/" current={config.path} />
+      <Nav linkPrefix="/" current={config.path} parent={config.parent?.path} />
       <main id="main" tabIndex={-1}>
         <article className={styles.article}>
           <header className={styles.hero} id="top" aria-labelledby="page-title">
@@ -520,6 +587,7 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
                   <Icon name="arrow-right" />
                 </a>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
               <Byline path={config.path} />
               {config.disclosure ? (
                 <aside className={styles.disclosure} aria-label="Publisher disclosure">
@@ -536,7 +604,19 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
             <div className={`container ${styles.content}`}>
               <div className={styles.summary}>
                 <h2 id="answer-title">{config.summaryTitle}</h2>
-                <p>{config.summary}</p>
+                {config.summaryChoices?.length ? (
+                  <div className={styles.choices}>
+                    {config.summaryChoices.map((choice) => (
+                      <div key={choice.title}>
+                        <h3>{choice.title}</h3>
+                        <ul role="list">
+                          {choice.points.map((point, pointIndex) => <li key={pointIndex}>{point}</li>)}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {config.summary ? <p>{config.summary}</p> : null}
               </div>
             </div>
           </section>
@@ -641,6 +721,7 @@ export function SeoLandingPage({ config }: { config: SeoLandingConfig }) {
                   <span>Inspect the source</span>
                 </ExternalLink>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
             </div>
           </section>
         </article>

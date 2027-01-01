@@ -1,11 +1,11 @@
 import { HeroStage } from "@/components/hero-stage";
-import { AppStoreButton } from "@/components/ui/app-store-button";
+import { AppStoreButton, GET_IPHONE_APP } from "@/components/ui/app-store-button";
 import { DownloadButton, SendToMacButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
 import { Icon } from "@/components/ui/icon";
 import { WaveBars } from "@/components/ui/wave-bars";
-import { APP_REQUIREMENTS } from "@/lib/app-facts";
+import { APP_NEEDS, APP_REQUIREMENTS } from "@/lib/app-facts";
 import { DEMO_SECONDS } from "@/lib/demo-take";
 import type { LatestRelease } from "@/lib/release";
 
@@ -35,7 +35,7 @@ function HeroCta() {
         </a>
       </div>
       <div className={s.ctaIPhone}>
-        <AppStoreButton placement="home_hero" label="Get the iPhone app" />
+        <AppStoreButton placement="home_hero" label={GET_IPHONE_APP} />
         <SendToMacButton placement="home_hero" variant="ghost" label="Send the Mac app to your Mac" />
         <p className={s.ctaNote}>
           The iPhone app records and transcribes. It doesn’t type into other apps.
@@ -97,6 +97,7 @@ export function Hero({ release }: { release: LatestRelease }) {
             drop in a file to get a transcript, plus optional AI summaries and action items.
           </p>
           <HeroCta />
+          <p className={s.needs}>{APP_NEEDS}</p>
           <p className="hero__release">
             <span>{release.tag}</span>
             <span aria-hidden="true">&middot;</span>

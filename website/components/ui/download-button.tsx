@@ -21,7 +21,9 @@ type DownloadButtonProps = {
 };
 
 const SHARE_URL = `${SITE_URL}/`;
-const COPIED = "Link copied — open it on your Mac";
+/* Both fit the phone bar's button on one line. */
+const COPIED = "Copied. Open it on your Mac";
+const NOT_COPIED = "On your Mac: voicetotext.cc";
 
 function buttonClasses({ variant, size, className }: Pick<DownloadButtonProps, "variant" | "size" | "className">) {
   return ["btn", variant === "ghost" ? "btn--ghost" : "btn--primary", size === "lg" ? "btn--lg" : null, className]
@@ -97,7 +99,7 @@ export function SendToMacButton({
       await navigator.clipboard.writeText(SHARE_URL);
       announce(COPIED);
     } catch {
-      announce("Open voicetotext.cc on your Mac to download");
+      announce(NOT_COPIED);
     }
   };
 

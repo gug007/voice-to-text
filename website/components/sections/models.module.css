@@ -8,7 +8,6 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 44px;
   align-items: start;
-  margin-bottom: 44px;
   padding: 32px 36px;
   border: 1px solid transparent; /* forced colours draw it */
   border-radius: 20px;
@@ -48,6 +47,37 @@
 .facts dd { margin: 0; font-size: 34px; line-height: 1; font-weight: var(--fw-semibold); letter-spacing: -.03em; white-space: nowrap; }
 .facts dt { flex: 1; max-width: 11em; font-size: 14px; line-height: 1.4; color: color-mix(in srgb, var(--on) 78%, transparent); }
 
+/* The lead's languages by name: folded, in the chevron style of chapter one's steps. */
+.languages {
+  margin: 4px 0 36px;
+  padding-inline: 2px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.languages summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 11px;
+  list-style: none;
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.languages summary::-webkit-details-marker { display: none; }
+.languages summary :global(.icon) { width: 14px; height: 14px; transition: transform var(--duration-base) var(--ease-standard); }
+.languages[open] summary :global(.icon) { transform: rotate(180deg); }
+.languages p { max-width: 62em; text-wrap: pretty; }
+.languages p + p { margin-top: 6px; color: var(--text-muted); }
+@media (hover: hover) and (pointer: fine) {
+  .languages summary:hover { text-decoration: underline; text-decoration-color: var(--hairline-3); text-underline-offset: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .languages summary :global(.icon) { transition: none; }
+}
+
 .head, .row {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.05fr) 118px 84px;
@@ -86,7 +116,7 @@
 /* Phones: the reason on its own line, then the model and its two numbers under
    the header's own columns. */
 @media (max-width: 700px) {
-  .lead { margin-bottom: 36px; row-gap: 20px; padding: 24px 22px; border-radius: var(--radius-xl); }
+  .lead { row-gap: 20px; padding: 24px 22px; border-radius: var(--radius-xl); }
   .tags { margin-bottom: -2px; }
   .best { text-wrap: pretty; }
   .facts { flex-direction: column; }

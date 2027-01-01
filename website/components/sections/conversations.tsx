@@ -2,9 +2,9 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
 import { ConversationMockup } from "@/components/ui/conversation-mockup";
-import { APP_LABELS } from "@/lib/app-facts";
+import { APP_LABELS, DIARIZE_MODEL, DIARIZE_MODEL_CLOSES, SPEAKER_MODEL } from "@/lib/app-facts";
 import { MEETING_PATH } from "@/lib/seo";
-import { REGENERATE_MODEL_COUNT } from "@/lib/seo-meeting";
+import { REGENERATE_MODEL_COUNT, priceAnHour } from "@/lib/seo-meeting";
 
 import s from "./conversations.module.css";
 
@@ -41,11 +41,11 @@ const STEPS: Step[] = [
       <>
         On your Mac by default, with its own model setting, so calls can use a different model from dictation.
         Calls over 12 minutes are transcribed in parts of about 10 minutes, each cut at the quietest nearby
-        moment. To see who said what, transcribe the saved recording again with GPT-4o
-        Transcribe Diarize: it labels each speaker, and you rename “Speaker 1” to a real name.
+        moment. To see who said what, choose {SPEAKER_MODEL.name} for Conversations, or transcribe a saved recording
+        again with it: it labels each speaker, and you rename “Speaker 1” to a real name.
       </>
     ),
-    note: "Speaker labels come from that cloud model only: it runs on your OpenAI key, and the audio goes to OpenAI.",
+    note: `Speaker labels need a cloud model. ${SPEAKER_MODEL.name} runs on your ElevenLabs key and costs ${priceAnHour(SPEAKER_MODEL)}; the audio goes to ElevenLabs. ${DIARIZE_MODEL.name} also works until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}.`,
   },
   {
     title: "Summary, action items, or your own prompt.",

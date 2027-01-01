@@ -141,7 +141,7 @@ export function ConversationMockup({ paper = false }: { paper?: boolean }) {
                     <span className={s.typeBadge}>Conversation</span>
                     <span>12:48</span>
                     <span className={s.rowSep} aria-hidden="true">·</span>
-                    <span className={s.rowModel}>GPT-4o Transcribe Diarize</span>
+                    <span className={s.rowModel}>Scribe v3</span>
                   </span>
                 </span>
                 <span className={s.rowTools} aria-hidden="true">

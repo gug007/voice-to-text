@@ -1,6 +1,15 @@
 /* /how-to-use-voice-to-text-on-mac only. Reads the Clear Coat tokens in
    globals.css, so both themes follow without overrides here. */
 
+/* What the Mac app needs, under the download buttons. */
+.needs {
+  margin-bottom: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-body-sm);
+  line-height: var(--lh-caption);
+  text-wrap: balance;
+}
+
 /* Card grids with an even number of cards read better two across. */
 .grid2:global(.guide__choices) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -113,4 +122,37 @@
   background: var(--well);
   color: var(--text-primary);
   overflow-wrap: anywhere;
+}
+
+/* The box components/page-rail.tsx travels in, from the first section it lists to the last. */
+.withRail { position: relative; }
+
+/* The same list, folded under the introduction, where the margin is too narrow for the rail. */
+.contents { max-width: var(--measure); margin-top: var(--space-6); font-size: 15px; }
+.contents summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 10px;
+  list-style: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.contents summary::-webkit-details-marker { display: none; }
+.contents summary :global(.icon) { width: 16px; height: 16px; transition: transform var(--duration-base) var(--ease-standard); }
+.contents[open] summary :global(.icon) { transform: rotate(180deg); }
+.contents ol { border-top: 1px solid var(--border-strong); }
+.contents li { border-bottom: 1px solid var(--border); }
+.contents li a { display: block; padding: 11px 2px; color: var(--text-secondary); }
+@media (hover: hover) and (pointer: fine) {
+  .contents summary:hover { text-decoration: underline; text-decoration-color: var(--hairline-3); text-underline-offset: 3px; }
+  .contents li a:hover { color: var(--text-primary); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .contents summary :global(.icon) { transition: none; }
+}
+@media (min-width: 1340px) {
+  .contents { display: none; }
 }

@@ -12,7 +12,8 @@ export const PERSON_ID = `${SITE_URL}/#creator`;
 export const HOME_PAGE_ID = `${SITE_URL}/#webpage`;
 export const VIDEO_ID = `${SITE_URL}/#product-demo-video`;
 
-export type FaqEntry = { question: string; answer: string };
+/** `link` goes to the page that says more; it is never part of the answer's text. */
+export type FaqEntry = { question: string; answer: string; link?: { label: string; href: string } };
 
 // Next merges metadata shallowly, so a page that sets `robots` replaces the
 // layout's value outright. Every indexable page sets this one object.

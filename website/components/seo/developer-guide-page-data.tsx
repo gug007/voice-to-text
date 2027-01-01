@@ -529,7 +529,7 @@ return trimmedDescription(of: error)`,
     {
       question: "Does ScreenCaptureKit separate the speakers?",
       answer:
-        "No. It gives you the apps’ audio as one stream and the microphone as another, so you can tell your side from everyone else’s if you keep them apart. Telling the remote speakers apart takes a diarization model. VoiceToText mixes both sources into one file and labels speakers only when you transcribe a recording again with an optional cloud model, which OpenAI closes on February 26, 2027.",
+        "No. It gives you the apps’ audio as one stream and the microphone as another, so you can tell your side from everyone else’s if you keep them apart. Telling the remote speakers apart takes a diarization model. VoiceToText mixes both sources into one file and labels speakers only with an optional cloud model, such as ElevenLabs Scribe v3.",
     },
     {
       question: "Can I reuse VoiceToText’s code?",

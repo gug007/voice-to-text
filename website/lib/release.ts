@@ -9,26 +9,32 @@ export type LatestRelease = {
   publishedAt: string;
   /** The release page on GitHub. */
   url: string;
+  /** VoiceToText.dmg's size. */
+  dmgBytes: number;
 };
 
 type GitHubRelease = {
   tag_name?: string;
   published_at?: string | null;
   html_url?: string;
+  assets?: { name?: string; size?: number }[];
   draft?: boolean;
   prerelease?: boolean;
 };
 
 const LATEST_RELEASE_API_URL = `${REPO_URL.replace("https://github.com/", "https://api.github.com/repos/")}/releases/latest`;
 
+const DMG_NAME = "VoiceToText.dmg";
+
 const REVALIDATE_SECONDS = 60 * 60 * 24;
 
 /** Snapshot served when the GitHub API is unreachable or rate-limited at build time. */
 export const FALLBACK_RELEASE: LatestRelease = {
-  tag: "v0.0.57",
-  version: "0.0.57",
-  publishedAt: "2026-09-22",
-  url: `${REPO_URL}/releases/tag/v0.0.57`,
+  tag: "v0.3.26",
+  version: "0.3.26",
+  publishedAt: "2026-12-31",
+  url: `${REPO_URL}/releases/tag/v0.3.26`,
+  dmgBytes: 38_263_338,
 };
 
 function toRelease(raw: GitHubRelease): LatestRelease | null {
@@ -40,6 +46,7 @@ function toRelease(raw: GitHubRelease): LatestRelease | null {
     version: raw.tag_name.replace(/^v/, ""),
     publishedAt,
     url: raw.html_url,
+    dmgBytes: raw.assets?.find((asset) => asset.name === DMG_NAME)?.size || FALLBACK_RELEASE.dmgBytes,
   };
 }
 
@@ -62,3 +69,7 @@ export async function getLatestRelease(): Promise<LatestRelease> {
     return FALLBACK_RELEASE;
   }
 }
+
+/** "38 MB", in the decimal units Finder and Safari show. */
+export const formatDmgSize = (release: Pick<LatestRelease, "dmgBytes">): string =>
+  `${Math.round(release.dmgBytes / 1_000_000)} MB`;

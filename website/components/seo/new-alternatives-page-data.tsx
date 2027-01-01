@@ -5,8 +5,12 @@ import {
   APP_VERSION,
   CLOUD_PROVIDERS_OR,
   cloudModels,
-  localModels,
-  MODEL_CATALOG,
+  DIARIZE_MODEL,
+  DIARIZE_MODEL_CLOSES,
+  INTEL_LOCAL_MODEL_COUNT,
+  LOCAL_MODEL_COUNT,
+  MODEL_COUNT,
+  SPEAKER_MODEL,
 } from "@/lib/app-facts";
 import { formatDisplayDate, page, type PagePath } from "@/lib/pages";
 import { REGENERATE_MODEL_COUNT } from "@/lib/seo-meeting";
@@ -26,8 +30,6 @@ function sourcesChecked(path: PagePath): string {
 
 const GRANOLA_CHECKED = sourcesChecked("/granola-alternative");
 const MACWHISPER_CHECKED = sourcesChecked("/macwhisper-alternative");
-const MODEL_COUNT = MODEL_CATALOG.length;
-const LOCAL_COUNT = localModels().length;
 const CLOUD_COUNT = cloudModels().length;
 
 export const granolaAlternativeConfig: SeoLandingConfig = {
@@ -57,16 +59,26 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
     </>
   ),
   summaryTitle: "Which one fits your meetings?",
-  summary: (
-    <>
-      Choose Granola if you take notes during calls and want them turned into AI-written meeting notes, with
-      calendar-aware prep, templates, shared folders, voice typing and apps for Windows and phones, and you’re
-      fine signing in with Google or Microsoft and having audio go to cloud transcription providers. Choose
-      VoiceToText if you want a free Mac app with no account that makes the transcript on your Mac by default,
-      keeps every recording in a local history, and treats AI summaries as an optional step you run with your
-      own OpenAI key.
-    </>
-  ),
+  summaryChoices: [
+    {
+      title: "Choose VoiceToText if",
+      points: [
+        "you want a free Mac app with no account",
+        "the transcript should be made on your Mac by default",
+        "you want every recording kept in a local history",
+        "AI summaries should be an optional step, run with your own OpenAI key",
+      ],
+    },
+    {
+      title: "Choose Granola if",
+      points: [
+        "you take notes during calls and want them turned into AI-written meeting notes",
+        "you want calendar-aware prep, templates, shared folders and voice typing",
+        "you need apps for Windows and phones",
+        "you’re fine signing in with Google or Microsoft, and with audio going to cloud transcription providers",
+      ],
+    },
+  ],
   atAGlance: {
     caption: `VoiceToText ${APP_VERSION} compared with Granola’s official pages, checked ${GRANOLA_CHECKED}. Plans and features can change.`,
     columns: ["VoiceToText", "Granola"],
@@ -202,9 +214,9 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
           body: (
             <>
               The default model, Parakeet TDT v3, runs on the Mac after a one-time download, so the audio stays
-              there. You can set a separate model just for conversations. Speaker labels come only from
-              GPT-4o Transcribe Diarize, a cloud model you can run on a saved recording with your OpenAI key until
-              OpenAI closes it on February 26, 2027.{" "}
+              there. You can set a separate model just for conversations. Speaker labels need a cloud
+              model: choose {SPEAKER_MODEL.name}, with your ElevenLabs key, for conversations or for one saved
+              recording.{" "}
               <Link href="/offline-speech-to-text-mac">What “offline” covers</Link>.
             </>
           ),
@@ -286,7 +298,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
         {
           title: "Summaries need your OpenAI key",
           body:
-            "There is no built-in or local AI model for summaries. OpenAI bills your account for each run, and speaker labels likewise need an OpenAI cloud model, which closes on February 26, 2027.",
+            "There is no built-in or local AI model for summaries. OpenAI bills your account for each run, and speaker labels likewise need a cloud model on your own key.",
         },
         {
           title: "Mac and iPhone, nothing else",
@@ -358,7 +370,7 @@ export const granolaAlternativeConfig: SeoLandingConfig = {
     {
       question: "Can VoiceToText label who said what?",
       answer:
-        "Only by transcribing a saved recording again with the cloud model GPT-4o Transcribe Diarize, which needs your OpenAI key and sends the audio to OpenAI. OpenAI closes that model on February 26, 2027. It labels Speaker 1, Speaker 2 and so on, and Name Speakers… lets you rename them. Local models produce one unlabeled transcript.",
+        `Yes, with the cloud model ${SPEAKER_MODEL.name}, which needs your ElevenLabs key and sends the audio to ElevenLabs. Choose it for conversations, or transcribe a saved recording again with it. It labels Speaker 1, Speaker 2 and so on, and Name Speakers… lets you rename them. ${DIARIZE_MODEL.name}, on your OpenAI key, also labels a saved recording until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}. Local models produce one unlabeled transcript.`,
     },
     {
       question: "Is there a secure Granola alternative that keeps the audio on my Mac?",
@@ -478,15 +490,24 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
     </>
   ),
   summaryTitle: "Which one should you install?",
-  summary: (
-    <>
-      Choose MacWhisper if your work starts with recorded files: interviews, lectures, podcasts or video that
-      need editing, subtitles, many export formats, batch runs or speaker labels on your Mac. Much of that is
-      in Pro, a one-time purchase. Choose VoiceToText if you mostly talk into apps and want a review step
-      before the text lands, plus free meeting capture with AI summaries on your own OpenAI key. It
-      transcribes one file at a time and exports Markdown or plain text, not subtitles.
-    </>
-  ),
+  summaryChoices: [
+    {
+      title: "Choose VoiceToText if",
+      points: [
+        "you mostly talk into apps and want a review step before the text lands",
+        "you want free meeting capture, with AI summaries on your own OpenAI key",
+      ],
+    },
+    {
+      title: "Choose MacWhisper if",
+      points: [
+        "your work starts with recorded files: interviews, lectures, podcasts or video",
+        "those files need editing, subtitles, many export formats, batch runs or speaker labels on your Mac",
+      ],
+    },
+  ],
+  summary:
+    "Much of MacWhisper’s file work is in Pro, a one-time purchase. VoiceToText transcribes one file at a time and exports Markdown or plain text, not subtitles.",
   atAGlance: {
     caption: `VoiceToText ${APP_VERSION} compared with MacWhisper’s official pages, checked ${MACWHISPER_CHECKED}. Features by tier can change.`,
     columns: ["VoiceToText", "MacWhisper"],
@@ -508,7 +529,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
       {
         label: "Local models",
         cells: [
-          "Parakeet TDT v3 (default) and five Whisper sizes (99 languages).",
+          "Parakeet TDT v3 (default) and four Whisper sizes, five on an Intel Mac (99 languages).",
           "Whisper models, some fully available only in Pro. Pro adds Parakeet v2 and v3, WhisperKit and Qwen3-ASR.",
         ],
       },
@@ -536,7 +557,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
       {
         label: "Speaker labels",
         cells: [
-          "Only on a saved recording, with the cloud model GPT-4o Transcribe Diarize and your OpenAI key, until February 26, 2027.",
+          `Only with a cloud model: ${SPEAKER_MODEL.name}, on your ElevenLabs key.`,
           "Pro: on-device speaker recognition on M-series Macs, or through ElevenLabs and Deepgram.",
         ],
       },
@@ -606,7 +627,8 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
           title: "Everything included, for free",
           body: (
             <>
-              There’s no Pro tier. All {MODEL_COUNT} models are available: {LOCAL_COUNT} run on the Mac, and{" "}
+              There’s no Pro tier. All {MODEL_COUNT} models are available: {LOCAL_MODEL_COUNT} run on the Mac
+              ({INTEL_LOCAL_MODEL_COUNT} on an Intel one), and{" "}
               {CLOUD_COUNT} cloud models work with your own {CLOUD_PROVIDERS_OR} key. Parakeet TDT v3 is the
               default. <Link href="/whisper-vs-parakeet-mac">Whisper vs. Parakeet</Link> explains the local
               choice.
@@ -703,7 +725,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
         {
           title: "Speaker labels need the cloud",
           body:
-            "Only GPT-4o Transcribe Diarize separates speakers. You can run it on a saved recording, using your OpenAI key and sending the audio to OpenAI, until OpenAI closes it on February 26, 2027. Local models return unlabeled text.",
+            `Only a cloud model separates speakers: ${SPEAKER_MODEL.name}, using your ElevenLabs key and sending the audio to ElevenLabs. ${DIARIZE_MODEL.name}, on your OpenAI key, does it for a saved recording until ${DIARIZE_MODEL_CLOSES}. Local models return unlabeled text.`,
         },
         {
           title: "Mac first",
@@ -769,7 +791,7 @@ export const macwhisperAlternativeConfig: SeoLandingConfig = {
     {
       question: "Does VoiceToText use Whisper like MacWhisper?",
       answer:
-        "It includes five local Whisper models, from Tiny to Large v3, but the default is NVIDIA's Parakeet TDT v3. In VoiceToText, local Whisper covers 99 languages, detected automatically; Parakeet covers 25 European languages, and cloud models 90 to 99+.",
+        "It includes four local Whisper models, from Tiny to Large v3 Turbo, and a fifth, Large v3, on Intel Macs. The default is NVIDIA's Parakeet TDT v3. In VoiceToText, local Whisper covers 99 languages, detected automatically; Parakeet covers 25 European languages, and cloud models 90 to 99+.",
     },
     {
       question: "Can VoiceToText transcribe several files at once?",

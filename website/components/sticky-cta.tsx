@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 
+import { AppStoreButton, GET_IPHONE_APP } from "@/components/ui/app-store-button";
 import { DownloadButton } from "@/components/ui/download-button";
+import { useIsIPhone } from "@/lib/platform";
 
 /* The bar is styled entirely by the `.sticky-cta` block in globals.css, which
  * already carries the ≤640px breakpoint, the shown/hidden transition and the
@@ -32,7 +34,9 @@ function readDismissed(): boolean {
   }
 }
 
-export function StickyCta() {
+/** `app`: which app the page is about. On an iPhone the Mac pages offer the iPhone app, as the hero does. */
+export function StickyCta({ app = "mac" }: { app?: "mac" | "iphone" }) {
+  const isIPhone = useIsIPhone();
   const [pastHero, setPastHero] = useState(false);
   const [finalInView, setFinalInView] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -106,12 +110,13 @@ export function StickyCta() {
         role="region"
         inert={!visible}
       >
-        <DownloadButton
-          placement="mobile_sticky"
-          size="md"
-          label="Get it free"
-          className="sticky-cta__btn"
-        />
+        {app === "iphone" ? (
+          <AppStoreButton placement="iphone_page_sticky" size="md" className="sticky-cta__btn" />
+        ) : isIPhone ? (
+          <AppStoreButton placement="mobile_sticky" size="md" label={GET_IPHONE_APP} className="sticky-cta__btn" />
+        ) : (
+          <DownloadButton placement="mobile_sticky" size="md" label="Get it free" className="sticky-cta__btn" />
+        )}
         <button
           type="button"
           className="sticky-cta__close"

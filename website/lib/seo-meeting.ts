@@ -2,8 +2,10 @@ import {
   AI_TEXT_MODEL,
   APP_LABELS,
   DIARIZE_MODEL,
+  DIARIZE_MODEL_CLOSES,
   MICROPHONE_SETTING,
   MODEL_CATALOG,
+  SPEAKER_MODEL,
   type ModelFact,
 } from "./app-facts";
 import { SITE_URL } from "./constants";
@@ -19,7 +21,7 @@ export const MEETING_UPDATED = page(MEETING_PATH).modified;
 
 /* ---------- Facts the meeting pages share ---------- */
 
-export { DIARIZE_MODEL };
+export { DIARIZE_MODEL, DIARIZE_MODEL_CLOSES, SPEAKER_MODEL };
 
 /** Cloud models that can transcribe a conversation or an imported file (live models can't). */
 export const CONVERSATION_CLOUD_MODELS: readonly ModelFact[] = MODEL_CATALOG.filter(
@@ -31,7 +33,7 @@ export const CONVERSATION_CLOUD_BY_PRICE: readonly ModelFact[] = [...CONVERSATIO
   (a, b) => a.pricePerHourUSD - b.pricePerHourUSD,
 );
 
-/** "OpenAI or Groq": where a conversation or an imported file can be sent (serial comma for three or more). */
+/** "ElevenLabs, OpenAI, or Groq": where a conversation or an imported file can be sent (serial comma for three or more). */
 export const CONVERSATION_PROVIDERS_OR = new Intl.ListFormat("en", { style: "long", type: "disjunction" }).format([
   ...new Set(CONVERSATION_CLOUD_MODELS.map((m) => m.provider)),
 ]);
@@ -50,13 +52,19 @@ export const RECORDING_MB_PER_HOUR = Math.round((16_000 * 2 * 3600) / 1_000_000)
 
 /**
  * A saved recording can be transcribed again with every offered model except the live ones, and with
- * the speaker-label model until OpenAI closes it (Settings/RecordingRow.swift, `regenerateModelSections`).
+ * DIARIZE_MODEL until OpenAI closes it (Settings/RecordingRow.swift, `regenerateModelSections`). The
+ * Intel-only model is left out, as in the other counts.
  */
-export const REGENERATE_MODEL_COUNT = [...MODEL_CATALOG, DIARIZE_MODEL].filter((m) => !m.live).length;
+export const REGENERATE_MODEL_COUNT = [...MODEL_CATALOG, DIARIZE_MODEL].filter((m) => !m.live && !m.intelOnly).length;
 
 /** "$0.36 per hour", for prose. */
 export function pricePerHour(model: Pick<ModelFact, "pricePerHourUSD">): string {
   return `$${model.pricePerHourUSD.toFixed(2)} per hour`;
+}
+
+/** "$0.20 an hour", for plainer prose. */
+export function priceAnHour(model: Pick<ModelFact, "pricePerHourUSD">): string {
+  return `$${model.pricePerHourUSD.toFixed(2)} an hour`;
 }
 
 // One array feeds both the visible FAQ on /meeting-recording and the FAQPage
@@ -64,7 +72,7 @@ export function pricePerHour(model: Pick<ModelFact, "pricePerHourUSD">): string 
 export const meetingFaqEntries: FaqEntry[] = [
   {
     question: "Is VoiceToText free? What costs money?",
-    answer: `VoiceToText is free and open source, with no paid tier, account, trial, or per-minute fee. Recording, transcribing with a local model, History, and search cost nothing however much you record. Three optional extras can cost money, billed by the provider to your own API key: cloud transcription models, speaker labels with ${DIARIZE_MODEL.name} (${pricePerHour(DIARIZE_MODEL)} of audio at list price), and AI summaries or action items, which OpenAI bills per use. The same app also does hotkey dictation into any text field.`,
+    answer: `VoiceToText is free and open source, with no paid tier, account, trial, or per-minute fee. Recording, transcribing with a local model, History, and search cost nothing however much you record. Three optional extras can cost money, billed by the provider to your own API key: cloud transcription models, speaker labels with ${SPEAKER_MODEL.name} (${pricePerHour(SPEAKER_MODEL)} of audio at list price), and AI summaries or action items, which OpenAI bills per use. The same app also does hotkey dictation into any text field.`,
   },
   {
     question: "Does it work with Zoom, Google Meet, and Microsoft Teams?",
@@ -88,7 +96,7 @@ export const meetingFaqEntries: FaqEntry[] = [
   },
   {
     question: "Can VoiceToText identify and label different speakers?",
-    answer: `Yes, with the optional cloud model ${DIARIZE_MODEL.name} and your OpenAI API key. Pick it under ${APP_LABELS.transcribeAgain} in a saved recording's ⋯ menu, until OpenAI closes it on February 26, 2027. The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on. Name Speakers… in the recording's ⋯ menu replaces the labels with real names; giving two labels the same name merges their turns. The audio is sent to OpenAI at a list price of ${pricePerHour(DIARIZE_MODEL)}, billed to your key. Local Parakeet and Whisper models do not separate speakers.`,
+    answer: `Yes, with the optional cloud model ${SPEAKER_MODEL.name} and your ElevenLabs API key. Choose it for Conversations in Settings → Models to label every new recording, or pick it under ${APP_LABELS.transcribeAgain} in a saved recording's ⋯ menu. The transcript comes back as turns labeled Speaker 1, Speaker 2, and so on. Name Speakers… in the recording's ⋯ menu replaces the labels with real names; giving two labels the same name merges their turns. The audio is sent to ElevenLabs at a list price of ${pricePerHour(SPEAKER_MODEL)}, billed to your key. With an OpenAI key, ${DIARIZE_MODEL.name} (${pricePerHour(DIARIZE_MODEL)}) does the same for a saved recording until OpenAI closes it on ${DIARIZE_MODEL_CLOSES}. Local Parakeet and Whisper models do not separate speakers.`,
   },
   {
     question: "Can it summarize meetings and pull out action items?",
@@ -132,7 +140,7 @@ export const meetingPageJsonLd = {
   "@id": `${MEETING_URL}#webpage`,
   name: "Record and transcribe meetings on Mac",
   description:
-    "Free, open-source meeting recorder for Mac with no account. Records microphone and system audio together from Zoom, Google Meet, Microsoft Teams, or any call app, with no bot in the call, transcribes on-device by default, and offers optional cloud speaker labels, AI summaries, and action-item checklists using your own OpenAI key.",
+    "Free, open-source meeting recorder for Mac with no account. Records microphone and system audio together from Zoom, Google Meet, Microsoft Teams, or any call app, with no bot in the call, transcribes on-device by default, and offers optional cloud speaker labels, AI summaries, and action-item checklists using your own API keys.",
   url: MEETING_URL,
   datePublished: MEETING_PUBLISHED,
   dateModified: MEETING_UPDATED,

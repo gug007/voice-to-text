@@ -60,14 +60,7 @@
   .transcriptBody { padding: var(--space-5); }
 }
 
-/* ---------- How to record: four steps as a 2 × 2 plate ---------- */
-.steps:global(.how__steps) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-@media (max-width: 800px) {
-  .steps:global(.how__steps) { grid-template-columns: 1fr; }
-}
-
+/* ---------- How to record: the text of a step ---------- */
 .stepBody {
   font-size: 15px;
   line-height: var(--lh-body);

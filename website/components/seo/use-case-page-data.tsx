@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { APP_LABELS, CLOUD_PROVIDERS_OR } from "@/lib/app-facts";
+import { APP_LABELS, CLOUD_PROVIDERS_OR, SPEAKER_MODEL } from "@/lib/app-facts";
 
 import type { SeoLandingConfig } from "./seo-landing";
 
@@ -112,29 +112,42 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
       id: "workflows",
       eyebrow: "Use it beyond a memo",
       title: "One local engine can serve short dictation, files, and long conversations.",
-      paragraphs: [
-        <>
-          For everyday writing, put the cursor in Mail, Notes, a browser, chat, or a code editor. Press the
-          global shortcut (⌥Space by default), speak, stop, review, and paste. The review step is useful when
-          names, numbers or commands must be exact. You can turn review off to paste the moment you stop.
-        </>,
-        <>
-          For existing audio or video, drop one file onto Conversations or choose {APP_LABELS.transcribeFile}. Any format
-          macOS can read works, such as MP3, M4A, WAV, AIFF, FLAC, MP4 or MOV. MKV, WebM and AVI don’t open.
-          VoiceToText extracts the audio, transcribes it with the Conversations transcription model (local by
-          default), and saves the transcript in History with an audio-only copy. The original file stays
-          where it was, and History doesn’t keep the video. This suits confidential interviews or research
-          recordings better than a browser uploader when policy forbids sending recordings to a third party.
-        </>,
-        <>
-          For meetings, VoiceToText records your microphone and the Mac’s system audio together, with no bot
-          joining the call; see <Link href="/meeting-recording">how meeting recording works</Link>. Local
-          models don’t label speakers. Speaker labels come only from the cloud model GPT-4o Transcribe
-          Diarize, which is not an offline option. You pick it when you transcribe a saved recording again, until
-          OpenAI closes it on February 26, 2027. Local transcription keeps the recording on the machine,
-          but consent obligations don’t go away: recording laws and workplace rules vary, so tell
-          participants and follow the rules that apply to the call.
-        </>,
+      topics: [
+        {
+          title: "Dictation",
+          body: (
+            <>
+              For everyday writing, put the cursor in Mail, Notes, a browser, chat, or a code editor. Press the
+              global shortcut (⌥Space by default), speak, stop, review, and paste. The review step is useful when
+              names, numbers or commands must be exact. You can turn review off to paste the moment you stop.
+            </>
+          ),
+        },
+        {
+          title: "Audio and video files",
+          body: (
+            <>
+              Drop one file onto Conversations or choose {APP_LABELS.transcribeFile}. Any format macOS can read works,
+              such as MP3, M4A, WAV, AIFF, FLAC, MP4 or MOV. MKV, WebM and AVI don’t open. VoiceToText extracts the
+              audio, transcribes it with the Conversations transcription model (local by default), and saves the
+              transcript in History with an audio-only copy. The original file stays where it was, and History
+              doesn’t keep the video. This suits confidential interviews or research recordings better than a browser
+              uploader when policy forbids sending recordings to a third party.
+            </>
+          ),
+        },
+        {
+          title: "Meetings",
+          body: (
+            <>
+              VoiceToText records your microphone and the Mac’s system audio together, with no bot joining the call;
+              see <Link href="/meeting-recording">how meeting recording works</Link>. Local models don’t label
+              speakers. Speaker labels need a cloud model, {SPEAKER_MODEL.name}, which is not an offline option. Local
+              transcription keeps the recording on the machine, but consent obligations don’t go away: recording laws
+              and workplace rules vary, so tell participants and follow the rules that apply to the call.
+            </>
+          ),
+        },
       ],
     },
     {
@@ -161,7 +174,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
               set it in {APP_LABELS.languageSetting}. Cloud models also detect the language (OpenAI covers 99+, Groq’s hosted Whisper 99 and ElevenLabs 90+), but
               they are not offline. The{" "}
               <Link href="/whisper-vs-parakeet-mac">Whisper vs. Parakeet guide</Link> compares
-              the six local models.
+              the local models.
             </>
           ),
         },
@@ -252,7 +265,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
     {
       question: "Can I record meetings offline?",
       answer:
-        "Yes, with a local model. Conversations records your microphone and system audio and transcribes the recording on the Mac when you stop, using a local model. Speaker labels are the exception: they need the cloud model GPT-4o Transcribe Diarize, picked when you transcribe the saved recording again, and OpenAI closes it on February 26, 2027.",
+        `Yes, with a local model. Conversations records your microphone and system audio and transcribes the recording on the Mac when you stop, using a local model. Speaker labels are the exception: they need a cloud model, ${SPEAKER_MODEL.name}, which sends the recording to ElevenLabs.`,
     },
   ],
   sources: [
@@ -285,7 +298,7 @@ export const offlineSpeechToTextConfig: SeoLandingConfig = {
     {
       href: "/whisper-vs-parakeet-mac",
       title: "Whisper vs. Parakeet on Mac",
-      description: "Benchmark figures, languages and download sizes for the six local models.",
+      description: "Benchmark figures, languages and download sizes for the local models.",
     },
     {
       href: "/meeting-recording",
@@ -424,18 +437,26 @@ export const codingVoiceToTextConfig: SeoLandingConfig = {
       id: "prompt-pattern",
       eyebrow: "A repeatable pattern",
       title: "Speak prompts in five passes, then review once.",
+      steps: [
+        { title: "Goal", body: "Say what should change: “Add keyboard navigation to the command menu.”" },
+        {
+          title: "Context",
+          body: "The framework, the component, the current behavior, and the files you already inspected.",
+        },
+        {
+          title: "Limits",
+          body: "Preserve public APIs, avoid a new dependency, or keep the feature accessible without JavaScript.",
+        },
+        {
+          title: "Edge cases and checks",
+          body: "Empty states, focus restoration, reduced motion, error handling, and the commands or tests that should pass.",
+        },
+        {
+          title: "What you want back",
+          body: "An implementation, a diagnosis only, or a short plan before any edits.",
+        },
+      ],
       paragraphs: [
-        <>
-          Begin with the goal: “Add keyboard navigation to the command menu.” Follow with the relevant
-          context: framework, component, current behavior, and files you already inspected. Then name the
-          constraints: preserve public APIs, avoid a new dependency, or keep the feature accessible without
-          JavaScript.
-        </>,
-        <>
-          Next, dictate edge cases and acceptance checks. Mention empty states, focus restoration, reduced
-          motion, error handling, and the commands or tests that should pass. End by defining the output you
-          want from the agent: an implementation, a diagnosis only, or a short plan before any edits.
-        </>,
         <>
           You don’t have to say it in one breath. Stop after a pass, and in the review panel press ⌘R
           (Resume) to record the next pass. It is inserted at the caret, so you can also click into the

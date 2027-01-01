@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { DMG_URL, GUIDE_PATH } from "@/lib/constants";
+import { navCurrent } from "@/lib/nav-current";
 import { DownloadButton } from "@/components/ui/download-button";
 import { GitHubStarButton } from "@/components/github-star-button";
 import { MobileNav } from "@/components/mobile-nav";
@@ -42,9 +43,11 @@ type NavProps = {
   linkPrefix?: string;
   /** Current route path; marks the matching nav item with aria-current="page". */
   current?: string;
+  /** Path of the section this page belongs to, e.g. "/compare"; marks its nav item with aria-current="true". */
+  parent?: string;
 };
 
-export function Nav({ linkPrefix = "", current }: NavProps) {
+export function Nav({ linkPrefix = "", current, parent }: NavProps) {
   return (
     <header className="nav" id="nav" data-scrolled="false">
       <div className="wrap nav__in">
@@ -58,7 +61,7 @@ export function Nav({ linkPrefix = "", current }: NavProps) {
             <a key={href} href={`${linkPrefix}${href}`}>{label}</a>
           ))}
           {onBar(ROUTE_LINKS).map(({ href, label }) => (
-            <Link key={href} href={href} aria-current={current === href ? "page" : undefined}>
+            <Link key={href} href={href} aria-current={navCurrent(href, current, parent)}>
               {label}
             </Link>
           ))}
@@ -81,6 +84,7 @@ export function Nav({ linkPrefix = "", current }: NavProps) {
           </nav>
           <MobileNav
             current={current}
+            parent={parent}
             links={HASH_LINKS}
             routes={ROUTE_LINKS}
             linkPrefix={linkPrefix}

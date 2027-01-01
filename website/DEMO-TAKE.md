@@ -57,6 +57,12 @@ are set for the current take, so look at every chapter of a new one: the window'
 top and the review card's bottom should keep the same margin, and the key badge
 must not touch the recording pill.
 
+On a phone (640 px and narrower) the same file zooms in on one part of the clip per
+chapter: the document, the recording pill, the review card, and the document again.
+The `data-view` rules at the end of that file hold each view's `scale` and
+`transform-origin`. Look at all four at 390 px: the whole review card and the pasted
+sentence must be inside the frame.
+
 ## Retime `lib/demo-take.ts`
 
 1. Paste `width`, `height`, `duration` and `speed` from the script's output.

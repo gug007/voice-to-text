@@ -2,10 +2,10 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { APP_REQUIREMENTS, IPHONE_APP } from "@/lib/app-facts";
+import { APP_REQUIREMENTS, IPHONE_APP, defaultModel } from "@/lib/app-facts";
 import { APP_STORE_URL, GUIDE_PATH, RELEASES_URL } from "@/lib/constants";
 import { formatDisplayDate } from "@/lib/pages";
-import type { LatestRelease } from "@/lib/release";
+import { formatDmgSize, type LatestRelease } from "@/lib/release";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
 import { HotkeyCombo } from "@/components/ui/hotkey-combo";
@@ -93,6 +93,11 @@ export function Download({ release }: { release: LatestRelease }) {
           <p className={s.needs}>
             <span>{APP_REQUIREMENTS.os} &middot;</span> <span>{APP_REQUIREMENTS.processor} &middot;</span>{" "}
             <span>no account &middot;</span> <span>updates install when you confirm them.</span>
+          </p>
+          <p className={s.needs}>
+            <span>{formatDmgSize(release)} download &middot;</span>{" "}
+            <span>on first launch the app also fetches</span>{" "}
+            <span>its speech model, about {defaultModel().approxDownloadMB} MB, once.</span>
           </p>
         </div>
 

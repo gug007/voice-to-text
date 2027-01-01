@@ -6,6 +6,7 @@ import { JsonLd } from "@/components/json-ld";
 import { ScrollEffects } from "@/components/scroll-effects";
 import { Footer } from "@/components/sections/footer";
 import { Nav } from "@/components/sections/nav";
+import { PageRail } from "@/components/page-rail";
 import { StickyCta } from "@/components/sticky-cta";
 import { DownloadButton } from "@/components/ui/download-button";
 import { ExternalLink } from "@/components/ui/external-link";
@@ -14,18 +15,20 @@ import { Icon, type IconName } from "@/components/ui/icon";
 import {
   AI_TEXT_MODEL,
   APP_LABELS,
+  APP_NEEDS,
   APP_REQUIREMENTS,
   BUILT_IN_ACTIONS,
   CLOUD_PROVIDERS_AND,
   CLOUD_PROVIDERS_OR,
-  MODEL_CATALOG,
+  INTEL_LOCAL_MODEL_COUNT,
+  LOCAL_MODEL_COUNT,
+  MODEL_COUNT,
   cloudModels,
   defaultModel,
   formatDownloadSize,
   formatPrice,
   formatQuality,
   liveModels,
-  localModels,
   modelById,
 } from "@/lib/app-facts";
 import { AUTHOR_URL, GUIDE_PATH, GUIDE_URL } from "@/lib/constants";
@@ -86,15 +89,14 @@ export const metadata: Metadata = {
 /* Model facts come from lib/app-facts.ts, so the counts and prices here follow
    the app's catalog instead of drifting from it. */
 const DEFAULT_MODEL = defaultModel();
-const LOCAL = localModels();
 const CLOUD = cloudModels();
 const CLOUD_PRICES = CLOUD.map((m) => m.pricePerHourUSD);
 const CHEAPEST_CLOUD = formatPrice({ pricePerHourUSD: Math.min(...CLOUD_PRICES) });
 const PRICIEST_CLOUD = formatPrice({ pricePerHourUSD: Math.max(...CLOUD_PRICES) });
 const LIVE_COUNT = liveModels().length;
 const LIVE_TEXT_COUNT = liveModels().filter((m) => m.showsLiveText).length;
-const LARGE_V3 = modelById("whisper-large-v3");
-const TURBO = modelById("whisper-large-v3-turbo");
+const LARGE_V3 = modelById("whisper-large-v3")!;
+const TURBO = modelById("whisper-large-v3-turbo")!;
 const SMALL = modelById("whisper-small");
 const TINY = modelById("whisper-tiny");
 
@@ -109,6 +111,14 @@ function Key({ glyph, name }: { glyph: string; name: string }) {
     </>
   );
 }
+
+/** Keys pressed together, kept on one line, such as "fn D". */
+function Keys({ children }: { children: ReactNode }) {
+  return <span className="kbd-combo">{children}</span>;
+}
+
+/** The four modifiers, with non-breaking spaces so they and the punctuation around them stay on one line. */
+const MODIFIERS = "⌘\u00a0⌥\u00a0⌃\u00a0⇧";
 
 type ShortcutTable = {
   caption: string;
@@ -128,8 +138,8 @@ const SHORTCUT_TABLES: ShortcutTable[] = [
         action: "Start or stop",
         keys: (
           <>
-            The Microphone key (🎤), if your keyboard has one, or <Key glyph="fn" name="Function or Globe" />
-            <Key glyph="D" name="D" />
+            The Microphone key (🎤), if your keyboard has one, or{" "}
+            <Keys><Key glyph="fn" name="Function or Globe" /> <Key glyph="D" name="D" /></Keys>
           </>
         ),
       },
@@ -141,7 +151,7 @@ const SHORTCUT_TABLES: ShortcutTable[] = [
         keys: (
           <>
             Pick an option in the Shortcut menu, such as pressing <Key glyph="fn" name="Function or Globe" />{" "}
-            twice, or choose Customize and press your own, such as Option-Z
+            twice, or choose Customize and press your own, such as Option‑Z
           </>
         ),
       },
@@ -159,7 +169,12 @@ const SHORTCUT_TABLES: ShortcutTable[] = [
       { action: "Cancel the take", keys: <Key glyph="Esc" name="Escape" /> },
       {
         action: "Change the shortcut",
-        keys: "Settings → Shortcut: any key with ⌘ ⌥ ⌃ or ⇧, F1–F20 on their own, or Right Control alone (it needs Input Monitoring)",
+        keys: (
+          <>
+            Settings → Shortcut: any key with one of {MODIFIERS}, F1–F20 on their own, or Right Control alone (it
+            needs Input Monitoring)
+          </>
+        ),
       },
     ],
   },
@@ -189,7 +204,7 @@ const BUILT_IN_STEPS: GuideStep[] = [
         <dl className={styles.keys}>
           <dt><Key glyph="🎤" name="Microphone key" /></dt>
           <dd>The Microphone key in the top row, if your keyboard has one. Press and release it: holding it activates Siri</dd>
-          <dt><Key glyph="fn" name="Function or Globe" /><Key glyph="D" name="D" /></dt>
+          <dt><Keys><Key glyph="fn" name="Function or Globe" /> <Key glyph="D" name="D" /></Keys></dt>
           <dd>Start or stop dictation, from Apple’s list of Mac keyboard shortcuts</dd>
           <dt>Your shortcut</dt>
           <dd>The one set in Keyboard → Dictation → Shortcut</dd>
@@ -286,13 +301,13 @@ const STEPS: GuideStep[] = [
         <dl className={styles.keys}>
           <dt><Key glyph="Return" name="Return" /></dt>
           <dd>Paste at the cursor</dd>
-          <dt><Key glyph="⇧" name="Shift" /><Key glyph="Return" name="Return" /></dt>
+          <dt><Keys><Key glyph="⇧" name="Shift" /> <Key glyph="Return" name="Return" /></Keys></dt>
           <dd>New line</dd>
           <dt><HotkeyCombo /></dt>
           <dd>Your shortcut again also pastes</dd>
-          <dt><Key glyph="⌘" name="Command" /><Key glyph="R" name="R" /></dt>
+          <dt><Keys><Key glyph="⌘" name="Command" /> <Key glyph="R" name="R" /></Keys></dt>
           <dd>Resume: record another take, inserted at the caret</dd>
-          <dt><Key glyph="⌘1" name="Command 1" />–<Key glyph="⌘9" name="Command 9" /></dt>
+          <dt><Keys><Key glyph="⌘1" name="Command 1" />–<Key glyph="⌘9" name="Command 9" /></Keys></dt>
           <dd>Run an AI action, if you’ve turned any on</dd>
           <dt>Undo button</dt>
           <dd>Appears after an AI action; steps back one action at a time</dd>
@@ -324,7 +339,7 @@ const APP_HELPS: Choice[] = [
   {
     icon: "cloud",
     title: "A choice of models",
-    body: `${countWord(LOCAL.length)} local models work with the network off after one download: Parakeet for 25 European languages and Whisper for 99. ${countWord(CLOUD.length)} optional cloud models use your own key.`,
+    body: `${countWord(LOCAL_MODEL_COUNT)} local models work with the network off after one download: Parakeet for 25 European languages and Whisper for 99. ${countWord(CLOUD.length)} optional cloud models use your own key.`,
   },
   {
     icon: "mic",
@@ -359,8 +374,8 @@ const MODELS: Choice[] = [
   },
   {
     icon: "sparkle",
-    title: "Whisper Large v3 and Turbo",
-    body: `Local Whisper models cover 99 languages and recognize which one you’re speaking. Large v3 has the highest quality score of the local models (${LARGE_V3 ? formatQuality(LARGE_V3) : "8.0"}) but takes longer; Turbo (${TURBO ? formatQuality(TURBO) : "7.5"}) is quicker.`,
+    title: "Whisper Large v3 Turbo",
+    body: `The local model to pick for a language outside Parakeet’s 25: it covers 99 and recognizes which one you’re speaking, with a quality score of ${formatQuality(TURBO)}. Intel Macs also have Whisper Large v3, which scores highest of the local models (${formatQuality(LARGE_V3)}) but takes longer.`,
   },
   {
     icon: "box",
@@ -391,7 +406,7 @@ const CHOICES: Choice[] = [
     title: "Pick a shortcut that suits you",
     body: (
       <>
-        Record any key with at least one modifier (⌘ ⌥ ⌃ ⇧), a function key from F1 to F20 on its own, or Right
+        Record any key with at least one modifier ({MODIFIERS}), a function key from F1 to F20 on its own, or Right
         Control on its own, which needs Input Monitoring. A second, optional Conversation shortcut starts and
         stops meeting recording.
       </>
@@ -461,8 +476,8 @@ const CHOICES: Choice[] = [
     title: "Compare models in the Models pane",
     body: (
       <>
-        The Models pane lists all {MODEL_CATALOG.length} models, {LOCAL.length} on your Mac and {CLOUD.length} in
-        the cloud, with a 1–10 quality score based on published third-party word error rates and the hourly
+        The Models pane lists all {MODEL_COUNT} models, {LOCAL_MODEL_COUNT} on your Mac ({INTEL_LOCAL_MODEL_COUNT} on
+        an Intel one) and {CLOUD.length} in the cloud, with a 1–10 quality score based on published third-party word error rates and the hourly
         price of each cloud model. Filter by On this Mac or Cloud, and sort by accuracy or speed.
       </>
     ),
@@ -496,7 +511,7 @@ const TROUBLESHOOTING: { title: string; body: ReactNode }[] = [
   },
   {
     title: "Transcription is slow or inaccurate",
-    body: "Try Parakeet for local speed, or Whisper Large v3 for the most accurate transcription on your Mac. Speak close to the microphone and cut background noise. VoiceToText records from the microphone chosen in Settings → General → Microphone; “System default” follows the input set in System Settings → Sound.",
+    body: "Try Parakeet for local speed. If a word keeps coming out wrong, try Whisper Large v3 Turbo, or Whisper Large v3 on an Intel Mac. For the fewest mistakes, use a cloud model with your own key: ElevenLabs Scribe v3 has the highest quality score in the app. Speak close to the microphone and cut background noise. VoiceToText records from the microphone chosen in Settings → General → Microphone; “System default” follows the input set in System Settings → Sound.",
   },
   {
     title: "My AirPods switched mid-sentence",
@@ -511,6 +526,19 @@ const TROUBLESHOOTING: { title: string; body: ReactNode }[] = [
     body: "Takes under half a second aren’t transcribed. If the app hears no speech, it stops there so the model can’t invent text, but it keeps the audio: if you did speak, click Transcribe Anyway. Watch the level meter on the recording card: if it barely moves, check which microphone is chosen in Settings → General → Microphone.",
   },
 ];
+
+/* The page's nine sections, in order, by the short name the "On this page" list gives them. */
+const CONTENTS = [
+  { id: "shortcut", label: "The shortcut" },
+  { id: "built-in-dictation", label: "Turn on Mac Dictation" },
+  { id: "when-an-app-helps", label: "When an app helps" },
+  { id: "quick-start", label: "Set up VoiceToText" },
+  { id: "permissions", label: "Permissions" },
+  { id: "models-and-languages", label: "Models and languages" },
+  { id: "choose-your-flow", label: "Make it yours" },
+  { id: "where-it-works", label: "Where it works" },
+  { id: "troubleshooting", label: "Fix common problems" },
+] as const;
 
 export default function VoiceToTextGuidePage() {
   return (
@@ -551,278 +579,299 @@ export default function VoiceToTextGuidePage() {
                   <Icon name="arrow-right" />
                 </Link>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
               <p className="guide__meta">
                 Written by <a className="link" href={AUTHOR_URL} rel="author">Gurgen Abagyan</a>, the
                 developer of VoiceToText · <time dateTime={GUIDE_UPDATED}>Updated {formatDisplayDate(GUIDE_UPDATED)}</time>
               </p>
+              <details className={styles.contents}>
+                <summary>
+                  On this page
+                  <Icon name="chevron-down" />
+                </summary>
+                <nav aria-label="On this page">
+                  <ol role="list">
+                    {CONTENTS.map(({ id, label }) => (
+                      <li key={id}><a href={`#${id}`}>{label}</a></li>
+                    ))}
+                  </ol>
+                </nav>
+              </details>
             </div>
           </header>
 
-          <section className={`section how ${styles.shortcutBand}`} id="shortcut" aria-labelledby="shortcut-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Mac voice to text shortcut</p>
-              <h2 id="shortcut-title" className="section__title">The keyboard shortcut for voice to text on Mac.</h2>
-              <p className="section__deck">
-                With Dictation turned on, press the Microphone key or Fn-D, speak, and press Esc when you’re
-                done. Apple’s guide names no single default shortcut: the Shortcut menu in System Settings →
-                Keyboard → Dictation shows the one your Mac uses and lets you change it. VoiceToText starts and
-                finishes with Option-Space.
-              </p>
-              <div className={styles.shortcutGrid}>
-                {SHORTCUT_TABLES.map(({ caption, rows }) => (
-                  <div key={caption} className={styles.shortcutPlate}>
-                    <table className={styles.shortcuts}>
-                      <caption>{caption}</caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">Action</th>
-                          <th scope="col">Keys</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map(({ action, keys }) => (
-                          <tr key={action}>
-                            <th scope="row">{action}</th>
-                            <td>{keys}</td>
+          <div className={styles.withRail}>
+            <PageRail sections={CONTENTS} />
+
+            <section className={`section how ${styles.shortcutBand}`} id="shortcut" aria-labelledby="shortcut-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Mac voice to text shortcut</p>
+                <h2 id="shortcut-title" className="section__title">The keyboard shortcut for voice to text on Mac.</h2>
+                <p className="section__deck">
+                  With Dictation turned on, press the Microphone key or Fn-D, speak, and press Esc when you’re
+                  done. Apple’s guide names no single default shortcut: the Shortcut menu in System Settings →
+                  Keyboard → Dictation shows the one your Mac uses and lets you change it. VoiceToText starts and
+                  finishes with Option-Space.
+                </p>
+                <div className={styles.shortcutGrid}>
+                  {SHORTCUT_TABLES.map(({ caption, rows }) => (
+                    <div key={caption} className={styles.shortcutPlate}>
+                      <table className={styles.shortcuts}>
+                        <caption>{caption}</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Action</th>
+                            <th scope="col">Keys</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {rows.map(({ action, keys }) => (
+                            <tr key={action}>
+                              <th scope="row">{action}</th>
+                              <td>{keys}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                </div>
+                <p className="guide__context-link">
+                  Using both? Give each its own shortcut so they never compete for the same keys. Step by step:{" "}
+                  <a className="link" href="#built-in-dictation">turn on Mac Dictation</a> or{" "}
+                  <a className="link" href="#quick-start">set up VoiceToText</a>.
+                </p>
+              </div>
+            </section>
+
+            <section className="section guide-section" id="built-in-dictation" aria-labelledby="built-in-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Built into macOS</p>
+                <h2 id="built-in-title" className="section__title">Turn on Mac Dictation and learn the shortcut.</h2>
+                <p className="section__deck">
+                  Every Mac has Dictation built in, so there is nothing to install: you can speak anywhere you can
+                  type. These steps follow Apple’s{" "}
+                  <ExternalLink className="link" href={APPLE_DICTATION_GUIDE}>Mac User Guide</ExternalLink>.
+                </p>
+                <ol className="guide__steps" role="list">
+                  {BUILT_IN_STEPS.map(({ title, body }, index) => (
+                    <li key={index} className="guide__step">
+                      <span className="guide__step-number" aria-hidden="true">{index + 1}</span>
+                      <div>
+                        <h3>{title}</h3>
+                        <div className={styles.stepBody}>{body}</div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <aside className="guide__note" aria-label="Offline dictation">
+                  <Icon name="cloud" size="lg" />
+                  <div>
+                    <strong>Does Mac Dictation work offline?</strong>
+                    <p>
+                      It depends on your language and settings. In System Settings → Keyboard, the text below
+                      Dictation says whether your voice input is processed on your Mac rather than sent to Siri
+                      servers. Apple lists the languages with on-device Dictation on its{" "}
+                      <ExternalLink className="link" href={APPLE_FEATURE_AVAILABILITY}>
+                        macOS Feature Availability
+                      </ExternalLink>{" "}
+                      page, and they may need a one-time download of speech models. Dictation isn’t available in
+                      every language or region.
+                    </p>
                   </div>
-                ))}
+                </aside>
+                <p className="guide__context-link">
+                  To control the whole Mac by voice, with commands like “Click Done”, turn on Voice Control in
+                  System Settings → Accessibility; while it’s on, you dictate through Voice Control instead. Coming
+                  from Dragon? Read{" "}
+                  <Link className="link" href="/dragon-for-mac-alternative">Mac dictation vs Dragon</Link>.
+                </p>
               </div>
-              <p className="guide__context-link">
-                Using both? Give each its own shortcut so they never compete for the same keys. Step by step:{" "}
-                <a className="link" href="#built-in-dictation">turn on Mac Dictation</a> or{" "}
-                <a className="link" href="#quick-start">set up VoiceToText</a>.
-              </p>
-            </div>
-          </section>
+            </section>
 
-          <section className="section guide-section" id="built-in-dictation" aria-labelledby="built-in-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Built into macOS</p>
-              <h2 id="built-in-title" className="section__title">Turn on Mac Dictation and learn the shortcut.</h2>
-              <p className="section__deck">
-                Every Mac has Dictation built in, so there is nothing to install: you can speak anywhere you can
-                type. These steps follow Apple’s{" "}
-                <ExternalLink className="link" href={APPLE_DICTATION_GUIDE}>Mac User Guide</ExternalLink>.
-              </p>
-              <ol className="guide__steps" role="list">
-                {BUILT_IN_STEPS.map(({ title, body }, index) => (
-                  <li key={index} className="guide__step">
-                    <span className="guide__step-number" aria-hidden="true">{index + 1}</span>
-                    <div>
+            <section className="section how" id="when-an-app-helps" aria-labelledby="app-helps-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">When an app helps</p>
+                <h2 id="app-helps-title" className="section__title">
+                  Built-in Dictation covers quick text. An app adds three things.
+                </h2>
+                <p className="section__deck">
+                  Apple’s Dictation is free, starts with a key press, and takes punctuation by voice. VoiceToText is a
+                  free app for the jobs Dictation isn’t built for. It has no voice commands or spoken punctuation, so
+                  keep Dictation for those.
+                </p>
+                <div className="guide__choices">
+                  {APP_HELPS.map(({ icon, title, body }) => (
+                    <article key={title} className="guide__choice">
+                      <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
                       <h3>{title}</h3>
-                      <div className={styles.stepBody}>{body}</div>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-              <aside className="guide__note" aria-label="Offline dictation">
-                <Icon name="cloud" size="lg" />
-                <div>
-                  <strong>Does Mac Dictation work offline?</strong>
-                  <p>
-                    It depends on your language and settings. In System Settings → Keyboard, the text below
-                    Dictation says whether your voice input is processed on your Mac rather than sent to Siri
-                    servers. Apple lists the languages with on-device Dictation on its{" "}
-                    <ExternalLink className="link" href={APPLE_FEATURE_AVAILABILITY}>
-                      macOS Feature Availability
-                    </ExternalLink>{" "}
-                    page, and they may need a one-time download of speech models. Dictation isn’t available in
-                    every language or region.
-                  </p>
+                      <p>{body}</p>
+                    </article>
+                  ))}
                 </div>
-              </aside>
-              <p className="guide__context-link">
-                To control the whole Mac by voice, with commands like “Click Done”, turn on Voice Control in
-                System Settings → Accessibility; while it’s on, you dictate through Voice Control instead. Coming
-                from Dragon? Read{" "}
-                <Link className="link" href="/dragon-for-mac-alternative">Mac dictation vs Dragon</Link>.
-              </p>
-            </div>
-          </section>
-
-          <section className="section how" id="when-an-app-helps" aria-labelledby="app-helps-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">When an app helps</p>
-              <h2 id="app-helps-title" className="section__title">
-                Built-in Dictation covers quick text. An app adds three things.
-              </h2>
-              <p className="section__deck">
-                Apple’s Dictation is free, starts with a key press, and takes punctuation by voice. VoiceToText is a
-                free app for the jobs Dictation isn’t built for. It has no voice commands or spoken punctuation, so
-                keep Dictation for those.
-              </p>
-              <div className="guide__choices">
-                {APP_HELPS.map(({ icon, title, body }) => (
-                  <article key={title} className="guide__choice">
-                    <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
-                    <h3>{title}</h3>
-                    <p>{body}</p>
-                  </article>
-                ))}
+                <p className="guide__context-link">
+                  For the full comparison, read{" "}
+                  <Link className="link" href="/apple-dictation-alternative">Apple Dictation vs VoiceToText</Link>.
+                  To try the app, follow the five steps below.
+                </p>
               </div>
-              <p className="guide__context-link">
-                For the full comparison, read{" "}
-                <Link className="link" href="/apple-dictation-alternative">Apple Dictation vs VoiceToText</Link>.
-                To try the app, follow the five steps below.
-              </p>
-            </div>
-          </section>
+            </section>
 
-          <section className="section guide-section" id="quick-start" aria-labelledby="quick-start-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">VoiceToText setup</p>
-              <h2 id="quick-start-title" className="section__title">Set up VoiceToText in five steps.</h2>
-              <p className="section__deck">
-                VoiceToText works system-wide rather than inside one editor. Once the permissions are granted,
-                the same shortcut works in nearly any app that accepts a paste.
-              </p>
-              <ol className="guide__steps" role="list">
-                {STEPS.map(({ title, body }, index) => (
-                  <li key={index} className="guide__step">
-                    <span className="guide__step-number" aria-hidden="true">{index + 1}</span>
-                    <div>
+            <section className="section guide-section" id="quick-start" aria-labelledby="quick-start-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">VoiceToText setup</p>
+                <h2 id="quick-start-title" className="section__title">Set up VoiceToText in five steps.</h2>
+                <p className="section__deck">
+                  VoiceToText works system-wide rather than inside one editor. Once the permissions are granted,
+                  the same shortcut works in nearly any app that accepts a paste.
+                </p>
+                <ol className="guide__steps" role="list">
+                  {STEPS.map(({ title, body }, index) => (
+                    <li key={index} className="guide__step">
+                      <span className="guide__step-number" aria-hidden="true">{index + 1}</span>
+                      <div>
+                        <h3>{title}</h3>
+                        <div className={styles.stepBody}>{body}</div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <aside className="guide__note" aria-label="System requirements">
+                  <Icon name="bolt" size="lg" />
+                  <div>
+                    <strong>Before you install</strong>
+                    <p>
+                      Current builds require {APP_REQUIREMENTS.os} and an {APP_REQUIREMENTS.processor} Mac.
+                      Keep an internet connection for the first model download; after that the default Parakeet
+                      model works offline, and so does any Whisper model you download. The app checks
+                      GitHub for new versions and asks before installing one.
+                    </p>
+                  </div>
+                </aside>
+              </div>
+            </section>
+
+            <section className="section how" id="permissions" aria-labelledby="permissions-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Mac permissions</p>
+                <h2 id="permissions-title" className="section__title">
+                  Grant only the permissions your shortcut needs.
+                </h2>
+                <p className="section__deck">
+                  The default setup needs Microphone and Accessibility. Input Monitoring is requested only when
+                  you choose Right Control as a standalone shortcut. Recording meetings adds Screen Recording,
+                  which is how macOS shares system audio. The screen itself is recorded only if you choose Screen +
+                  Audio.
+                </p>
+                <div className="guide__choices">
+                  {PERMISSIONS.map(({ icon, title, body }) => (
+                    <article key={title} className="guide__choice">
+                      <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
                       <h3>{title}</h3>
-                      <div className={styles.stepBody}>{body}</div>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-              <aside className="guide__note" aria-label="System requirements">
-                <Icon name="bolt" size="lg" />
-                <div>
-                  <strong>Before you install</strong>
-                  <p>
-                    Current builds require {APP_REQUIREMENTS.os} and an {APP_REQUIREMENTS.processor} Mac.
-                    Keep an internet connection for the first model download; after that the default Parakeet
-                    model works offline, and so does any Whisper model you download. The app checks
-                    GitHub for new versions and asks before installing one.
-                  </p>
+                      <p>{body}</p>
+                    </article>
+                  ))}
                 </div>
-              </aside>
-            </div>
-          </section>
-
-          <section className="section how" id="permissions" aria-labelledby="permissions-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Mac permissions</p>
-              <h2 id="permissions-title" className="section__title">
-                Grant only the permissions your shortcut needs.
-              </h2>
-              <p className="section__deck">
-                The default setup needs Microphone and Accessibility. Input Monitoring is requested only when
-                you choose Right Control as a standalone shortcut. Recording meetings adds Screen Recording,
-                which is how macOS shares system audio. The screen itself is recorded only if you choose Screen +
-                Audio.
-              </p>
-              <div className="guide__choices">
-                {PERMISSIONS.map(({ icon, title, body }) => (
-                  <article key={title} className="guide__choice">
-                    <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
-                    <h3>{title}</h3>
-                    <p>{body}</p>
-                  </article>
-                ))}
               </div>
-            </div>
-          </section>
+            </section>
 
-          <section className="section guide-section" id="models-and-languages" aria-labelledby="models-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Models &amp; languages</p>
-              <h2 id="models-title" className="section__title">
-                Choose an offline speech-to-text model for your language and Mac.
-              </h2>
-              <p className="section__deck">
-                VoiceToText has {spell(LOCAL.length)} local models. Each downloads once, then transcribes on your
-                Mac without sending audio anywhere, even with the network off. Pick
-                a model that covers the language you speak.
-              </p>
-              <div className={`guide__choices ${styles.grid2}`}>
-                {MODELS.map(({ icon, title, body }) => (
-                  <article key={title} className="guide__choice">
-                    <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
-                    <h3>{title}</h3>
-                    <p>{body}</p>
-                  </article>
-                ))}
+            <section className="section guide-section" id="models-and-languages" aria-labelledby="models-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Models &amp; languages</p>
+                <h2 id="models-title" className="section__title">
+                  Choose an offline speech-to-text model for your language and Mac.
+                </h2>
+                <p className="section__deck">
+                  VoiceToText has {spell(LOCAL_MODEL_COUNT)} local models ({spell(INTEL_LOCAL_MODEL_COUNT)} on an Intel Mac). Each downloads once, then transcribes on your
+                  Mac without sending audio anywhere, even with the network off. Pick
+                  a model that covers the language you speak.
+                </p>
+                <div className={`guide__choices ${styles.grid2}`}>
+                  {MODELS.map(({ icon, title, body }) => (
+                    <article key={title} className="guide__choice">
+                      <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
+                      <h3>{title}</h3>
+                      <p>{body}</p>
+                    </article>
+                  ))}
+                </div>
+                <p className="guide__context-link">
+                  Deciding between the two local families? Read{" "}
+                  <Link className="link" href="/whisper-vs-parakeet-mac">Parakeet vs Whisper on Mac</Link>. For a
+                  privacy walkthrough, see how{" "}
+                  <Link className="link" href="/offline-speech-to-text-mac">
+                    offline speech to text works on Mac
+                  </Link>.
+                </p>
               </div>
-              <p className="guide__context-link">
-                Deciding between the two local families? Read{" "}
-                <Link className="link" href="/whisper-vs-parakeet-mac">Parakeet vs Whisper on Mac</Link>. For a
-                privacy walkthrough, see how{" "}
-                <Link className="link" href="/offline-speech-to-text-mac">
-                  offline speech to text works on Mac
-                </Link>.
-              </p>
-            </div>
-          </section>
+            </section>
 
-          <section className="section how" id="choose-your-flow" aria-labelledby="flow-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Make it yours</p>
-              <h2 id="flow-title" className="section__title">Choose the dictation flow that feels natural.</h2>
-              <p className="section__deck">
-                Start with the defaults, then change only what removes friction from your own workflow.
-              </p>
-              <div className={`guide__choices ${styles.grid2}`}>
-                {CHOICES.map(({ icon, title, body }) => (
-                  <article key={title} className={`guide__choice ${styles.card}`}>
-                    <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
-                    <h3>{title}</h3>
-                    <p>{body}</p>
-                  </article>
-                ))}
+            <section className="section how" id="choose-your-flow" aria-labelledby="flow-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Make it yours</p>
+                <h2 id="flow-title" className="section__title">Choose the dictation flow that feels natural.</h2>
+                <p className="section__deck">
+                  Start with the defaults, then change only what removes friction from your own workflow.
+                </p>
+                <div className={`guide__choices ${styles.grid2}`}>
+                  {CHOICES.map(({ icon, title, body }) => (
+                    <article key={title} className={`guide__choice ${styles.card}`}>
+                      <span className="feature-card__icon" aria-hidden="true"><Icon name={icon} size="lg" /></span>
+                      <h3>{title}</h3>
+                      <p>{body}</p>
+                    </article>
+                  ))}
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <section className="section guide-section" id="where-it-works" aria-labelledby="apps-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Use it anywhere</p>
-              <h2 id="apps-title" className="section__title">Dictate into Mail, Notes, Slack, browsers, and coding tools.</h2>
-              <p className="section__deck">
-                The focused text field receives the transcript. That includes documents, chat apps, browser
-                search boxes, terminals, ChatGPT, Claude Code, Cursor, and nearly any native or web app that
-                accepts a paste.
-              </p>
-              <ul className="guide__app-list" role="list" aria-label="Example supported apps">
-                {["Mail", "Notes", "Slack", "Notion", "Google Docs", "ChatGPT", "Cursor", "Terminal"].map((app) => (
-                  <li key={app}>{app}</li>
-                ))}
-              </ul>
-              <p className="guide__context-link">
-                Need longer-form capture? VoiceToText can also{" "}
-                <Link className="link" href="/meeting-recording">record and transcribe meetings on your Mac</Link>.
-              </p>
-            </div>
-          </section>
-
-          <section className="section faq" id="troubleshooting" aria-labelledby="troubleshooting-title">
-            <div className="container guide__container">
-              <p className="section__eyebrow">Troubleshooting</p>
-              <h2 id="troubleshooting-title" className="section__title">Fix common Mac dictation setup problems.</h2>
-              <p className="section__deck">
-                Check permissions and the selected model first; most shortcut, paste, language, and offline
-                issues come from one of those settings.
-              </p>
-              <div className={`guide__troubleshooting ${styles.trouble}`}>
-                {TROUBLESHOOTING.map(({ title, body }) => (
-                  <article key={title}>
-                    <h3>{title}</h3>
-                    <p>{body}</p>
-                  </article>
-                ))}
+            <section className="section guide-section" id="where-it-works" aria-labelledby="apps-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Use it anywhere</p>
+                <h2 id="apps-title" className="section__title">Dictate into Mail, Notes, Slack, browsers, and coding tools.</h2>
+                <p className="section__deck">
+                  The focused text field receives the transcript. That includes documents, chat apps, browser
+                  search boxes, terminals, ChatGPT, Claude Code, Cursor, and nearly any native or web app that
+                  accepts a paste.
+                </p>
+                <ul className="guide__app-list" role="list" aria-label="Example supported apps">
+                  {["Mail", "Notes", "Slack", "Notion", "Google Docs", "ChatGPT", "Cursor", "Terminal"].map((app) => (
+                    <li key={app}>{app}</li>
+                  ))}
+                </ul>
+                <p className="guide__context-link">
+                  Need longer-form capture? VoiceToText can also{" "}
+                  <Link className="link" href="/meeting-recording">record and transcribe meetings on your Mac</Link>.
+                </p>
               </div>
-              <p className="guide__context-link">
-                For model, privacy, and language details, read the{" "}
-                <Link className="link" href="/#faq">complete VoiceToText FAQ</Link>.
-              </p>
-            </div>
-          </section>
+            </section>
+
+            <section className="section faq" id="troubleshooting" aria-labelledby="troubleshooting-title">
+              <div className="container guide__container">
+                <p className="section__eyebrow">Troubleshooting</p>
+                <h2 id="troubleshooting-title" className="section__title">Fix common Mac dictation setup problems.</h2>
+                <p className="section__deck">
+                  Check permissions and the selected model first; most shortcut, paste, language, and offline
+                  issues come from one of those settings.
+                </p>
+                <div className={`faq__list ${styles.trouble}`}>
+                  {TROUBLESHOOTING.map(({ title, body }, index) => (
+                    <details key={title} className="faq-item" open={index === 0}>
+                      <summary className="faq-item__q">
+                        <span>{title}</span>
+                        <Icon name="chevron-down" className="faq-item__chevron" />
+                      </summary>
+                      <div className="faq-item__a">{body}</div>
+                    </details>
+                  ))}
+                </div>
+                <p className="guide__context-link">
+                  For model, privacy, and language details, read the{" "}
+                  <Link className="link" href="/#faq">complete VoiceToText FAQ</Link>.
+                </p>
+              </div>
+            </section>
+          </div>
 
           <section className="section guide-section" id="related-guides" aria-labelledby="related-guides-title">
             <div className="container guide__container">
@@ -897,6 +946,7 @@ export default function VoiceToTextGuidePage() {
                   <Icon name="arrow-right" />
                 </Link>
               </div>
+              <p className={styles.needs}>{APP_NEEDS}</p>
             </div>
           </section>
         </article>

@@ -57,7 +57,7 @@ struct HUDSizeRow: View {
 
 /// A fresh dictation take's recording card. Small and Medium are the live
 /// card's own `HUDCompactRow`; Large is its recording sections in its order
-/// and at its heights — the meter over clock, Cancel and Finish — since the
+/// and at its heights — the meter over Cancel, clock and Finish — since the
 /// live control row is bound to `LiveHUDState`.
 private struct DictationRecordingPreview: View {
     let layout: HUDLayout
@@ -79,9 +79,9 @@ private struct DictationRecordingPreview: View {
                     .frame(height: HUDMetrics.meterHeight)
                     .frame(maxWidth: .infinity)
                 HStack(spacing: Space.s4) {
-                    HUDClock(seconds: Self.elapsedSeconds)
-                    Spacer(minLength: Space.s4)
                     HUDButton(title: "Cancel", hint: HUDKeyHints.escCancel, role: .secondary) {}
+                    Spacer(minLength: Space.s4)
+                    HUDClock(seconds: Self.elapsedSeconds)
                     HUDButton(title: "Finish", hint: HUDKeyHints.finish, role: .primary) {}
                 }
                 .frame(height: HUDMetrics.controlRowHeight)

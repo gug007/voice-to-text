@@ -275,7 +275,7 @@ struct HistoryPane: View {
     private func withDialogsAndBars(_ content: some View, visibleIDs: [UUID]) -> some View {
         content
             .confirmationDialog(
-                "Delete all recordings?",
+                clearAllQuestion.title,
                 isPresented: $confirmingClear,
                 titleVisibility: .visible
             ) {
@@ -283,12 +283,15 @@ struct HistoryPane: View {
                     player.stop()
                     store.clearAll()
                 }
+                if let title = clearAllQuestion.keepingFavoritesTitle {
+                    Button(title, role: .destructive) {
+                        player.stop()
+                        store.clearAll(keepingFavorites: true)
+                    }
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                // Clear All leaves a recording that is still being transcribed.
-                Text(store.inFlightIDs.isEmpty
-                    ? "This permanently removes every saved recording and its transcript from this Mac."
-                    : "This permanently removes every saved recording and its transcript from this Mac, except one still being transcribed.")
+                Text(clearAllQuestion.message)
             }
             .sheet(isPresented: $showsAsk) {
                 HistoryAskSheet(ask: ask, entries: { store.entries }) { id in
@@ -309,6 +312,21 @@ struct HistoryPane: View {
                 UndoDeletionBar(store: store, insightTabs: $insightTabs, expandedID: $expandedID)
                     .padding(.bottom, showsSelectionBar ? selectionBarHeight + Space.s4 : 0)
             }
+    }
+
+    /// Clear All leaves a recording that is still being transcribed.
+    private var clearAllQuestion: ClearAllQuestion {
+        guard confirmingClear else { return ClearAllQuestion() }
+        let leaving = store.entries.filter { !store.inFlightIDs.contains($0.id) }
+        let conversations = leaving.count { $0.source == .meeting }
+        return ClearAllQuestion(
+            dictations: leaving.count - conversations,
+            conversations: conversations,
+            favorites: leaving.count(where: \.isFavorited),
+            transcribing: store.entries.count - leaving.count,
+            size: store.totalDiskUsageBytes > 0 ? store.totalDiskUsageBytes.formattedDiskSize : "",
+            isNarrowed: filter.narrows || isSearching
+        )
     }
 
     /// "12 recordings · 3 MB, saved on this Mac. Audio is kept for the latest
@@ -741,6 +759,9 @@ struct HistoryPane: View {
     /// The row's disclosure, which a row without a transcript doesn't have.
     private func toggleExpanded(_ entry: RecordingHistoryEntry) {
         guard !entry.transcriptIsPlaceholder else { return }
+        if expandedID != entry.id, let passage = HistorySearch.passage(of: entry, query: searchQuery) {
+            insightTabs[entry.id] = passage.tab
+        }
         withAnimation(motion.layout) { expandedID = expandedID == entry.id ? nil : entry.id }
     }
 

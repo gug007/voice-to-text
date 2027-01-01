@@ -26,6 +26,10 @@ struct FirstRunSetupHarness {
         try theInstructionFollowsTheShortcutAndReviewSettings()
         try voiceOverHearsTheShortcutSpelledOut()
         try doneNeedsWordsInTheField()
+        try theTakeWaitsForTheModelAndEndsWithWords()
+        try theModelLeadsTheListWhileItDownloads()
+        try onlyWhatIsStillWrongIsListedAfterTheTake()
+        try theClosingLinesSayOnlyWhatIsTrue()
         print("First-run setup harness passed")
     }
 
@@ -150,5 +154,58 @@ struct FirstRunSetupHarness {
         try expect(!Setup.canFinish(fieldText: ""), "an empty field")
         try expect(!Setup.canFinish(fieldText: " \n\t"), "whitespace is not a take")
         try expect(Setup.canFinish(fieldText: "Testing, one two three."), "a take landed")
+    }
+
+    private static func theTakeWaitsForTheModelAndEndsWithWords() throws {
+        try expect(Setup.takeStage(fieldText: "", modelIsOnItsWay: true) == .gettingModel, "nothing to dictate with yet")
+        try expect(Setup.takeStage(fieldText: "", modelIsOnItsWay: false) == .trying, "ready for a take")
+        try expect(Setup.takeStage(fieldText: "Hello.", modelIsOnItsWay: false) == .finished, "a take landed")
+        // Another model picked in the menu bar after the take, say.
+        try expect(Setup.takeStage(fieldText: "Hello.", modelIsOnItsWay: true) == .finished, "a download doesn't undo it")
+        try expect(Setup.takeTitle(.gettingModel) == "Try your first dictation", "the same step while it waits")
+        try expect(Setup.takeTitle(.trying) == "Try your first dictation", "the step's heading")
+        try expect(Setup.takeTitle(.finished) == "You're set up", "the end of setup")
+    }
+
+    private static func theModelLeadsTheListWhileItDownloads() throws {
+        try expect(
+            Setup.checks(.gettingModel, unresolved: [.model]) == [.model, .microphone, .accessibility, .shortcut],
+            "what everything waits for comes first"
+        )
+        try expect(
+            Setup.checks(.trying, unresolved: []) == [.microphone, .accessibility, .shortcut, .model],
+            "then the order it always had"
+        )
+    }
+
+    private static func onlyWhatIsStillWrongIsListedAfterTheTake() throws {
+        try expect(Setup.checks(.finished, unresolved: []).isEmpty, "nothing is wrong")
+        try expect(
+            Setup.checks(.finished, unresolved: [.model, .accessibility]) == [.accessibility, .model],
+            "what is still broken stays, in the list's order"
+        )
+    }
+
+    private static func theClosingLinesSayOnlyWhatIsTrue() throws {
+        try expect(
+            Setup.closingLines(shortcutWorks: true, showsMenuBarIcon: true, opensAtLogin: true).map(\.text) == [
+                "works in every app",
+                "VoiceToText stays in the menu bar when you close this window",
+                "It opens when you log in. Change that in General.",
+            ],
+            "all three"
+        )
+        try expect(
+            Setup.closingLines(shortcutWorks: true, showsMenuBarIcon: true, opensAtLogin: false) == [.shortcut, .menuBar],
+            "login only when that is on"
+        )
+        try expect(
+            Setup.closingLines(shortcutWorks: false, showsMenuBarIcon: true, opensAtLogin: true) == [.menuBar, .login],
+            "a shortcut that isn't working is not said to work"
+        )
+        try expect(
+            Setup.closingLines(shortcutWorks: true, showsMenuBarIcon: false, opensAtLogin: false) == [.shortcut],
+            "no menu bar icon, nothing to stay in"
+        )
     }
 }

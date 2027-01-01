@@ -37,13 +37,26 @@ nonisolated enum SpeakerRelabeler {
     /// present. Names are trimmed; whitespace-only names are treated as absent.
     static func apply(names: [String: String], to transcript: String) -> String {
         let effective = effectiveNames(names)
-        guard !effective.isEmpty else { return transcript }
+        guard !effective.isEmpty, let blocks = renamed(effective, in: transcript) else { return transcript }
+        return blocks.map(\.line).joined(separator: "\n")
+    }
 
-        enum Block {
-            case labeled(display: String, text: String)
-            case raw(String)
+    private enum Block {
+        case labeled(display: String, text: String)
+        case raw(String)
+
+        var line: String {
+            switch self {
+            case .labeled(let display, let text): return "\(display): \(text)"
+            case .raw(let line): return line
+            }
         }
+    }
 
+    /// The lines of `transcript` under the names in `effective`. Nil when they
+    /// name no present label: reconstruction would equal the input, which is
+    /// kept verbatim rather than risk perturbing whitespace.
+    private static func renamed(_ effective: [String: String], in transcript: String) -> [Block]? {
         var blocks: [Block] = []
         var didRename = false
         for line in transcript.components(separatedBy: "\n") {
@@ -59,17 +72,74 @@ nonisolated enum SpeakerRelabeler {
                 blocks.append(.labeled(display: display, text: parsed.text))
             }
         }
+        return didRename ? blocks : nil
+    }
 
-        // Nothing named a present label: reconstruction would equal the input, so
-        // return it verbatim rather than risk perturbing whitespace.
-        guard didRename else { return transcript }
+    // MARK: - On screen
 
-        return blocks.map { block in
-            switch block {
-            case .labeled(let display, let text): return "\(display): \(text)"
-            case .raw(let line): return line
+    /// A transcript laid out for reading.
+    struct Layout: Equatable, Sendable {
+        let text: String
+        /// Where in `text` each turn's "Kara:" is.
+        let names: [Range<String.Index>]
+    }
+
+    /// `apply(names:to:)`, with an empty line between turns. Only for the
+    /// screen: what is copied and exported stays as `apply` writes it. A
+    /// transcript without labels is left as it is.
+    static func layout(of transcript: String, names: [String: String]) -> Layout {
+        let effective = effectiveNames(names)
+        let blocks = renamed(effective, in: transcript) ?? transcript.components(separatedBy: "\n").map { line in
+            parsePrefixedLine(line).map { .labeled(display: $0.label, text: $0.text) } ?? .raw(line)
+        }
+        var lines: [String] = []
+        var offsets: [Range<Int>] = []
+        var start = 0
+        func add(_ line: String) {
+            lines.append(line)
+            start += line.utf16.count + 1
+        }
+        for block in blocks {
+            if case .labeled(let display, _) = block {
+                if let last = lines.last, !last.allSatisfy(\.isWhitespace) { add("") }
+                offsets.append(start..<(start + display.utf16.count + 1))
             }
-        }.joined(separator: "\n")
+            add(block.line)
+        }
+        let text = lines.joined(separator: "\n")
+        return Layout(text: text, names: offsets.map {
+            String.Index(utf16Offset: $0.lowerBound, in: text)..<String.Index(utf16Offset: $0.upperBound, in: text)
+        })
+    }
+
+    // MARK: - Telling speakers apart
+
+    /// Fewer words than this seldom give a speaker away: "Yes, sure."
+    static let quoteWords = 6
+
+    /// What each label is known by when it has no name yet: the first sentence
+    /// of `quoteWords` or more it said, or its longest when it never says that
+    /// many. A label that says nothing has none.
+    static func quotes(in transcript: String) -> [String: String] {
+        var quotes: [String: (text: String, words: Int)] = [:]
+        for line in transcript.components(separatedBy: "\n") {
+            guard let parsed = parsePrefixedLine(line), (quotes[parsed.label]?.words ?? 0) < quoteWords else { continue }
+            parsed.text.enumerateSubstrings(in: parsed.text.startIndex..., options: .bySentences) { sentence, _, _, stop in
+                guard let sentence = sentence?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                let words = wordCount(of: sentence)
+                guard words > quotes[parsed.label]?.words ?? 0 else { return }
+                quotes[parsed.label] = (sentence, words)
+                stop = words >= quoteWords
+            }
+        }
+        return quotes.mapValues(\.text)
+    }
+
+    /// Counted as the language counts them, so Chinese has words too.
+    private static func wordCount(of text: String) -> Int {
+        var count = 0
+        text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in count += 1 }
+        return count
     }
 
     /// The names that actually rename: each trimmed, whitespace-only ones dropped.

@@ -423,6 +423,12 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
                 reason: modelUnavailableReason
             )
         }
+        // OpenAI's own words put the permission at the end of a long sentence,
+        // which History cuts, like ElevenLabs'.
+        if CloudTranscriptionError.namesMissingPermission(body) {
+            return CloudTranscriptionError.http(http, body: body, reason: "\(service.displayName): this key can't transcribe. "
+                + "Turn on that permission in your \(service.displayName) account, or use another key.")
+        }
         let summary = answer?.message.flatMap { $0.isEmpty ? nil : $0 }
             ?? String(data: body, encoding: .utf8)
             ?? "HTTP \(http.statusCode)"
@@ -492,10 +498,14 @@ actor OpenAITranscriptionEngine: TranscriptionEngine {
         var request = authorizedRequest(url: service.modelsURL, apiKey: apiKey)
         request.timeoutInterval = 15
         do {
-            let (_, response) = try await CloudSession.shared.data(for: request)
+            let (body, response) = try await CloudSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .failed("Test failed: invalid response.")
             }
+            // A key limited to some permissions can be good for transcribing and
+            // not for listing models. If it can't transcribe either, the first
+            // try fails with a message that says so.
+            if CloudTranscriptionError.namesMissingPermission(body) { return .ok }
             switch http.statusCode {
             case 200..<300: return .ok
             case 401: return .rejected

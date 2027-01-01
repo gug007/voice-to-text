@@ -27,6 +27,16 @@ nonisolated enum CloudProvider: String, Sendable, Hashable, CaseIterable {
         }
     }
 
+    /// Where credit is added to the account the key bills, as the provider's
+    /// own documentation links it (January 2027).
+    var billingURL: URL {
+        switch self {
+        case .openAI: return URL(string: "https://platform.openai.com/settings/organization/billing/overview")!
+        case .elevenLabs: return URL(string: "https://elevenlabs.io/app/subscription/api")!
+        case .groq: return URL(string: "https://console.groq.com/settings/billing")!
+        }
+    }
+
     /// Posted by the provider's key store whenever its API key is set,
     /// cleared, or turns up late from the Keychain. The key stores take
     /// their `didChangeNotification` from here, so whatever reacts to a key

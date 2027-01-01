@@ -89,6 +89,12 @@ final class DictationController {
 
     private let recorder = AudioRecorder()
     private var recordStart: Date?
+    /// The microphone the current take records from, once the recorder has
+    /// read its name (`onInputDevice`). Kept until the next take begins, for
+    /// the card to name it when nothing was heard. It often holds a person's
+    /// name, so it goes on the card and nowhere else.
+    @ObservationIgnored
+    private var takeMicrophoneName: String?
     private var elapsedTask: Task<Void, Never>?
     private var transcribingElapsedTask: Task<Void, Never>?
     /// Backstop that forces recovery if the machine wedges in `.transcribing`
@@ -478,50 +484,6 @@ final class DictationController {
     /// Long enough to read one line; there is nothing on it to act on.
     private static let cancelNoticeDuration: Duration = .seconds(3)
 
-    /// Snapshot of the review text taken when the user clicks Resume.
-    /// Splits the text at the caret so the next transcription can be
-    /// spliced into the same position when recording finishes.
-    private struct ResumeContext {
-        let fullText: String
-        let cursorLocation: Int
-        let prefix: String
-        let suffix: String
-
-        init(fullText: String, cursorLocation: Int) {
-            let ns = fullText as NSString
-            let safeCursor = max(0, min(cursorLocation, ns.length))
-            self.fullText = fullText
-            self.cursorLocation = safeCursor
-            self.prefix = ns.substring(to: safeCursor)
-            self.suffix = ns.substring(from: safeCursor)
-        }
-
-        struct Splice {
-            let text: String
-            let caret: Int
-        }
-
-        /// Insert `transcript` at the original caret, adding a single space
-        /// on each side only when neither neighbour already provides
-        /// whitespace. Returns the caret position right after the insertion.
-        func splicing(_ transcript: String) -> Splice {
-            let leading = Self.needsSpace(after: prefix, before: transcript) ? " " : ""
-            let trailing = Self.needsSpace(after: transcript, before: suffix) ? " " : ""
-            let combined = prefix + leading + transcript + trailing + suffix
-            let caret = (prefix as NSString).length
-                + (leading as NSString).length
-                + (transcript as NSString).length
-            return Splice(text: combined, caret: caret)
-        }
-
-        private static func needsSpace(after left: String, before right: String) -> Bool {
-            guard !left.isEmpty, !right.isEmpty else { return false }
-            let leftEndsWhitespace = left.last?.isWhitespace ?? false
-            let rightStartsWhitespace = right.first?.isWhitespace ?? false
-            return !leftEndsWhitespace && !rightStartsWhitespace
-        }
-    }
-
     private init() {
         Task.detached(priority: .utility) {
             await VoiceActivityGate.shared.prewarm()
@@ -594,9 +556,12 @@ final class DictationController {
         }
     }
 
+    /// Both dictation shortcuts: either can be the one that didn't register.
     func retryHotkeyRegistrationIfNeeded() {
-        guard !HotkeyManager.shared.isHealthy else { return }
-        registerCurrentBinding()
+        if !HotkeyManager.shared.isHealthy { registerCurrentBinding() }
+        if HotkeyStore.shared.secondBinding != nil, !HotkeyManager.shared.isSecondDictationRegistered {
+            registerSecondBinding()
+        }
     }
 
     private func registerCurrentBinding() {
@@ -885,12 +850,10 @@ final class DictationController {
             ) {
             case .transcribe:
                 await self.runTranscriptionPipeline(samples: samples)
-            case .failWithSalvagedAudio:
+            case .failWithSalvagedAudio, .failEmpty:
+                // Held for Undo, so it ran for seconds: no stray tap.
                 self.stopTranscribingElapsedTicker()
-                self.enterFailureHUD(message: "Recording too short — try again.", samples: samples)
-            case .failEmpty:
-                self.stopTranscribingElapsedTicker()
-                self.enterFailureHUD(message: "Recording too short — try again.")
+                self.failSilentTake(samples: samples)
             }
         }
     }
@@ -1017,7 +980,7 @@ final class DictationController {
         reviewEdits.userWrote(LiveHUDPanel.shared.currentReviewText)
         let discarded = DiscardedReview(
             text: LiveHUDPanel.shared.currentReviewText,
-            cursorLocation: LiveHUDPanel.shared.currentCursorLocation,
+            selection: LiveHUDPanel.shared.currentSelection,
             banner: LiveHUDState.shared.reviewBanner,
             actionRevertStack: LiveHUDState.shared.actionRevertStack,
             historyIDs: pendingHistoryIDs,
@@ -1046,7 +1009,7 @@ final class DictationController {
     /// state the cancel cleared — so Undo is the cancel never having happened.
     private struct DiscardedReview {
         let text: String
-        let cursorLocation: Int
+        let selection: NSRange
         let banner: String?
         let actionRevertStack: [String]
         /// Takes still in History (and on disk) until the discard is final.
@@ -1107,7 +1070,7 @@ final class DictationController {
         takeHistoryRow = discarded.takeHistoryRow
         enterReview(
             text: discarded.text,
-            cursorLocation: discarded.cursorLocation,
+            selection: discarded.selection,
             banner: discarded.banner,
             bannerRetry: discarded.bannerRetry,
             bannerAction: discarded.bannerAction
@@ -1786,6 +1749,11 @@ final class DictationController {
             recorder.onLevel = { level in
                 LiveHUDPanel.shared.setLevel(level)
             }
+            takeMicrophoneName = nil
+            recorder.onInputDevice = { [weak self] name in
+                self?.takeMicrophoneName = name
+                LiveHUDPanel.shared.setMicrophone(name: name)
+            }
 
             // Live-streaming engines: open the session and pipe audio in as it's
             // captured so partial transcripts show in the HUD while recording.
@@ -1839,6 +1807,7 @@ final class DictationController {
             if let resume = resumeContext {
                 LiveHUDPanel.shared.showResumeRecording(
                     prefix: resume.prefix,
+                    replaced: resume.replaced,
                     suffix: resume.suffix,
                     showsLiveText: streamingEngine != nil,
                     onStop: { [weak self] in Task { await self?.stopAndTranscribe() } },
@@ -2032,20 +2001,25 @@ final class DictationController {
     ) {
         armPreparingWatchdog(startID: startID)
         guard !isResume else { return }
+        // A cloud model has no files to fetch.
+        let wasOnDisk = descriptor.isCloud || ModelRegistry.shared.isOnDisk(descriptor)
         preparingProgressTask?.cancel()
         preparingProgressTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.preparingRevealDelay)
             guard let self, !Task.isCancelled, self.isPreparing(startID) else { return }
 
-            LiveHUDPanel.shared.showPreparing(modelName: descriptor.displayName) { [weak self] in
+            LiveHUDPanel.shared.showPreparing(
+                modelName: descriptor.displayName,
+                isLoading: wasOnDisk
+            ) { [weak self] in
                 self?.cancelPendingRecording()
             }
             self.installPreparingEscMonitor()
             AppLog.dictation.info("Preparing HUD shown for \(descriptor.id)")
 
             while !Task.isCancelled, self.isPreparing(startID) {
-                if case .preparing(let fraction, let message) =
-                    ModelRegistry.shared.readiness(for: descriptor.id) {
+                let readiness = ModelRegistry.shared.readiness(for: descriptor.id)
+                if case .preparing(let fraction, let message) = readiness {
                     // The registry publishes 0.0 the moment preparation starts,
                     // and the phases that report nothing (the CoreML compile
                     // tail) never move it. A bar pinned at 0% is what a wedged
@@ -2053,8 +2027,11 @@ final class DictationController {
                     // unknown and the card runs its indeterminate sweep instead.
                     LiveHUDPanel.shared.setPreparingProgress(
                         fraction: fraction > 0 ? fraction : nil,
-                        message: message
+                        message: message,
+                        isLoading: DictationRescue.modelWait(message: message, wasOnDisk: wasOnDisk) == .loading
                     )
+                } else if readiness.isInstalled {
+                    LiveHUDPanel.shared.setPreparingLoaded()
                 }
                 try? await Task.sleep(for: Self.preparingProgressInterval)
             }
@@ -2434,14 +2411,14 @@ final class DictationController {
             )
             enterReview(
                 text: LiveHUDPanel.shared.currentReviewText,
-                cursorLocation: LiveHUDPanel.shared.currentCursorLocation,
+                selection: LiveHUDPanel.shared.currentSelection,
                 banner: Self.reviewFailureBanner(note, savedToHistory: saved),
                 bannerRetry: { [weak self] in self?.retryFailedResumeTranscription() }
             )
 
         // A take cancelled into "Recording discarded · Undo" whose cancelled
         // stop lost the race: its hold would come back empty, and Undo would
-        // say "Recording too short" about minutes of speech.
+        // say "No speech detected" about minutes of speech.
         case .idle:
             guard let held = discardedRecording, held.takeRunID == (take ?? takeRunID) else {
                 AppLog.dictation.warning("Dropped \(samples.count) late samples; the take had already moved on")
@@ -2488,6 +2465,7 @@ final class DictationController {
     private func stopAndTranscribe() async {
         guard state == .recording else { return }
         let takeRunID = self.takeRunID
+        let ranSeconds = recordStart.map { Date().timeIntervalSince($0) } ?? 0
         standaloneModifierEventCoordinator.reset()
         endRecordingPhase()
         let samples = await recorder.flushAndStop()
@@ -2511,14 +2489,63 @@ final class DictationController {
         ) {
         case .transcribe:
             await runTranscriptionPipeline(samples: samples)
-        case .failWithSalvagedAudio:
-            // Handed over even though Retry is withheld, purely so the card
-            // can report how much was captured: telling a user who just spoke
-            // that there is "nothing to review" is a lie.
-            enterFailureHUD(message: "Recording too short — try again.", samples: samples)
-        case .failEmpty:
-            enterFailureHUD(message: "Recording too short — try again.")
+        case .failWithSalvagedAudio, .failEmpty:
+            cancelStreamingSession()
+            if StrayTap.isTap(ranSeconds: ranSeconds) {
+                endStrayTap()
+            } else {
+                failSilentTake(samples: samples)
+            }
         }
+    }
+
+    /// One line says why nothing came of the take and goes by itself, and the
+    /// keyboard stays with the app the user is in. A Resume take has a review
+    /// to go back to, which holds the card, so its banner says it instead.
+    private func endStrayTap() {
+        guard resumeContext == nil else {
+            finishRecordingSession(fallbackTo: .idle, banner: "\(StrayTap.tooShort).")
+            return
+        }
+        pendingReviewBanner = nil
+        pasteTarget = nil
+        state = .idle
+        let store = HotkeyStore.shared
+        let shortcut = (takeModelOverride == nil ? nil : store.secondBinding) ?? store.binding
+        showTransientNotice(
+            StrayTap.notice(mode: store.mode, shortcut: shortcut.displayKeys.joined()),
+            for: Self.cancelNoticeDuration
+        )
+    }
+
+    /// A take that ran for a while and still holds less than half a second of
+    /// audio: its microphone delivered nothing. Handed over even though Retry
+    /// is withheld, so the card can report how much was captured.
+    private func failSilentTake(samples: [Float]) {
+        enterFailureHUD(
+            message: Self.noSpeechMessage,
+            cardMessage: Self.noSpeechMessage(from: takeMicrophoneName),
+            samples: samples.isEmpty ? nil : samples,
+            action: .checkMicrophone
+        )
+    }
+
+    private static let noSpeechMessage = "No speech detected."
+
+    /// Names the microphone, which is the likely cause. For the card alone:
+    /// people name a headset after themselves, so History and Report a Problem
+    /// get `noSpeechMessage`. nil when the name isn't known.
+    private static func noSpeechMessage(from microphone: String?) -> String? {
+        microphone.map { "No speech heard from \($0)." }
+    }
+
+    /// The take's microphone by name, waiting a moment for it when the take
+    /// was over before the recorder had read it.
+    private func resolveTakeMicrophoneName() async -> String? {
+        if takeMicrophoneName == nil {
+            takeMicrophoneName = await recorder.inputDeviceName(timeout: .seconds(1))
+        }
+        return takeMicrophoneName
     }
 
     /// `model` is the one a failure card's button chose — "Transcribe on
@@ -2545,9 +2572,9 @@ final class DictationController {
     /// Retry for a failed Resume take: the review HUD is back up showing the
     /// prior text with a failure banner, and the failed take's audio sits in
     /// `lastFailedSamples`. Rebuilds the splice context from the *current*
-    /// text and caret — the user may have edited while the banner was showing
-    /// — then re-runs the pipeline on the stashed samples, so on success the
-    /// take lands at the caret exactly like a successful Resume would have.
+    /// text and selection — the user may have edited while the banner was
+    /// showing — then re-runs the pipeline on the stashed samples, so on
+    /// success the take lands exactly where a successful Resume would have.
     /// `model` is the one the banner's button chose, as for
     /// `retryTranscription`.
     private func retryFailedResumeTranscription(using model: ModelDescriptor? = nil) {
@@ -2561,7 +2588,7 @@ final class DictationController {
         reviewEdits.userWrote(LiveHUDPanel.shared.currentReviewText)
         resumeContext = ResumeContext(
             fullText: LiveHUDPanel.shared.currentReviewText,
-            cursorLocation: LiveHUDPanel.shared.currentCursorLocation
+            selection: LiveHUDPanel.shared.currentSelection
         )
         removeReviewEscMonitor()
         enterTranscribing()
@@ -2721,6 +2748,8 @@ final class DictationController {
             guard voiced else {
                 AppLog.dictation.notice("Speech gate found no speech in \(samples.count) samples; offering Transcribe Anyway")
                 cancelStreamingSession()
+                let microphone = await resolveTakeMicrophoneName()
+                guard runID == transcriptionRunID else { return }
                 // The gate can be wrong — soft speech, a mic turned down — so
                 // the card keeps the audio and offers to transcribe it anyway
                 // rather than dropping what may be the user's words. Its row
@@ -2729,11 +2758,13 @@ final class DictationController {
                 // of the cap. A "Transcribe Anyway" that then fails is saved
                 // like any failed take.
                 settleUnusableTake(
-                    message: "No speech detected.",
+                    message: Self.noSpeechMessage,
+                    cardMessage: Self.noSpeechMessage(from: microphone),
                     samples: samples,
                     model: recordedModel,
                     retrySkipsSpeechGate: skipSpeechGate,
-                    speechGateRejected: true
+                    speechGateRejected: true,
+                    action: .checkMicrophone
                 )
                 return
             }
@@ -2812,12 +2843,14 @@ final class DictationController {
 
         let rawText: String
         let produceStart = Date()
+        let keySuffix = recordedModel.backend.cloudProvider?.apiKeySuffix
         do {
             rawText = try await produce()
             AppLog.dictation.notice("Transcription produced after \(Date().timeIntervalSince(pipelineStart), format: .fixed(precision: 2))s (inference: \(Date().timeIntervalSince(produceStart), format: .fixed(precision: 2))s)")
             // Before the run fence: a request that worked says the balance
             // isn't empty whether or not anyone is still waiting for its text.
             CloudCreditStatus.shared.noteSuccess(provider: recordedModel.backend.cloudProvider)
+            CloudKeyChecks.shared.noteSuccess(provider: recordedModel.backend.cloudProvider, keySuffix: keySuffix)
         } catch {
             guard runID == transcriptionRunID else { return }
             // Classified so the card can say what would actually help: a
@@ -2833,6 +2866,11 @@ final class DictationController {
             let isRepeatRefusal = CloudCreditStatus.shared.noteFailure(
                 failure,
                 provider: recordedModel.backend.cloudProvider
+            )
+            CloudKeyChecks.shared.noteFailure(
+                (error as? CloudTranscriptionError)?.cause,
+                provider: recordedModel.backend.cloudProvider,
+                keySuffix: keySuffix
             )
             failTranscription(
                 failure,
@@ -2869,8 +2907,8 @@ final class DictationController {
         fileTranscript(processed, samples: samples, model: recordedModel)
         releaseTakeInFlight()
 
-        // Resume always returns to review with the new transcript spliced at
-        // the original caret; otherwise honor the user's review preference —
+        // Resume always returns to review with the new transcript spliced in
+        // where it was started; otherwise honor the user's review preference —
         // unless this take carries a notice the user has to see. A take cut
         // short by a device change produces a perfectly normal-looking
         // transcript, and pasting it straight into their document gives them
@@ -2884,7 +2922,11 @@ final class DictationController {
         if let resume = resumeContext {
             resumeContext = nil
             let spliced = resume.splicing(processed)
-            enterReview(text: spliced.text, cursorLocation: spliced.caret, banner: takeReviewBanner())
+            enterReview(
+                text: spliced.text,
+                selection: NSRange(location: spliced.caret, length: 0),
+                banner: takeReviewBanner()
+            )
         } else if opensReview || pendingReviewBanner != nil {
             enterReview(text: processed, banner: takeReviewBanner())
         } else {
@@ -2980,20 +3022,24 @@ final class DictationController {
     /// told is in History keeps its row, with this as its latest reason.
     private func settleUnusableTake(
         message: String,
+        cardMessage: String? = nil,
         samples: [Float],
         model: ModelDescriptor,
         retrySkipsSpeechGate: Bool,
-        speechGateRejected: Bool
+        speechGateRejected: Bool,
+        action: FailureAction? = nil
     ) {
         reclaimTakeRow()
         switch DictationTakePolicy.disposition(for: .unusable, row: takeRowStage) {
         case .keepFailed:
             failTake(
                 message: message,
+                cardMessage: cardMessage,
                 samples: samples,
                 model: model,
                 retrySkipsSpeechGate: retrySkipsSpeechGate,
-                speechGateRejected: speechGateRejected
+                speechGateRejected: speechGateRejected,
+                action: action
             )
             return
         case .retract:
@@ -3006,10 +3052,12 @@ final class DictationController {
         }
         enterFailureHUD(
             message: message,
+            cardMessage: cardMessage,
             samples: samples,
             canRetry: true,
             retrySkipsSpeechGate: retrySkipsSpeechGate,
-            speechGateRejected: speechGateRejected
+            speechGateRejected: speechGateRejected,
+            action: action
         )
     }
 
@@ -3017,8 +3065,9 @@ final class DictationController {
     /// a card whose buttons fit what went wrong (`DictationTakePolicy
     /// .failureCard`) and whose words say why (`FailureCardCopy`).
     ///
-    /// Out of credit or offline, a model on this Mac leads and Return runs it
-    /// — downloading it on the card first, if it isn't here yet — with Retry
+    /// Out of credit, offline, rate-limited or with the provider in trouble, a
+    /// model on this Mac leads and Return runs it — out of credit, downloading
+    /// it on the card first, if it isn't here yet — with Retry
     /// beside it named for the provider it goes back to; refused again, the
     /// switch to it for dictation takes Retry's place. A refused key gets
     /// Check API Key beside Retry; anything else, Retry alone. A failed
@@ -3033,8 +3082,8 @@ final class DictationController {
         retrySkipsSpeechGate: Bool
     ) {
         // Weighed only for the failures a model on this Mac answers: it walks
-        // the model folders and the input sources. Offline or rate-limited,
-        // only a model already here helps.
+        // the model folders and the input sources. Only out of credit is one
+        // worth downloading; otherwise only a model already here helps.
         var fallback: DictationTakePolicy.LocalFallback?
         let offersDictationSwitch = takeModelOverride == nil
         let replacement = model.retirement.flatMap { ModelCatalog.model(for: $0.replacementID) }
@@ -3238,8 +3287,12 @@ final class DictationController {
     /// ("Transcribe on Mac"). `action` sits beside it when there is one, and
     /// replaces it when not. `resumeBanner` is what a failed Resume take's
     /// review banner says and offers instead, when that differs from the card.
+    /// `cardMessage` is what the card or banner says instead, when that names
+    /// something that must not leave this Mac: `message` is what Report a
+    /// Problem and `state` get.
     private func enterFailureHUD(
         message: String,
+        cardMessage: String? = nil,
         samples: [Float]? = nil,
         canRetry: Bool = false,
         retrySkipsSpeechGate: Bool = false,
@@ -3252,6 +3305,7 @@ final class DictationController {
         onCopy: (@MainActor () -> Void)? = nil
     ) {
         RecentFailures.shared.record(message)
+        let shownMessage = cardMessage ?? message
         // A start that failed before recording began still has its preparing
         // card up (and its Esc route armed); this hands both over.
         endPreparingPhase()
@@ -3269,13 +3323,13 @@ final class DictationController {
             lastFailedSamples = retryAvailable ? samples : nil
             if !retryAvailable { retryModelOverride = nil }
             let banner = resumeBanner ?? ResumeFailureBanner(
-                message: message,
+                message: shownMessage,
                 retry: { [weak self] in self?.retryFailedResumeTranscription() },
                 action: action
             )
             enterReview(
                 text: resume.fullText,
-                cursorLocation: resume.cursorLocation,
+                selection: resume.selection,
                 banner: Self.reviewFailureBanner(banner.message, savedToHistory: savedToHistory),
                 bannerRetry: retryAvailable ? banner.retry : nil,
                 bannerAction: banner.action
@@ -3305,7 +3359,7 @@ final class DictationController {
         }
 
         LiveHUDPanel.shared.showFailure(
-            message: message,
+            message: shownMessage,
             actionTitle: resolvedAction?.title,
             actionIcon: resolvedAction?.icon ?? "arrow.clockwise",
             actionHint: resolvedAction?.hint,
@@ -3350,6 +3404,7 @@ final class DictationController {
     /// one fix away from the same audio working.
     private func failTake(
         message: String,
+        cardMessage: String? = nil,
         samples: [Float],
         model: ModelDescriptor?,
         retrySkipsSpeechGate: Bool = false,
@@ -3364,6 +3419,7 @@ final class DictationController {
         )
         enterFailureHUD(
             message: message,
+            cardMessage: cardMessage,
             samples: samples,
             canRetry: true,
             retrySkipsSpeechGate: retrySkipsSpeechGate,
@@ -3433,6 +3489,14 @@ final class DictationController {
             FailureAction(title: "Open Settings", icon: "gear", hint: nil, run: run)
         }
 
+        /// Settings → General at the Microphone row, to choose another one or
+        /// test it.
+        static var checkMicrophone: FailureAction {
+            FailureAction(title: "Check Microphone", icon: "mic", hint: nil) {
+                WindowOpener.shared.showMicrophone()
+            }
+        }
+
         static func addAPIKey(_ run: @escaping @MainActor () -> Void) -> FailureAction {
             FailureAction(title: "Add API Key", icon: "key.fill", hint: nil, run: run)
         }
@@ -3449,7 +3513,7 @@ final class DictationController {
 
     private func enterReview(
         text: String,
-        cursorLocation: Int? = nil,
+        selection: NSRange? = nil,
         banner: String? = nil,
         bannerRetry: (@MainActor () -> Void)? = nil,
         bannerAction: FailureAction? = nil
@@ -3468,7 +3532,7 @@ final class DictationController {
         state = .reviewing(text: text)
         LiveHUDPanel.shared.showReview(
             text: text,
-            cursorLocation: cursorLocation,
+            selection: selection,
             banner: banner,
             onPaste: { [weak self] in self?.confirmPaste() },
             onCancel: { [weak self] in self?.cancelReview() },
@@ -3559,8 +3623,9 @@ final class DictationController {
 
         AppLog.dictation.info("Running review action: \(action.name) (\(original.count) chars)")
         // A previous action's failure goes, and with it its key action; what
-        // it covered is the notice this one holds.
+        // it covered is the notice this one holds. So does its "no changes".
         restoreNoticeUnderAction()
+        LiveHUDPanel.shared.clearReviewFlash()
         reviewActionGeneration += 1
         let generation = reviewActionGeneration
         noticeUnderAction = ReviewNotice(
@@ -3579,6 +3644,7 @@ final class DictationController {
         hud.runningActionId = action.id
         reviewActionStartedAt = Date()
 
+        let keySuffix = CloudProvider.openAI.apiKeySuffix
         reviewActionTask = Task { @MainActor [weak self] in
             defer {
                 if let self, self.reviewActionGeneration == generation {
@@ -3588,6 +3654,7 @@ final class DictationController {
             }
             do {
                 let transformed = try await ActionRunner.run(instruction: action.prompt, on: original)
+                CloudKeyChecks.shared.noteSuccess(provider: .openAI, keySuffix: keySuffix)
                 guard let self, self.reviewActionGeneration == generation,
                       case .reviewing = self.state else { return }
                 self.restoreNoticeUnderAction()
@@ -3599,8 +3666,11 @@ final class DictationController {
                 }
                 // Unchanged result: applying it would only desync the recorded
                 // caret from the visible one (the editor skips no-op syncs).
-                guard transformed != original else {
+                // What comes back is always trimmed (`ActionRunner.sanitize`),
+                // which is no change the user could see.
+                guard transformed != original.trimmingCharacters(in: .whitespacesAndNewlines) else {
                     AppLog.dictation.info("Review action returned unchanged text: \(action.name)")
+                    LiveHUDPanel.shared.showActionChangedNothing(actionName: action.name)
                     return
                 }
                 self.reviewEdits.userWrote(original)
@@ -3622,6 +3692,11 @@ final class DictationController {
                 guard let self, self.reviewActionGeneration == generation,
                       case .reviewing = self.state else { return }
                 AppLog.dictation.error("Review action failed: \(action.name): \(error.localizedDescription)")
+                CloudKeyChecks.shared.noteFailure(
+                    (error as? ActionRequestError)?.cause,
+                    provider: .openAI,
+                    keySuffix: keySuffix
+                )
                 self.showReviewActionFailure(ReviewActionFailure(actionName: action.name, error: error))
             }
         }
@@ -3663,6 +3738,7 @@ final class DictationController {
     private func reviewActionUndone(restoring text: String) {
         // What Undo puts back is the app's text again, not the user's typing.
         reviewEdits.appWrote(text)
+        LiveHUDPanel.shared.clearReviewFlash()
         guard case .reviewing = state, LiveHUDState.shared.runningActionId == nil else { return }
         restoreNoticeUnderAction()
     }
@@ -3715,10 +3791,10 @@ final class DictationController {
 
         let context = ResumeContext(
             fullText: LiveHUDPanel.shared.currentReviewText,
-            cursorLocation: LiveHUDPanel.shared.currentCursorLocation
+            selection: LiveHUDPanel.shared.currentSelection
         )
         reviewEdits.userWrote(context.fullText)
-        AppLog.dictation.info("Resuming recording at cursor=\(context.cursorLocation) (prefix=\(context.prefix.count)ch, suffix=\(context.suffix.count)ch)")
+        AppLog.dictation.info("Resuming recording (prefix=\(context.prefix.count)ch, replacing \(context.replaced.count)ch, suffix=\(context.suffix.count)ch)")
         resumeContext = context
         removeReviewEscMonitor()
 
@@ -3741,7 +3817,7 @@ final class DictationController {
             resumeContext = nil
             enterReview(
                 text: resume.fullText,
-                cursorLocation: resume.cursorLocation,
+                selection: resume.selection,
                 banner: banner
             )
             return

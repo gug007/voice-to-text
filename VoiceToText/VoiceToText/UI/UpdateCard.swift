@@ -150,7 +150,7 @@ struct UpdateCardView: View {
     var body: some View {
         if let offer = state.offer {
             VStack(alignment: .leading, spacing: HUDMetrics.gap) {
-                HUDPromptHeader(icon: NSApp.applicationIconImage, title: offer.title, caption: offer.caption)
+                HUDPromptHeader(icon: NSApp.applicationIconImage, title: offer.title, caption: Text(offer.caption))
                 controls
                     .frame(height: HUDMetrics.controlRowHeight)
             }

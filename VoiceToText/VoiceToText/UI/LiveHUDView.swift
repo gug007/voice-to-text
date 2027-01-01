@@ -43,10 +43,7 @@ private struct HUDCard: View {
         sections(layout)
             .padding(layout.contentInsets)
             .frame(width: layout.width)
-            // The card's height is its content's, never the panel's: the panel
-            // is sized FROM this, so it must not be sized BY it.
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: layout.minHeight)
+            .hudCardHeight(minimum: layout.minHeight)
             .modifier(HUDCardChrome(layout: layout, placement: LiveHUDPanel.shared.placement))
             // The pointer on the discard notice holds its Undo open.
             .onHover { hovering in
@@ -74,6 +71,7 @@ private struct HUDCard: View {
                     showsRetry: hasBannerRetry,
                     actionTitle: bannerActionTitle,
                     actionIcon: state.secondaryActionIcon,
+                    messageInset: layout.mode == .failed ? Space.s2 : 0,
                     onAction: { state.click(state.onSecondaryAction) }
                 ) {
                     performBannerRetry()
@@ -128,14 +126,14 @@ private struct HUDCard: View {
                 // slot, bars and dot desaturating in place. Nothing moves.
                 let isFrozen = state.mode == .transcribing
                 HStack(spacing: HUDMetrics.gap) {
-                    RecordingPulse(isLive: !isFrozen)
+                    RecordingPulse(isLive: !isFrozen, isWarning: state.isSilent)
                     LevelBars(
                         samples: state.levelHistory,
                         isFrozen: isFrozen,
                         isOverloaded: state.level > LevelBars.overloadThreshold
                     )
                     .frame(maxWidth: .infinity)
-                    HUDClock(seconds: state.elapsedSeconds)
+                    TakeClock(state: state)
                 }
                 .frame(height: HUDMetrics.inlineMeterHeight)
             }
@@ -148,8 +146,14 @@ private struct HUDCard: View {
                     // or the chip row below.
                     .mask { EdgeFade() }
                     // Outside the mask, so the bottom fade cannot dim it.
-                    .overlay(alignment: .bottomTrailing) {
-                        ReviewWordCount(count: state.reviewWordCount, zoomPercent: state.reviewZoomFlash)
+                    .overlay(alignment: .bottom) {
+                        HStack(spacing: Space.s4) {
+                            ReviewNewLineHint()
+                            Spacer(minLength: 0)
+                            ReviewCornerNote(count: state.reviewWordCount, flash: state.reviewFlash)
+                        }
+                        .padding(.horizontal, ReviewTextEditor.lineFragmentPadding)
+                        .allowsHitTesting(false)
                     }
             }
 
@@ -157,9 +161,7 @@ private struct HUDCard: View {
                 Text(state.failureDetail ?? emptyStateLine(layout))
                     .typo(.body)
                     .foregroundStyle(Palette.inkMuted)
-                    // Sized to absorb the card's slack, so the control row still
-                    // sits on the bottom edge exactly where review put it.
-                    .frame(height: layout.emptyStateHeight, alignment: .topLeading)
+                    .frame(height: HUDMetrics.emptyStateHeight, alignment: .topLeading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -205,11 +207,17 @@ private struct HUDCard: View {
             transcribingTitle: state.transcribingWaitPhase ?? "Transcribing",
             transcribingFraction: compactTranscribingFraction,
             busyAccessibilityLabel: compactBusyLabel,
-            warning: state.isTooLoud ? (LiveHUDState.tooLoudTitle, LiveHUDState.tooLoudMessage) : nil,
+            warning: compactWarning,
             readoutBadges: state.loadingModelName.map { [.modelLoading($0)] } ?? [],
             persistentControl: .cancel(hint: HUDKeyHints.escCancel) { state.click(state.onCancel) },
             finishControl: .finish(hint: HUDKeyHints.finish) { state.click(state.onStop) }
         )
+    }
+
+    private var compactWarning: (title: String, detail: String)? {
+        if state.isTooLoud { return (LiveHUDState.tooLoudTitle, LiveHUDState.tooLoudMessage) }
+        if state.isSilent { return (LiveHUDState.noSoundTitle, state.noSoundMessage) }
+        return nil
     }
 
     /// The clock while recording. Transcribing, the clock has nothing left to
@@ -243,10 +251,20 @@ private struct HUDCard: View {
 
     private var compactPhase: HUDCompactRow.Phase {
         switch state.mode {
-        case .preparing: return .preparing(percent: HUDPreparingBlock.percent(state.preparingFraction))
+        case .preparing: return .preparing(title: preparingPhase, percent: preparingPercent)
         case .transcribing: return .transcribing
         case .recording, .resumeRecording, .reviewing, .failed, .discarded: return .recording
         }
+    }
+
+    /// "Downloading", then "Loading" once the files are on this Mac.
+    private var preparingPhase: String {
+        FailureCardCopy.preparePhaseTitle(isLoading: state.preparingIsLoading)
+    }
+
+    /// The download's progress. A load has none to show.
+    private var preparingPercent: String {
+        state.preparingIsLoading ? "" : FailureCardCopy.percent(state.preparingFraction) ?? ""
     }
 
     /// The compact row's tooltip: what the Large card's preparing block would
@@ -257,7 +275,8 @@ private struct HUDCard: View {
         case .preparing:
             let title = HUDPreparingBlock.title(
                 modelName: state.preparingModelName,
-                message: state.preparingMessage
+                message: state.preparingMessage,
+                phase: preparingPhase
             )
             return state.preparingMessage.isEmpty ? title : "\(title)\n\(state.preparingMessage)"
         case .transcribing:
@@ -564,7 +583,9 @@ private struct HUDElevation: ViewModifier {
 /// into the card instead of colliding with the banner above or the chip row
 /// below. Matched to `ReviewTextEditor`'s text-container inset: at rest the
 /// first and last lines sit clear of the gradient, so a short transcript is
-/// never dimmed.
+/// never dimmed. The bottom one is over before the inset begins: the corner's
+/// new-line hint and word count stand in it, and a line scrolled half out of
+/// sight would run through them.
 private struct EdgeFade: View {
     static let height: CGFloat = 12
 
@@ -574,6 +595,8 @@ private struct EdgeFade: View {
                 .frame(height: Self.height)
             Color.black
             LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: Space.s1)
+            Color.clear
                 .frame(height: Self.height)
         }
     }
@@ -584,30 +607,41 @@ private struct EdgeFade: View {
 /// with the buttons for width. The editor's sizing (`ReviewEditorSizing`)
 /// leaves 2pt under the last line and the text inset below that, so at rest
 /// the count clears the text. Hidden while the editor is empty.
-private struct ReviewWordCount: View {
+private struct ReviewCornerNote: View {
     let count: Int
-    /// Just after ⌘+, ⌘− or ⌘0: the new size, "133%", in the count's place
-    /// for a moment, shown even over an empty editor.
-    var zoomPercent: Int?
+    /// What stands in the count's place for a moment, shown even over an
+    /// empty editor.
+    var flash: LiveHUDState.ReviewFlash?
 
     @Environment(\.increaseContrast) private var increaseContrast
 
     var body: some View {
-        if let zoomPercent {
-            Text("\(zoomPercent)%")
+        switch flash {
+        case .zoom(let percent):
+            Text("\(percent)%")
                 .typo(.mono)
                 .foregroundStyle(Palette.inkMuted)
-                .padding(.trailing, ReviewTextEditor.lineFragmentPadding)
-                .allowsHitTesting(false)
-                .accessibilityLabel("Text size \(zoomPercent) percent")
-        } else if count > 0 {
-            Text(Self.label(count))
-                .typo(.caption)
-                .foregroundStyle(Palette.inkFaint(increaseContrast: increaseContrast))
-                .lineLimit(1)
-                .contentTransition(.numericText())
-                .padding(.trailing, ReviewTextEditor.lineFragmentPadding)
-                .allowsHitTesting(false)
+                .accessibilityLabel("Text size \(percent) percent")
+        case .unchanged(let actionName):
+            // A long name gives way, never what became of the action.
+            HStack(spacing: 0) {
+                Text("✓ \(actionName)")
+                Text(": \(LiveHUDState.actionUnchanged)")
+                    .fixedSize()
+            }
+            .typo(.caption)
+            .foregroundStyle(Palette.inkMuted)
+            .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(actionName): \(LiveHUDState.actionUnchanged)")
+        case nil:
+            if count > 0 {
+                Text(Self.label(count))
+                    .typo(.caption)
+                    .foregroundStyle(Palette.inkFaint(increaseContrast: increaseContrast))
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
         }
     }
 
@@ -617,11 +651,52 @@ private struct ReviewWordCount: View {
     }
 }
 
+/// "⇧↩ new line" in the editor's other corner: Return pastes here, which
+/// nobody expects of a text field.
+private struct ReviewNewLineHint: View {
+    @Environment(\.increaseContrast) private var increaseContrast
+
+    var body: some View {
+        Text("⇧↩ new line")
+            .typo(.caption)
+            .foregroundStyle(Palette.inkFaint(increaseContrast: increaseContrast))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel("Shift-Return for a new line")
+    }
+}
+
+/// The clock of a take being recorded, or that its microphone has heard
+/// nothing, in the clock's place.
+private struct TakeClock: View {
+    let state: LiveHUDState
+
+    @Environment(\.motion) private var motion
+
+    var body: some View {
+        Group {
+            if state.isSilent {
+                HUDCaption(LiveHUDState.noSoundTitle)
+                    .help(state.noSoundMessage)
+                    .accessibilityLabel(state.noSoundMessage)
+                    .transition(.opacity)
+            } else {
+                HUDClock(seconds: state.elapsedSeconds)
+                    .transition(.opacity)
+            }
+        }
+        .fixedSize()
+        .animation(motion.hover, value: state.isSilent)
+    }
+}
+
 // MARK: - Control row
 
-/// The one control row, present in every mode. Cancel and the primary action
-/// carry `matchedGeometryEffect` identities, so when review moves Cancel from
-/// the trailing group to the leading edge it slides instead of popping.
+/// The one control row, present in every mode. Cancel stands alone at the
+/// leading edge while a take is live and in review, so a slip on Finish or
+/// Paste can't land on it. It and the primary action carry
+/// `matchedGeometryEffect` identities, so the failure card's Close slides into
+/// the trailing group instead of popping.
 private struct HUDControlRow: View {
     @Bindable var state: LiveHUDState
     let layout: HUDLayout
@@ -633,6 +708,10 @@ private struct HUDControlRow: View {
         HStack(spacing: Space.s4) {
             switch layout.mode {
             case .preparing:
+                // Nothing to finish yet, but a stalled download has to have a
+                // way out — the hotkey policy already maps this to
+                // `cancelPendingRecording`, so Cancel keeps its `esc` hint.
+                cancelButton(title: "Cancel", hint: escCancelHint)
                 // Neutral verb: the block above names the phase precisely
                 // ("Downloading 3/12 files", "Compiling…"), so this row only has
                 // to say the app is working and how far along it is.
@@ -643,28 +722,23 @@ private struct HUDControlRow: View {
                     .foregroundStyle(Palette.inkFaint)
                     .contentTransition(.numericText())
                 Spacer(minLength: Space.s4)
-                // Nothing to finish yet, but a stalled download has to have a
-                // way out — the hotkey policy already maps this to
-                // `cancelPendingRecording`, so Cancel keeps its `esc` hint.
-                cancelButton(title: "Cancel", hint: escCancelHint)
 
             case .recording, .resumeRecording:
-                if !layout.showsInlineMeter {
-                    HUDClock(seconds: state.elapsedSeconds)
-                }
+                cancelButton(title: "Cancel", hint: escCancelHint)
+                    .layoutPriority(1)
                 // In the spacer's place, so it is the first thing to go when
                 // the row runs short — Cancel and Finish never truncate for it.
                 ViewThatFits(in: .horizontal) {
                     if state.isTooLoud {
                         HStack(spacing: Space.s4) {
-                            TooLoudCaption()
                             Spacer(minLength: Space.s4)
+                            TooLoudCaption()
                         }
                         .transition(.opacity)
                     } else if state.loadingModelName != nil {
                         HStack(spacing: Space.s4) {
-                            ModelLoadingCaption()
                             Spacer(minLength: Space.s4)
+                            ModelLoadingCaption()
                         }
                         .transition(.opacity)
                     }
@@ -672,10 +746,16 @@ private struct HUDControlRow: View {
                 }
                 .animation(motion.hover, value: state.isTooLoud)
                 .animation(motion.hover, value: state.loadingModelName)
-                cancelButton(title: "Cancel", hint: escCancelHint)
+                if !layout.showsInlineMeter {
+                    TakeClock(state: state)
+                }
                 primaryButton(title: "Finish", hint: finishHint) { state.click(state.onStop) }
+                    .layoutPriority(1)
 
             case .transcribing:
+                // A hung cloud request has to have a way out, so Cancel stays
+                // where recording had it, with the same `esc` hint.
+                cancelButton(title: "Cancel", hint: escCancelHint)
                 if let phase = state.transcribingWaitPhase {
                     // Waiting on the model, not transcribing yet: the elapsed
                     // clock would count the download as transcription time.
@@ -689,22 +769,9 @@ private struct HUDControlRow: View {
                 } else {
                     ShimmerText("Transcribing")
                         .typo(.headline)
-                    // Finish's slot below costs the row its slack: with a long
-                    // hotkey hint, chunk progress drops out before anything wraps.
-                    ViewThatFits(in: .horizontal) {
-                        transcribingDetailText(transcribingDetail)
-                        transcribingDetailText(state.transcribingElapsedLabel)
-                    }
+                    transcribingDetailText(transcribingDetail)
                 }
                 Spacer(minLength: Space.s4)
-                // A hung cloud request has to have a way out, so Cancel stays,
-                // with the same `esc` hint recording showed. Finish has nothing
-                // left to finish, but its slot is held by an invisible stand-in
-                // of the same size: without it Cancel slid right into the spot
-                // Finish had just left, and the second click of a double-click
-                // on Finish cancelled the take it had just finished.
-                cancelButton(title: "Cancel", hint: escCancelHint)
-                finishSlot
 
             case .reviewing:
                 // Key hints go before any label is cut. Left to share the
@@ -712,7 +779,7 @@ private struct HUDControlRow: View {
                 // flexible slot beside the word count and drew it as
                 // "Resu… ⌘R" with room to spare. Each layout below fixes its
                 // controls at their ideal width, so it fits whole or is passed
-                // over. The second is for a long shortcut beside Undo.
+                // over.
                 ViewThatFits(in: .horizontal) {
                     reviewingControls(showsHints: true)
                     reviewingControls(showsHints: false)
@@ -787,7 +854,8 @@ private struct HUDControlRow: View {
     /// one identity at once leave the morph undefined. Without hints, the
     /// keys move into the tooltips.
     private func reviewingControls(showsHints: Bool) -> some View {
-        let pasteKeys = HotkeyStore.shared.binding.displayKeys.joined()
+        let shortcut = HotkeyStore.shared.binding.displayKeys.joined()
+        let resumeTitle = state.hasSelectedWords ? "Replace" : "Resume"
         return HStack(spacing: Space.s4) {
             cancelButton(title: "Cancel", hint: showsHints ? "esc" : nil, morphs: showsHints)
                 .help(showsHints ? "" : "Cancel (esc)")
@@ -810,17 +878,17 @@ private struct HUDControlRow: View {
                 .accessibilityHint("Copies the text and closes the card")
             }
             HUDButton(
-                title: "Resume",
+                title: resumeTitle,
                 systemImage: "mic.fill",
                 hint: showsHints ? "⌘R" : nil,
                 role: .accent
             ) { state.click(state.onResume) }
-                .help(showsHints ? "" : "Resume (⌘R)")
+                .help(showsHints ? "" : "\(resumeTitle) (⌘R)")
                 .fixedSize()
-            primaryButton(title: "Paste", hint: showsHints ? pasteKeys : nil, morphs: showsHints) {
+            primaryButton(title: "Paste", hint: showsHints ? "↩" : nil, morphs: showsHints) {
                 state.click(state.onPaste)
             }
-            .help(showsHints ? "" : "Paste (\(pasteKeys))")
+            .help("Paste (↩ or \(shortcut))")
             .fixedSize()
         }
     }
@@ -841,16 +909,6 @@ private struct HUDControlRow: View {
     ) -> some View {
         HUDButton(title: title, systemImage: systemImage, hint: hint, role: .primary, action: action)
             .matchedGeometryEffect(id: "hud.primary", in: namespace, if: morphs)
-    }
-
-    /// Finish's exact footprint with nothing in it. Deliberately without the
-    /// primary action's geometry identity: it only holds the slot, and the
-    /// real Finish leaving must not morph into it.
-    private var finishSlot: some View {
-        HUDButton(title: "Finish", hint: finishHint, role: .primary) {}
-            .hidden()
-            .disabled(true)
-            .accessibilityHidden(true)
     }
 
     private var finishHint: String? { HUDKeyHints.finish }
@@ -1114,9 +1172,16 @@ private struct ResumeTranscript: View {
     /// Prior transcript in `ink`; the in-progress dictation streams in
     /// `inkMuted` at the caret so it's clear where the new words will land and
     /// that they are not final yet. Buffered engines emit no partial, so the
-    /// prior text simply stays put.
+    /// prior text simply stays put. Words the take replaces stay until it has
+    /// been transcribed, crossed out, with what is said in their place after
+    /// them.
     private var composed: Text {
         var result = Text(state.recordingPrefix).foregroundColor(Palette.ink)
+        if !state.recordingReplaced.isEmpty {
+            result = result + Text(state.recordingReplaced)
+                .foregroundColor(Palette.inkMuted)
+                .strikethrough()
+        }
         if !state.partialTranscript.isEmpty {
             if needsLeadingSpace { result = result + Text(" ") }
             result = result + Text(state.partialTranscript).foregroundColor(Palette.inkMuted)
@@ -1126,7 +1191,7 @@ private struct ResumeTranscript: View {
     }
 
     private var needsLeadingSpace: Bool {
-        guard let last = state.recordingPrefix.last,
+        guard let last = state.recordingReplaced.last ?? state.recordingPrefix.last,
               let first = state.partialTranscript.first else { return false }
         return !last.isWhitespace && !first.isWhitespace
     }
@@ -1171,8 +1236,8 @@ final class ReviewEditorSizing {
     }
 }
 
-/// NSTextView-backed editor: we need the caret position when Resume is
-/// pressed so the next transcription can be spliced in at the cursor.
+/// NSTextView-backed editor: we need the caret or selection when Resume is
+/// pressed so the next transcription can be spliced in there.
 /// SwiftUI's TextEditor doesn't expose a selection binding on macOS in a way
 /// that survives panel focus changes, so we wrap an NSTextView directly.
 private struct ReviewTextEditor: NSViewRepresentable {
@@ -1198,8 +1263,11 @@ private struct ReviewTextEditor: NSViewRepresentable {
         }
         Self.configureTextView(textView, delegate: context.coordinator)
         textView.font = Self.font(size: fontSize)
+        // Read first: setting the text moves the caret, which the delegate
+        // writes back to the state.
+        let selection = clampedRange(state.selectedRange, in: text)
         textView.string = text
-        textView.setSelectedRange(clampedRange(state.selectedRange, in: text))
+        textView.setSelectedRange(selection)
         context.coordinator.lastSyncedText = text
         return scrollView
     }
@@ -1223,12 +1291,13 @@ private struct ReviewTextEditor: NSViewRepresentable {
             return
         }
         textView.breakUndoCoalescing()
+        let selection = clampedRange(state.selectedRange, in: text)
         textView.string = text
         // The replacement bypassed the undo machinery, so recorded operations
         // now target ranges in text that no longer exists — replaying them
         // would corrupt the transcript or raise NSRangeException.
         textView.undoManager?.removeAllActions()
-        textView.setSelectedRange(clampedRange(state.selectedRange, in: text))
+        textView.setSelectedRange(selection)
         context.coordinator.lastSyncedText = text
     }
 

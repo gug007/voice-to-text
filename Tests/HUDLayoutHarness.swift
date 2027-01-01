@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 // Compiled with DesignSystem/Tokens.swift and UI/HUDLayout.swift. The stand-ins
 // below are the few app types HUDLayout reads, cut down to what it reads.
@@ -61,9 +62,11 @@ struct HUDLayoutHarness {
         try aLongTakeGrowsToTheCeilingAndNoFurther()
         try theOldHeightStaysReachableOnAShortScreen()
         try resumeNeverMovesTheTranscript()
-        try theFailureCardKeepsItsHeight()
+        try theFailureCardIsAsTallAsItsContent()
         try largeReviewTextWidensTheCard()
         try aCompactRowIsTheSumOfItsParts()
+        try aSqueezedMeterDropsBars()
+        try theCardIsNeverCutToThePanel()
         print("HUDLayoutHarness: all checks passed")
     }
 
@@ -200,11 +203,76 @@ struct HUDLayoutHarness {
     }
 
     @MainActor
-    private static func theFailureCardKeepsItsHeight() throws {
+    private static func theFailureCardIsAsTallAsItsContent() throws {
+        let content = HUDMetrics.inset * 2 + HUDMetrics.bannerHeight + HUDMetrics.emptyStateHeight
+            + HUDMetrics.controlRowHeight + HUDMetrics.gap * 2
+        try expect(content == 130, "warning, line and buttons come to \(content), expected 130")
         for chips in [true, false] {
-            let failed = layout(.failed, lines: 0, chips: chips)
-            let old = chips ? HUDMetrics.reviewChipsMinHeight : HUDMetrics.reviewMinHeight
-            try expect(failed.minHeight == old, "failure card, chips \(chips): \(failed.minHeight), expected \(old)")
+            // A review the failure card replaces leaves its long text behind.
+            for lines in [0, 30] {
+                let failed = layout(.failed, lines: lines, chips: chips)
+                let height = failed.estimatedCardSize.height
+                try expect(height == content, "failure card, chips \(chips), \(lines) lines: \(height), expected \(content)")
+                try expect(failed.minHeight <= content, "failure card, chips \(chips), \(lines) lines: a minimum of \(failed.minHeight) holds it open")
+            }
+        }
+    }
+
+    /// A warning appears on a card that is already up: the panel still has the
+    /// height from before, and the card has to lay out past it for the panel
+    /// to follow.
+    @MainActor
+    private static func theCardIsNeverCutToThePanel() throws {
+        let panel: CGFloat = 170
+        for (content, minimum, expected) in [
+            (CGFloat(216), CGFloat(170), CGFloat(216)),
+            (228, 170, 228),
+            (130, 0, 130),
+            (150, 0, 150),
+            (190, 0, 190),
+            (100, 170, 170),
+            (100, 212, 212),
+        ] {
+            let card = laidOutHeight(content: content, minimum: minimum, panel: panel)
+            try expect(card == expected, "content \(content), minimum \(minimum), on a panel \(panel) tall: the card is \(card.map { "\($0)" } ?? "not laid out"), expected \(expected)")
+        }
+    }
+
+    /// The height a card takes inside a panel that is `panel` tall.
+    @MainActor
+    private static func laidOutHeight(content: CGFloat, minimum: CGFloat, panel: CGFloat) -> CGFloat? {
+        final class Measured { var height: CGFloat? }
+        let measured = Measured()
+        let host = NSHostingView(
+            rootView: Color.clear
+                .frame(height: content)
+                .hudCardHeight(minimum: minimum)
+                .background {
+                    GeometryReader { card in
+                        let _ = measured.height = card.size.height
+                        Color.clear
+                    }
+                }
+        )
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: 420, height: panel)
+        host.layoutSubtreeIfNeeded()
+        return measured.height
+    }
+
+    /// A meter that gives its room to "No video" loses bars, not their width,
+    /// and is never empty.
+    @MainActor
+    private static func aSqueezedMeterDropsBars() throws {
+        for (size, metrics) in [(HUDSize.small, HUDMetrics.pill), (.medium, HUDMetrics.bar)] {
+            try expect(metrics.meterBars(fitting: 0) == 1, "\(size): one bar at least")
+            try expect(metrics.meterBars(fitting: 1000) == metrics.meterBars, "\(size): never more than its own")
+            for width in stride(from: CGFloat(4), through: 60, by: 1) {
+                let bars = metrics.meterBars(fitting: width)
+                guard bars > 1 else { continue }
+                let bar = (width - CGFloat(bars - 1) * metrics.meterSpacing) / CGFloat(bars)
+                try expect(bar >= metrics.meterSpacing, "\(size), \(width) wide: \(bars) bars of \(bar)")
+            }
         }
     }
 }

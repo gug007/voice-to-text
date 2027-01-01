@@ -16,6 +16,11 @@ import SwiftUI
 /// use a model that does: the language is theirs too, and has to stay in reach.
 /// The stored language stays put and the picker comes back with a model that
 /// uses it.
+///
+/// A dictation model that doesn't know the user's language at all
+/// (`ModelRegistry.unheardLanguage`) writes nonsense whatever is set here, so
+/// the row says that instead, with the way to another model, for as long as
+/// it is true.
 struct SpokenLanguageRow: View {
     /// Read once and written only here. Not `@AppStorage`: its key contains
     /// dots (see `MicrophoneRow`).
@@ -46,22 +51,64 @@ struct SpokenLanguageRow: View {
         let detects = dictation.map { !$0.takesSpokenLanguage } ?? false
         let other = detects ? otherUse : nil
         let model = other?.model ?? dictation
-        SettingsRow("Language", caption: caption(for: dictation, other: other)) {
-            if detects, other == nil {
-                Text("Detected automatically")
-                    .typo(.body)
-                    .foregroundStyle(Palette.inkMuted)
-            } else {
-                MinimalDropdown(
-                    selection: Binding(get: { stored }, set: { select($0) }),
-                    sections: sections(for: model),
-                    title: "Language",
-                    tooltip: other == nil
-                        ? "The language dictation is transcribed in"
-                        : "The language for models that don't detect it themselves"
-                )
+        let warning = dictation.flatMap { dictation in
+            registry.unheardLanguage(by: dictation)?.sentence(modelName: dictation.sectionedDisplayName)
+        }
+        if detects, other == nil, let warning {
+            unheardRow(warning)
+        } else {
+            // With a picker the warning goes under it: the language may still
+            // be another model's.
+            SettingsRow("Language", caption: warning != nil && other == nil ? nil : caption(for: dictation, other: other)) {
+                if detects, other == nil {
+                    Text("Detected automatically")
+                        .typo(.body)
+                        .foregroundStyle(Palette.inkMuted)
+                } else {
+                    MinimalDropdown(
+                        selection: Binding(get: { stored }, set: { select($0) }),
+                        sections: sections(for: model),
+                        title: "Language",
+                        tooltip: other == nil
+                            ? "The language dictation is transcribed in"
+                            : "The language for models that don't detect it themselves"
+                    )
+                }
+            } below: {
+                if let warning {
+                    WarningNote(message: warning) {
+                        Spacer(minLength: Space.s5)
+                        chooseModelButton
+                            .controlSize(.small)
+                    }
+                }
             }
         }
+    }
+
+    /// The warning where the caption goes, and the button where "Detected
+    /// automatically" does.
+    private func unheardRow(_ warning: String) -> some View {
+        HStack(alignment: .center, spacing: Space.s6) {
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text("Language")
+                    .typo(.body)
+                    .foregroundStyle(Palette.ink)
+                WarningNote(message: warning) {}
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            chooseModelButton
+        }
+        .settingsRowPadding()
+        .accessibilityElement(children: .contain)
+        .settingsAnchor("Language")
+    }
+
+    private var chooseModelButton: some View {
+        Button("Choose a Model…") { SettingsRouter.shared.pendingSection = .models }
+            .buttonTier(.secondary)
+            .fixedSize()
+            .help("Go to Models")
     }
 
     private func sections(for model: ModelDescriptor?) -> [DropdownSection<String?>] {

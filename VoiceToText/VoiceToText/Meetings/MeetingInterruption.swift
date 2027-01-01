@@ -168,12 +168,23 @@ nonisolated enum MeetingTranscriptionIssue: Equatable {
             return .noModel(reason: "No transcription model is selected.")
         }
         if let provider {
-            return .noModel(reason: "\(modelName) needs \(provider.apiKeyPhrase).")
+            return .noModel(reason: missingKeyReason(modelName, provider: provider))
         }
         if let loadFailure, !loadFailure.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .noModel(reason: "Couldn't load \(modelName): \(sentence(loadFailure))")
         }
         return .noModel(reason: "\(modelName) isn't ready. Check it in Models.")
+    }
+
+    /// "Scribe v3 needs an ElevenLabs API key."
+    private static func missingKeyReason(_ modelName: String, provider: CloudProvider) -> String {
+        "\(modelName) needs \(provider.apiKeyPhrase)."
+    }
+
+    /// The same before a recording, when there is still time to do something
+    /// about it: what would come of one made now.
+    static func missingKeyWarning(for modelName: String, provider: CloudProvider) -> String {
+        "\(missingKeyReason(modelName, provider: provider)) A recording would be saved without a transcript."
     }
 
     /// Why the recording has no transcript, for its History row — which

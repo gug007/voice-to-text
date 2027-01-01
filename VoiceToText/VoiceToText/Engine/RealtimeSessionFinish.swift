@@ -3,7 +3,11 @@ import Foundation
 /// The provider refused the session outright. Sending the same take again
 /// would be refused the same way, so none of these gets an automatic re-send.
 nonisolated enum RealtimeRefusal: Equatable, Sendable {
+    /// Refused for the key, without saying what is wrong with it: a good one
+    /// that lacks a permission gets the same answer.
     case unauthorized
+    /// The provider said the key itself is wrong.
+    case invalidKey
     /// The account has no credit left. Every model of the same provider bills
     /// the same balance, so only a top-up or a model on this Mac gets past it.
     case quotaExceeded
@@ -23,7 +27,7 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
 
     var label: String {
         switch self {
-        case .unauthorized: return "API key refused"
+        case .unauthorized, .invalidKey: return "API key refused"
         case .quotaExceeded: return "quota exceeded"
         case .modelUnavailable: return "model unavailable"
         case .rateLimited: return "rate limited"
@@ -59,7 +63,8 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
     static func openAI(type: String?, code: String?, message: String? = nil) -> RealtimeRefusal? {
         let code = code ?? ""
         let type = type ?? ""
-        if code == "invalid_api_key" || type == "authentication_error" { return .unauthorized }
+        if code == invalidKeyCode { return .invalidKey }
+        if type == "authentication_error" { return .unauthorized }
         if quotaCodes.contains(code) || type == "insufficient_quota" || statesQuota(message) {
             return .quotaExceeded
         }
@@ -68,6 +73,8 @@ nonisolated enum RealtimeRefusal: Equatable, Sendable {
         if code == "session_expired" || code.contains("session_time_limit") { return .sessionLimit }
         return nil
     }
+
+    fileprivate static let invalidKeyCode = "invalid_api_key"
 
     /// An OpenAI error that arrives before the server has acknowledged our
     /// `session.update`. The server answers a config it dislikes with an
@@ -263,6 +270,11 @@ nonisolated enum RealtimeFinishPolicy {
             switch refusal {
             case .unauthorized:
                 return CloudTranscriptionError(cause: .http(status: 401, retryAfter: nil, apiCode: nil), reason: reason)
+            case .invalidKey:
+                return CloudTranscriptionError(
+                    cause: .http(status: 401, retryAfter: nil, apiCode: RealtimeRefusal.invalidKeyCode),
+                    reason: reason
+                )
             case .rateLimited(let retryAfter):
                 return CloudTranscriptionError(cause: .http(status: 429, retryAfter: retryAfter, apiCode: nil), reason: reason)
             case .quotaExceeded:

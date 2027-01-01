@@ -37,13 +37,10 @@ final class RemoteControlController {
 
     let tailnet: TailnetController
 
-    /// The device that last reached the API, for the settings status line.
-    struct Client: Equatable {
-        let name: String
-        let at: Date
+    /// The device that last reached the API, on the account signed in now.
+    private(set) var lastClient: RemoteClient? {
+        didSet { RemoteClient.store(lastClient, in: .standard) }
     }
-
-    private(set) var lastClient: Client?
     /// Why the tailnet listener couldn't open, while it can't.
     private(set) var listenError: String?
 
@@ -60,6 +57,7 @@ final class RemoteControlController {
         UserDefaults.standard.register(defaults: [Self.enabledKey: false, Self.liveListenKey: false])
         isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
         liveListenEnabled = UserDefaults.standard.bool(forKey: Self.liveListenKey)
+        lastClient = RemoteClient.stored(in: .standard)
         tailnet = TailnetController(settings: { RemoteControlController.tailnetSettings() })
         tailnet.onStateChange = { [weak self] state in self?.tailnetChanged(state) }
     }
@@ -150,6 +148,8 @@ final class RemoteControlController {
     private func tailnetChanged(_ state: TailnetState) {
         switch state {
         case .running:
+            // Signed in from here just now, perhaps to another account.
+            if browserRequested { lastClient = nil }
             browserRequested = false
             openedLoginURL = nil
             startListening()
@@ -219,7 +219,7 @@ final class RemoteControlController {
         case .served(let peer):
             let name = peer?.machineName ?? "iPhone"
             if lastClient?.name != name || Date().timeIntervalSince(lastClient?.at ?? .distantPast) > 30 {
-                lastClient = Client(name: name, at: Date())
+                lastClient = RemoteClient(name: name, at: Date())
             }
         case .denied:
             break

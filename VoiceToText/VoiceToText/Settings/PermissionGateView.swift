@@ -75,17 +75,10 @@ struct PermissionGateView: View {
                 }
             }
 
-            // The escape hatch, quieter than the guidance above. An action,
-            // so a small bordered button rather than a link.
-            HStack(spacing: Space.s3) {
-                Text("Already allowed?")
-                    .typo(.caption)
-                    .foregroundStyle(Palette.inkMuted)
-                Button("Relaunch VoiceToText", action: relaunch)
-                    .buttonTier(.secondary)
-                    .controlSize(.small)
-                    .help("Quits and reopens VoiceToText so it sees the new permission.")
-                    .accessibilityHint("Quits and reopens the app")
+            // The escape hatch, quieter than the guidance above. Only after a
+            // refusal: before one there is nothing to have allowed yet.
+            if isDenied {
+                RelaunchOffer()
             }
 
             #if DEBUG
@@ -143,14 +136,6 @@ struct PermissionGateView: View {
         default:
             MicPermission.openSystemSettings()
         }
-    }
-
-    private func relaunch() {
-        let bundlePath = Bundle.main.bundlePath
-        let pid = String(ProcessInfo.processInfo.processIdentifier)
-        let script = #"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; /usr/bin/open "$2""#
-        Process.launchedProcess(launchPath: "/bin/sh", arguments: ["-c", script, "relaunch", pid, bundlePath])
-        NSApp.terminate(nil)
     }
 }
 

@@ -329,6 +329,11 @@ nonisolated struct ReviewActionFailure: Equatable, Sendable {
             keyAction = nil
             return
         }
+        if TranscriptionFailure.namesMissingPermission(request.cause) {
+            message = "Couldn't run \(name): your OpenAI API key isn't allowed to run actions. \(unchanged)"
+            keyAction = .check
+            return
+        }
         switch request.failure {
         case .quotaExhausted:
             message = couldNotRun("OpenAI says your account is out of credit")

@@ -68,7 +68,7 @@ struct ClosedModelsBanner: View {
         if let provider = ClosingModelCopy.missingKey(retirement, role: .conversations, hasKey: { $0.hasAPIKey }) {
             item.actionTitle = ClosingModelCopy.addKeyTitle(provider)
             item.action = { SettingsRouter.shared.showAPIKey(of: provider) }
-        } else if !MeetingController.shared.isRecorderBusy {
+        } else if !MeetingController.shared.holdsConversationModel {
             item.actionTitle = "Use \(labels.sectionedDisplayName)"
             item.action = { registry.setPick(labels.id, for: .conversations) }
         }

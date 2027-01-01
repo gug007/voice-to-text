@@ -165,6 +165,8 @@ struct RecordingHistoryHarness {
         try editingAgainReplacesTheEdit()
         try editsStayMarkedAsVersionsComeAndGo()
         try versionsAreNamedForWhoWroteThem()
+        try anOlderVersionCanBeCurrentAgain()
+        try insightsSayWhichVersionTheyCameFrom()
         try removingTheOriginalKeepsEverythingElse()
         try removingTheVideoKeepsEverythingElse()
         try prunedEntryTakesItsOriginalWithIt()
@@ -178,6 +180,7 @@ struct RecordingHistoryHarness {
         try undoNeverReplacesSomethingNewer()
         try undoPutsAResultBackInItsPlace()
         try undoPutsAVersionBackInItsPlace()
+        try undoSurvivesAVersionMadeCurrentMeanwhile()
         try joinsMeetingPiecesDroppingEmpties()
         try joinTrimsEachPiece()
         print("Recording history harness passed")
@@ -458,6 +461,100 @@ struct RecordingHistoryHarness {
         try expect(titles(withoutEdit) == ["Whisper", "Parakeet"], "without the edit there is no original")
         let unnamed = entry.updatingTranscripts(transcript: "heard", modelId: nil, modelName: nil, alternates: nil)
         try expect(titles(unnamed) == ["Transcript"], "a take from before models were recorded")
+
+        // Making one current moves the others about, but not what they are.
+        func using(_ text: String, in entry: RecordingHistoryEntry) throws -> RecordingHistoryEntry {
+            try promoting(text, in: entry)
+        }
+        let edit = try using("Mine.", in: again)
+        try expect(titles(edit) == ["Edited", "Whisper", "Original transcript · Parakeet"], "another model's text isn't the original")
+        let heard = try using("heard", in: edit)
+        try expect(titles(heard) == ["Parakeet", "Edited", "Whisper"], "nor when the original is current")
+        try expect(titles(try using("Mine.", in: heard)) == ["Edited", "Original transcript · Parakeet", "Whisper"], "which it is again after")
+    }
+
+    private static func promoting(_ text: String, in entry: RecordingHistoryEntry) throws -> RecordingHistoryEntry {
+        guard let id = entry.transcriptVariants.first(where: { $0.text == text })?.id,
+              let updated = TranscriptEditor.promoting(variantID: id, in: entry, newAlternateID: UUID()) else {
+            throw RecordingHistoryHarnessFailure(description: "\(text) can be made current")
+        }
+        return updated
+    }
+
+    private static func anOlderVersionCanBeCurrentAgain() throws {
+        let entry = makeEntry(
+            offset: 1, transcript: "one two three four", source: .meeting, isFavorite: true,
+            summary: sampleSummary, originalAudio: original
+        )
+        let again = TranscriptEditor.addingRegeneration(
+            to: entry, transcript: "one two", modelId: "whisper", modelName: "Whisper", newAlternateID: UUID()
+        )
+        let back = try promoting("one two three four", in: again)
+        try expect(back.transcriptVariants.map(\.text) == ["one two three four", "one two"], "it moves to the top, the other stays below")
+        try expect(back.modelId == entry.modelId && back.modelName == entry.modelName, "with the model that wrote it")
+        try expect(back.alternates?.first?.modelName == "Whisper", "and so does the one it replaced")
+        try expect(Set(back.transcriptVariants.map(\.id)).count == 2 && back.id == entry.id, "each under an id of its own")
+        try expect(back.updatingTranscripts(transcript: entry.transcript, modelId: entry.modelId, modelName: entry.modelName, alternates: nil) == entry,
+                   "nothing else changes")
+
+        let stored = try JSONDecoder().decode(RecordingHistoryEntry.self, from: JSONEncoder().encode(back))
+        try expect(stored == back, "it is still current after a relaunch")
+
+        var shuffled = TranscriptEditor.addingRegeneration(
+            to: back, transcript: "three", modelId: "m", modelName: "M", newAlternateID: UUID()
+        )
+        for text in ["one two", "three", "one two", "one two three four", "three"] {
+            shuffled = try promoting(text, in: shuffled)
+            try expect(shuffled.transcript == text, "\(text) is current")
+            try expect(shuffled.transcriptVariants.map(\.text).sorted() == ["one two", "one two three four", "three"], "none lost or doubled")
+            try expect(Set(shuffled.transcriptVariants.map(\.id)).count == 3, "no id used twice")
+        }
+
+        try expect(TranscriptEditor.promoting(variantID: back.id, in: back, newAlternateID: UUID()) == nil, "the current one already is")
+        try expect(TranscriptEditor.promoting(variantID: UUID(), in: back, newAlternateID: UUID()) == nil, "an unknown one changes nothing")
+    }
+
+    private static func insightsSayWhichVersionTheyCameFrom() throws {
+        func summary(of text: String) -> TranscriptSummary {
+            TranscriptSummary(
+                text: "S", generatedAt: Date(timeIntervalSinceReferenceDate: 0), modelId: "m", sourceDigest: TranscriptDigest.of(text)
+            )
+        }
+        let entry = makeEntry(offset: 1, transcript: "whole", source: .meeting).updatingSummary(summary(of: "whole"))
+        let again = TranscriptEditor.addingRegeneration(
+            to: entry, transcript: "half", modelId: "w", modelName: "W", newAlternateID: UUID()
+        )
+        try expect(again.isStale(.summary), "a summary of the version before is out of date")
+        let back = try promoting("whole", in: again)
+        try expect(back.summary == entry.summary && !back.isStale(.summary), "and right again once that version is current")
+        let ofHalf = again.updatingSummary(summary(of: "half"))
+        try expect(!ofHalf.isStale(.summary) && (try promoting("whole", in: ofHalf)).isStale(.summary), "one of the newer version then isn't")
+    }
+
+    private static func undoSurvivesAVersionMadeCurrentMeanwhile() throws {
+        func version(_ text: String) -> TranscriptVariant {
+            TranscriptVariant(id: UUID(), text: text, modelId: "id-\(text)", modelName: text)
+        }
+        let entry = makeEntry(offset: 1).updatingTranscripts(
+            transcript: "current", modelId: "m", modelName: "M", alternates: [version("second"), version("third")]
+        )
+        for removed in ["current", "second", "third"] {
+            let id = entry.transcriptVariants.first { $0.text == removed }!.id
+            guard let taken = TranscriptEditor.takingOut(variantID: id, from: entry, spareID: UUID()),
+                  let other = taken.entry.alternates?.first?.text else {
+                throw RecordingHistoryHarnessFailure(description: "\(removed) can be removed")
+            }
+            let used = try promoting(other, in: taken.entry)
+            guard let restored = TranscriptEditor.restoring(taken.piece, to: used) else {
+                throw RecordingHistoryHarnessFailure(description: "\(removed) can still come back")
+            }
+            try expect(restored.transcript == other, "\(other) stays current")
+            try expect(restored.transcriptVariants.map(\.text).sorted() == ["current", "second", "third"], "\(removed) is back, once")
+            try expect(Set(restored.transcriptVariants.map(\.id)).count == 3, "no id used twice")
+            let roundTrip = try promoting(taken.entry.transcript, in: used)
+            try expect(TranscriptEditor.restoring(taken.piece, to: roundTrip)?.transcript == entry.transcript,
+                       "as if nothing happened once the first one is current again")
+        }
     }
 
     private static func removingTheVideoKeepsEverythingElse() throws {
@@ -1073,6 +1170,9 @@ struct RecordingHistoryHarness {
         let cleared = RecordingHistoryPruner.clearingAll(library, sparing: [transcribing.id])
         try expect(cleared.kept == [transcribing], "the row being transcribed stays")
         try expect(cleared.removed == [old, older], "everything else goes to the undo window, in order")
+
+        let starred = RecordingHistoryPruner.clearingAll(library, sparing: [transcribing.id], keepingFavorites: true)
+        try expect(starred.kept == [transcribing, old] && starred.removed == [older], "a favorite stays too when asked to")
 
         let everything = RecordingHistoryPruner.clearingAll(library, sparing: [])
         try expect(everything.kept.isEmpty && everything.removed == library, "with nothing in flight, all of it goes")

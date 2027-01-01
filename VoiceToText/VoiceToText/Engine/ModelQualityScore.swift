@@ -98,6 +98,17 @@ nonisolated enum ModelQualityScore {
         return (clamped * 10).rounded() / 10
     }
 
+    /// The score as the Models pane prints it, "8.9", or "≈7.4" for an
+    /// approximate one; `nil` when there is nothing to score.
+    static func text(for measurements: [WERMeasurement]) -> String? {
+        score(for: measurements).map { (isApproximate(measurements) ? "≈" : "") + String(format: "%.1f", $0) }
+    }
+
+    /// The same for VoiceOver, which skips "≈": "about 7.4".
+    static func spokenText(for measurements: [WERMeasurement]) -> String? {
+        score(for: measurements).map { (isApproximate(measurements) ? "about " : "") + String(format: "%.1f", $0) }
+    }
+
     /// The word errors a model makes for each one of Whisper Large v3's, from
     /// the measurements its score is built on: 0.5 is half as many. Not read
     /// back from the score, which stops at 10 however much better a model is.

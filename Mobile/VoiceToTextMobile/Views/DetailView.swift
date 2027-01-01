@@ -5,10 +5,21 @@ enum DetailTab: String, CaseIterable, Identifiable {
     case summary = "Summary"
     case actionItems = "Action Items"
     var id: String { rawValue }
+
+    /// Nil for a place this screen has no tab for.
+    init?(_ place: HistorySearch.Passage.Place) {
+        switch place {
+        case .insight(.summary): self = .summary
+        case .insight(.actionItems): self = .actionItems
+        case .insight(.custom), .earlierVersion: return nil
+        }
+    }
 }
 
 struct DetailView: View {
     let id: UUID
+    /// The tab a search found this recording by; it opens there.
+    var matchedTab: DetailTab?
     let openSettings: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -91,7 +102,10 @@ struct DetailView: View {
             if running, !pickedTab, Insights.summarizesNewRecordings { tab = .summary }
         }
         .task {
-            if Insights.summarizesNewRecordings, entry.summary != nil || Insights.shared.isRunning(id, .summary) {
+            if let matchedTab {
+                tab = matchedTab
+                pickedTab = true
+            } else if Insights.summarizesNewRecordings, entry.summary != nil || Insights.shared.isRunning(id, .summary) {
                 tab = .summary
             }
             #if DEBUG

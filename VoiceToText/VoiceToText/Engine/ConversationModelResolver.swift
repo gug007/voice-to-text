@@ -85,6 +85,14 @@ nonisolated enum ConversationModelResolver {
         return Resolution(id: defaultLocalModelID, needsDownload: !isReady(defaultLocalModelID))
     }
 
+    /// What Settings says under Conversations while they follow dictation:
+    /// "Uses Parakeet TDT v3.", and why it isn't the dictation model when it
+    /// stands in for a live one.
+    static func followCaption(modelName: String, standsInForLive: Bool) -> String {
+        let model = "Uses \(modelName)."
+        return standsInForLive ? "\(model) Live models work for dictation only." : model
+    }
+
     /// The catalog's language field as a count: "99", "90+", "25 European
     /// languages" → 99, 90, 25. Anything without a leading number is 0.
     static func languageCount(from languages: String) -> Int {

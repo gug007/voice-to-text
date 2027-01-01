@@ -116,6 +116,7 @@ struct SettingsView: View {
         guard let pending = router.takePending() else { return }
         selection = pending.section
         if let provider = pending.keyProvider { SettingsReveal.shared.revealKey(of: provider) }
+        if let entry = pending.entry { SettingsReveal.shared.reveal(entry) }
     }
 
     @ViewBuilder
@@ -173,6 +174,11 @@ struct HotkeyPane: View {
     @State private var systemShortcuts = SystemShortcuts()
     @State private var capturePause = ShortcutCapturePause()
     @State private var pendingUndo: PendingUndo?
+    /// The shortcuts macOS didn't give the app. Polled with Input Monitoring:
+    /// `HotkeyManager` publishes registration imperatively, a moment after a
+    /// change.
+    @State private var notWorking: Set<CaptureTarget> = []
+    @State private var listenEventGranted = ListenEventPermission.isGranted
     private var registry: ModelRegistry { .shared }
 
     /// Which shortcut a live capture belongs to. Only one can be capturing at
@@ -236,9 +242,15 @@ struct HotkeyPane: View {
 
             VStack(alignment: .leading, spacing: FormMetrics.groupLabelGap) {
                 SettingsGroup("In the Review Card") {
-                    referenceRow("Paste", detail: "Pastes the text where you were typing.", keys: store.binding.displayKeys)
-                        .settingsAnchor(SettingsIndex.Anchor.reviewCard)
-                    referenceRow("Resume", detail: "Records more and inserts it at the text cursor.", keys: ["⌘", "R"])
+                    referenceRow(
+                        "Paste",
+                        detail: "Pastes the text where you were typing.",
+                        keys: ["↩"],
+                        orKeys: store.binding.displayKeys
+                    )
+                    .settingsAnchor(SettingsIndex.Anchor.reviewCard)
+                    referenceRow("New line", detail: "Starts a new line in the text.", keys: ["⇧", "↩"])
+                    referenceRow("Resume", detail: "Records more at the text cursor, or over selected words.", keys: ["⌘", "R"])
                     referenceRow("Copy", detail: "Copies the text and closes the card.", keys: ["⇧", "⌘", "C"])
                     referenceRow("Actions", detail: "Runs the numbered action on the card.", keys: ["⌘", "1–9"])
                     referenceRow("Cancel", detail: "Closes the card without pasting.", keys: ["Esc"])
@@ -247,6 +259,16 @@ struct HotkeyPane: View {
             }
         }
         .onDisappear { stopCapture(cancelled: true) }
+        .task {
+            while !Task.isCancelled {
+                refreshRegistrations()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        .onChange(of: currentKeys) {
+            // A turn later: the store's listeners register the new keys then.
+            Task { refreshRegistrations() }
+        }
         .overlay { UndoRemovalBar(pending: $pendingUndo) }
     }
 
@@ -280,10 +302,58 @@ struct HotkeyPane: View {
                     .foregroundStyle(Palette.signalWarn)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if capturing != target, notWorking.contains(target) {
+                notWorkingNote(for: target)
+            }
         }
         .settingsRowPadding()
         .accessibilityElement(children: .contain)
         .settingsAnchor(target.title)
+    }
+
+    /// Under a shortcut macOS didn't give the app: why, and another try.
+    /// Right Control alone lacks a permission instead, as General says.
+    private func notWorkingNote(for target: CaptureTarget) -> some View {
+        let needsInputMonitoring = binding(for: target) == .rightControlBinding && !listenEventGranted
+        return HStack(alignment: .center, spacing: Space.s4) {
+            Label(
+                needsInputMonitoring
+                    ? PermissionCopy.inputMonitoringNeeded
+                    : "Not working. Another app may be using this shortcut.",
+                systemImage: StatusLevel.warning.symbol
+            )
+            .typo(.caption)
+            .foregroundStyle(Palette.signalWarn)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(needsInputMonitoring ? PermissionCopy.openSettingsShortButton : "Try Again") {
+                if needsInputMonitoring {
+                    HotkeyRegistrationFix.requestInputMonitoring()
+                } else {
+                    HotkeyRegistrationFix.retry()
+                }
+                refreshRegistrations()
+            }
+            .buttonTier(.secondary)
+            .controlSize(.small)
+        }
+    }
+
+    private func refreshRegistrations() {
+        let wasListenEventGranted = listenEventGranted
+        listenEventGranted = ListenEventPermission.isGranted
+        if HotkeyRegistrationFix.shouldRetry(
+            accessibilityArrived: false,
+            inputMonitoringArrived: listenEventGranted && !wasListenEventGranted
+        ) {
+            HotkeyRegistrationFix.retry()
+        }
+        let hotkeys = HotkeyManager.shared
+        var failed: Set<CaptureTarget> = []
+        if !hotkeys.isHealthy { failed.insert(.dictation) }
+        if store.secondBinding != nil, !hotkeys.isSecondDictationRegistered { failed.insert(.second) }
+        if store.meetingBinding != nil, !hotkeys.isMeetingRegistered { failed.insert(.meeting) }
+        if notWorking != failed { notWorking = failed }
     }
 
     private func binding(for target: CaptureTarget) -> HotkeyBinding? {
@@ -424,7 +494,13 @@ struct HotkeyPane: View {
 
     /// A read-only, single-line row: the card's button name, what it does,
     /// and its key — tighter than a setting row, since nothing here is edited.
-    private func referenceRow(_ title: String, detail: String, keys: [String]) -> some View {
+    /// `orKeys` is a second shortcut that does the same.
+    private func referenceRow(
+        _ title: String,
+        detail: String,
+        keys: [String],
+        orKeys: [String]? = nil
+    ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
             // A fixed title column, so the explanations start on one edge.
             Text(title)
@@ -438,6 +514,13 @@ struct HotkeyPane: View {
             Spacer(minLength: Space.s4)
             Keycap(keys: keys)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            if let orKeys {
+                Text("or")
+                    .typo(.caption)
+                    .foregroundStyle(Palette.inkMuted)
+                Keycap(keys: orKeys)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
         }
         .padding(.vertical, Space.s4)
         .padding(.horizontal, FormMetrics.rowHorizontalPadding)
@@ -492,9 +575,10 @@ struct HotkeyPane: View {
     private var secondModelSections: [DropdownSection<String>] {
         let models = ModelCatalog.choices(keeping: store.secondModelId)
         return DropdownSection<String>.models(models, value: \.id) { model in
-            switch registry.readiness(for: model.id) {
+            let readiness = registry.readiness(for: model.id)
+            switch readiness {
             case .installed: return nil
-            case .preparing: return "Downloading"
+            case .preparing: return readiness.isLoadingOrCompiling ? "Loading" : "Downloading"
             case .notInstalled, .failed: return model.isCloud ? "No API key" : "Not downloaded"
             }
         }
@@ -664,10 +748,10 @@ struct HotkeyPane: View {
     }
 }
 
-/// The shortcut fixes General's Permissions group and first-run setup share,
-/// so the two can't drift apart.
+/// The shortcut fixes the Shortcut pane, General's Permissions group and
+/// first-run setup share, so they can't drift apart.
 enum HotkeyRegistrationFix {
-    /// Both shortcuts: either can be the one that didn't register.
+    /// All three shortcuts: any can be the one that didn't register.
     static func retry() {
         DictationController.shared.retryHotkeyRegistrationIfNeeded()
         MeetingController.shared.retryHotkeyRegistrationIfNeeded()
@@ -780,6 +864,8 @@ struct GeneralPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }
+        .task { await AccessibilityStatus.shared.observe() }
+        .onChange(of: AccessibilityStatus.shared.isGranted) { refreshPermissions() }
         .alert(
             permissionAlert?.title ?? "",
             isPresented: Binding(
@@ -798,7 +884,8 @@ struct GeneralPane: View {
     private func refreshPermissions() {
         let wasAccessibilityGranted = accessibilityGranted
         let wasListenEventGranted = listenEventGranted
-        accessibilityGranted = AccessibilityPermission.isGranted
+        AccessibilityStatus.shared.refresh()
+        accessibilityGranted = AccessibilityStatus.shared.isGranted
         listenEventGranted = ListenEventPermission.isGranted
         micStatus = MicPermission.status
         if HotkeyRegistrationFix.shouldRetry(
@@ -846,31 +933,85 @@ struct GeneralPane: View {
     }
 
     /// The first row: start or stop a dictation, the shortcut that does the
-    /// same from any app, and whether the dictation model is ready. The Start
-    /// button is the pane's one filled control.
+    /// same from any app, and whether the dictation model is ready. While
+    /// dictation can't start it names what is in the way, with the fix where
+    /// Start is.
     private var dictationRow: some View {
-        HStack(alignment: .center, spacing: Space.s6) {
+        let obstacle = DictationObstacle.current
+        return HStack(alignment: .center, spacing: Space.s6) {
             VStack(alignment: .leading, spacing: Space.s1) {
-                Text(recordingTitle)
+                Text(obstacle == nil ? recordingTitle : "Start dictation")
                     .typo(.body)
                     .foregroundStyle(Palette.ink)
-                dictationStatusLine
+                if let obstacle {
+                    obstacleLine(obstacle)
+                } else {
+                    dictationStatusLine
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button(action: handleStartTap) {
-                Label {
-                    Text(isRecording ? "Stop" : "Start")
-                } icon: {
-                    Image(systemName: isRecording ? "stop.fill" : "record.circle")
-                        .foregroundStyle(isRecording ? Palette.signalLive : Palette.ink)
-                        .contentTransition(.symbolEffect(.replace.downUp))
+            if let fix = obstacle?.fix {
+                Button(fix.title) { run(fix) }
+                    .buttonTier(.secondary)
+            } else {
+                Button(action: handleStartTap) {
+                    Label {
+                        Text(isRecording ? "Stop" : "Start")
+                    } icon: {
+                        Image(systemName: isRecording ? "stop.fill" : "record.circle")
+                            .foregroundStyle(isRecording ? Palette.signalLive : Palette.ink)
+                            .contentTransition(.symbolEffect(.replace.downUp))
+                    }
                 }
+                .buttonTier(.secondary)
+                .help(isRecording ? "Stop dictation" : "Start dictation")
             }
-            .buttonTier(.secondary)
-            .help(isRecording ? "Stop dictation" : "Start dictation")
         }
         .settingsRowPadding()
+    }
+
+    /// "● Accessibility is off. Dictation can't start without it.", or how far
+    /// the model's download or first load is, with its bar.
+    @ViewBuilder
+    private func obstacleLine(_ obstacle: DictationObstacle) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+            StatusDot(obstacle.fix == nil ? .busy : .attention, size: 6)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+            Text(obstacle.explanation)
+                .typo(.caption)
+                .monospacedDigit()
+                .foregroundStyle(Palette.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        switch obstacle {
+        // 0 is what the registry publishes before any byte arrives: an
+        // unmeasured bar, not an empty one that looks stuck. Two views,
+        // because one given a value later stays unmeasured.
+        case .downloading(_, let fraction, _) where fraction > 0:
+            obstacleBar(ProgressView(value: fraction))
+        case .downloading, .loading:
+            obstacleBar(ProgressView())
+        case .accessibilityOff, .noModel, .needsKey, .notDownloaded, .failed:
+            EmptyView()
+        }
+    }
+
+    private func obstacleBar(_ bar: some View) -> some View {
+        bar
+            .progressViewStyle(.linear)
+            .accessibilityHidden(true)
+    }
+
+    private func run(_ fix: DictationObstacle.Fix) {
+        switch fix {
+        case .openAccessibilitySettings: PermissionAlert.accessibility.openSystemSettings()
+        case .chooseModel: SettingsRouter.shared.pendingSection = .models
+        case .addKey(let provider): SettingsRouter.shared.showAPIKey(of: provider)
+        case .download, .retry:
+            guard let model = registry.activeModel else { return }
+            Task { await registry.prepareModel(id: model.id) }
+        }
     }
 
     /// Idle: the same status line as the sidebar chip ("Ready · GPT

@@ -101,6 +101,73 @@ nonisolated enum FirstRunSetup {
         plan.countsAccessibilityStep && !accessibilityAllowed ? .accessibility : .firstDictation
     }
 
+    // MARK: - The test take
+
+    /// How far the last step is.
+    enum TakeStage: Equatable, Sendable {
+        /// The dictation model is still downloading, or loading for the first
+        /// time, so a take would only bring up a waiting card.
+        case gettingModel
+        case trying
+        /// Words landed in the field: setup has nothing left to ask.
+        case finished
+    }
+
+    static func takeStage(fieldText: String, modelIsOnItsWay: Bool) -> TakeStage {
+        if canFinish(fieldText: fieldText) { return .finished }
+        return modelIsOnItsWay ? .gettingModel : .trying
+    }
+
+    static func takeTitle(_ stage: TakeStage) -> String {
+        stage == .finished ? "You're set up" : "Try your first dictation"
+    }
+
+    static let gettingModelInstruction = "Getting the speech model first. You can try it in a moment."
+
+    /// What the take depends on, one line of the list each.
+    enum Check: CaseIterable, Sendable {
+        case microphone
+        case accessibility
+        case shortcut
+        case model
+    }
+
+    /// The lines to list, in order. What everything waits for leads; once the
+    /// take has landed only what still isn't right is worth a line.
+    static func checks(_ stage: TakeStage, unresolved: Set<Check>) -> [Check] {
+        switch stage {
+        case .gettingModel: return [.model] + Check.allCases.filter { $0 != .model }
+        case .trying: return Check.allCases
+        case .finished: return Check.allCases.filter(unresolved.contains)
+        }
+    }
+
+    /// What happens from now on, said once the take has landed.
+    enum ClosingLine: Hashable, Sendable {
+        /// After the shortcut's key cap.
+        case shortcut
+        case menuBar
+        case login
+
+        var text: String {
+            switch self {
+            case .shortcut: return "works in every app"
+            case .menuBar: return "VoiceToText stays in the menu bar when you close this window"
+            case .login: return "It opens when you log in. Change that in General."
+            }
+        }
+    }
+
+    /// Only the ones that are true: a shortcut that isn't working is in the
+    /// list above them instead.
+    static func closingLines(shortcutWorks: Bool, showsMenuBarIcon: Bool, opensAtLogin: Bool) -> [ClosingLine] {
+        var lines: [ClosingLine] = []
+        if shortcutWorks { lines.append(.shortcut) }
+        if showsMenuBarIcon { lines.append(.menuBar) }
+        if opensAtLogin { lines.append(.login) }
+        return lines
+    }
+
     /// A run of words, or the dictation shortcut drawn as a key cap.
     enum InstructionPart: Equatable, Sendable {
         case text(String)

@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 /// What the home list opens: pushed onto the stack on iPhone, shown in the
 /// detail column beside the list on iPad.
 enum HomeRoute: Hashable {
-    case recording(UUID)
+    /// With the tab a search found it by, when that isn't the transcript.
+    case recording(UUID, DetailTab? = nil)
     case macConversations(String)
     case macConversation(String, UUID, SearchFocus? = nil)
 }
@@ -219,8 +220,8 @@ struct RootView: View {
     @ViewBuilder
     private func opened(_ route: HomeRoute) -> some View {
         switch route {
-        case .recording(let id):
-            DetailView(id: id, openSettings: { showSettings = true })
+        case .recording(let id, let tab):
+            DetailView(id: id, matchedTab: tab, openSettings: { showSettings = true })
         case .macConversations(let macID):
             MacConversationsView(macID: macID)
         case .macConversation(let macID, let id, let focus):
@@ -234,8 +235,8 @@ struct RootView: View {
     @ViewBuilder
     private var detail: some View {
         switch selection {
-        case .recording(let id)? where library.visibleEntries.contains { $0.id == id }:
-            opened(.recording(id)).id(selection)
+        case .recording(let id, let tab)? where library.visibleEntries.contains { $0.id == id }:
+            opened(.recording(id, tab)).id(selection)
         case .macConversation?:
             if let selection { opened(selection).id(selection) }
         default:
@@ -265,7 +266,7 @@ struct RootView: View {
     private func moveSelection(by delta: Int) {
         let routes = sidebarRoutes
         guard !routes.isEmpty else { return }
-        guard let selection, let index = routes.firstIndex(of: selection) else {
+        guard let selection, let index = routes.firstIndex(where: { $0.rowID == selection.rowID }) else {
             self.selection = delta < 0 ? routes.last : routes.first
             return
         }
@@ -274,7 +275,7 @@ struct RootView: View {
 
     private var sidebarRoutes: [HomeRoute] {
         if let destination { return MacHomeList.routes(link: destination, query: query, search: macSearch) }
-        return LibraryList.shown(query: query).map { .recording($0.id) }
+        return LibraryList.shown(query: query).map { RecordingRowLink(entry: $0, query: query).route }
     }
 
     private var shownProblem: RootProblem? {
@@ -468,10 +469,19 @@ struct UndoDeleteToast: View {
             Image(systemName: "trash")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-            Spacer(minLength: 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .truncationMode(.middle)
+                }
+            }
+            .lineLimit(1)
+            .padding(.trailing, 14)
             Button(action: undo) {
                 HStack(spacing: 6) {
                     UndoRing(deadline: pending.deadline, window: pending.window)
@@ -489,8 +499,7 @@ struct UndoDeleteToast: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 6)
-        .frame(height: 46)
-        .fixedSize(horizontal: true, vertical: false)
+        .padding(.vertical, 6)
         .background(.regularMaterial, in: Capsule())
         .overlay { Capsule().strokeBorder(Color(.label).opacity(0.1), lineWidth: 0.5) }
         .shadow(color: .black.opacity(0.14), radius: 18, y: 6)
@@ -502,8 +511,17 @@ struct UndoDeleteToast: View {
         pending.ids.count == 1 ? "Recording deleted" : "\(pending.ids.count) recordings deleted"
     }
 
+    /// Which one it was: "Today at 14:07 · 1:34:05", or an imported file's
+    /// name in place of the date. Nil for more than one.
+    private var detail: String? {
+        guard pending.ids.count == 1, let entry = Library.shared.entry(id: pending.ids[0]) else { return nil }
+        let name = entry.sourceFileName ?? RecordingDateFormat.rowLabel(entry.createdAt)
+        return "\(name) · \(DurationFormat.clock(entry.durationSeconds))"
+    }
+
     private func announce() {
-        var message = AttributedString(title + ". Undo available.")
+        let subject = [title, detail].compactMap { $0 }.joined(separator: ". ")
+        var message = AttributedString(subject + ". Undo available.")
         message.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(message).post()
     }
@@ -685,7 +703,7 @@ extension HomeRoute {
     /// The id the row for this route is listed under.
     var rowID: UUID? {
         switch self {
-        case .recording(let id), .macConversation(_, let id, _): return id
+        case .recording(let id, _), .macConversation(_, let id, _): return id
         case .macConversations: return nil
         }
     }
@@ -755,8 +773,14 @@ struct RecordingRowLink: View {
     /// neither line is spent on the gap between them.
     private var preview: String { SearchSnippet.collapsed(entry.transcript.prefix(400)) }
 
+    /// Where the search matched, when it isn't in the transcript.
+    private var passage: HistorySearch.Passage? { HistorySearch.passage(of: entry, query: query) }
+
+    var route: HomeRoute { .recording(entry.id, passage.flatMap { DetailTab($0.place) }) }
+
     var body: some View {
-        NavigationLink(value: HomeRoute.recording(entry.id)) {
+        let passage = passage
+        NavigationLink(value: route) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     if let fileName = entry.sourceFileName {
@@ -765,7 +789,12 @@ struct RecordingRowLink: View {
                     if entry.transcriptIsPlaceholder {
                         PendingLabel(entry: entry)
                     } else {
-                        Text(HistorySearch.highlighted(preview, query: query))
+                        if let passage {
+                            Text(passage.label)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(HistorySearch.highlighted(passage?.text ?? preview, query: query))
                             .font(.body)
                             .lineLimit(2)
                     }

@@ -201,6 +201,13 @@ nonisolated struct HUDCompactMetrics: Equatable, Sendable {
         Radius.concentric(parent: cornerRadius, inset: controlInset)
     }
 
+    /// How many bars fit a meter that had to give up room and is `width` wide:
+    /// each at least as wide as the gap beside it, so fewer bars rather than
+    /// bars too thin to see.
+    func meterBars(fitting width: CGFloat) -> Int {
+        max(1, min(meterBars, Int((width + meterSpacing) / (meterSpacing * 2))))
+    }
+
     /// `leadsWithControl` when the row starts with a control rather than the
     /// dot: both ends then sit at the one inset that is concentric with the
     /// capsule.
@@ -407,10 +414,9 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         mode == .reviewing
     }
 
-    /// One slot on the failure card, filled either by the empty state or by
-    /// what the take managed to keep — `hasSalvagedAudio` picks which. Same
-    /// absorbed height either way, so the control row's bottom edge does not
-    /// move.
+    /// One line on the failure card, filled either by the empty state or by
+    /// what the take managed to keep — `hasSalvagedAudio` picks which. The
+    /// same height either way.
     var showsEmptyState: Bool {
         mode == .failed
     }
@@ -462,11 +468,10 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         // transcript underneath it does not shift by a pixel.
         case .resumeRecording, .reviewing:
             return reviewHeight
-        // The failure card keeps the height it always had: it has no editor
-        // of its own to fit, only an empty state that absorbs the slack, and
-        // its banner was never part of its minimum.
+        // The warning, the line under it and the buttons, and nothing to hold
+        // open around them: a warning that wraps makes the card taller.
         case .failed:
-            return Self.reviewChrome(showsChips: showsChips) + max(HUDMetrics.editorHeight, editorHeight)
+            return 0
         // Just the control row: the notice is as small as a card gets.
         case .discarded:
             return 0
@@ -501,7 +506,6 @@ nonisolated struct HUDLayout: Equatable, Sendable {
     /// The heights of the sections this mode stacks, top to bottom.
     private var sectionHeights: [CGFloat] {
         var rows = fixedSectionHeights
-        if showsEmptyState { rows.insert(emptyStateHeight, at: rows.count - 1) }
         if showsPreparing { rows.insert(preparingHeight, at: rows.count - 1) }
         if showsResumeTranscript { rows.insert(resumeTranscriptHeight, at: hasBanner ? 1 : 0) }
         return rows
@@ -517,6 +521,7 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         if showsInlineMeter { rows.append(HUDMetrics.inlineMeterHeight) }
         if showsEditor { rows.append(editorHeight) }
         if showsChipRow { rows.append(HUDMetrics.chipRowHeight) }
+        if showsEmptyState { rows.append(HUDMetrics.emptyStateHeight) }
         // The control row, or the compact row that stands in its slot at the
         // same height.
         rows.append(HUDMetrics.controlRowHeight)
@@ -539,15 +544,9 @@ nonisolated struct HUDLayout: Equatable, Sendable {
         return max(natural, minHeight - used)
     }
 
-    /// The failure card's content is far shorter than its minimum height, so
-    /// the empty-state block takes the difference.
-    var emptyStateHeight: CGFloat {
-        absorbedHeight(natural: HUDMetrics.emptyStateHeight)
-    }
-
     /// The preparing card's three lines are shorter than the recording height it
     /// holds, and the control row must stay welded to the bottom edge, so this
-    /// block takes the difference — same rule as the empty state.
+    /// block takes the difference.
     var preparingHeight: CGFloat {
         absorbedHeight(natural: HUDMetrics.preparingHeight)
     }
@@ -578,5 +577,17 @@ nonisolated struct HUDLayout: Equatable, Sendable {
             + HUDMetrics.gap * CGFloat(max(0, rows.count - 1))
             + verticalInsets
         return CGSize(width: width, height: max(minHeight, content))
+    }
+}
+
+extension View {
+    /// The card's height is its content's, never the panel's: the panel is
+    /// sized FROM this, so it must not be sized BY it. Fixed outside the
+    /// minimum, not inside it: a minimum frame that is offered less than its
+    /// content takes the offer, and the panel's old height would then cut the
+    /// card when a warning appears on it.
+    func hudCardHeight(minimum: CGFloat) -> some View {
+        frame(minHeight: minimum)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

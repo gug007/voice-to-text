@@ -44,6 +44,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     /// The fix under the status row ("Open Models…"), shown only while
     /// dictation can't run.
     private var statusFixMenuItem: NSMenuItem?
+    /// Why the icon is a triangle over a "Ready" menu, shown only while a
+    /// conversation is what it warns of.
+    private var conversationFailureMenuItem: NSMenuItem?
     /// The Start/Stop Dictation row, retained for the same reason: dictation can
     /// start while the menu is up (the standalone-modifier hotkey is a
     /// CGEventTap, which — unlike a Carbon hotkey — still fires during menu
@@ -71,6 +74,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     private var renderedMicrophones: MicrophoneMenu?
     /// Keeps `InputDeviceMonitor` listening for as long as the menu is open.
     private var microphoneObservation: Task<Void, Never>?
+    /// Keeps `AccessibilityStatus` current for as long as the menu is open.
+    private var accessibilityObservation: Task<Void, Never>?
     /// Copy Last Transcript, retained so a take that lands in History while
     /// the menu is up enables it.
     private var copyLastMenuItem: NSMenuItem?
@@ -116,6 +121,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     private func remove() {
         stopElapsedTicker()
         stopObservingMicrophones()
+        stopObservingAccessibility()
         isMenuOpen = false
         glyphView?.removeFromSuperview()
         glyphView = nil
@@ -123,6 +129,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         statusMenuItem = nil
         statusView = nil
         statusFixMenuItem = nil
+        conversationFailureMenuItem = nil
         dictationMenuItem = nil
         conversationMenuItem = nil
         saveConversationMenuItem = nil
@@ -148,6 +155,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         case transcribing
         case reviewing
         case error
+        /// The last conversation failed. Drawn as `error`; apart so that the
+        /// menu can say which of the two it is.
+        case conversationError
         case conversationRecording
         case conversationRecordingScreen
         case conversationTranscribing
@@ -158,7 +168,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             case .preparing: return "arrow.down.circle"
             case .transcribing, .conversationTranscribing: return "waveform.badge.magnifyingglass"
             case .reviewing: return "text.cursor"
-            case .error: return "exclamationmark.triangle.fill"
+            case .error, .conversationError: return "exclamationmark.triangle.fill"
             case .conversationRecording: return "record.circle"
             case .conversationRecordingScreen: return "inset.filled.rectangle.badge.record"
             }
@@ -171,7 +181,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         var tint: NSColor? {
             switch self {
             case .recording, .conversationRecording, .conversationRecordingScreen: return Palette.signalLiveNS
-            case .error: return Palette.signalWarnNS
+            case .error, .conversationError: return Palette.signalWarnNS
             case .idle, .preparing, .transcribing, .reviewing, .conversationTranscribing: return nil
             }
         }
@@ -181,7 +191,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             case .preparing: return .variableColorCumulative
             case .recording: return .variableColorIterative
             case .transcribing, .conversationRecording, .conversationRecordingScreen, .conversationTranscribing: return .pulse
-            case .error: return .bounce
+            case .error, .conversationError: return .bounce
             case .idle, .reviewing: return .none
             }
         }
@@ -194,7 +204,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             case .recording: return "VoiceToText — recording"
             case .transcribing: return "VoiceToText — transcribing"
             case .reviewing: return "VoiceToText — reviewing transcript"
-            case .error: return "VoiceToText — needs attention"
+            case .error, .conversationError: return "VoiceToText — needs attention"
             case .conversationRecording: return "VoiceToText — recording conversation, audio only"
             case .conversationRecordingScreen: return "VoiceToText — recording conversation, screen + audio"
             case .conversationTranscribing: return "VoiceToText — transcribing conversation"
@@ -247,12 +257,22 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             switch meeting {
             case .recording: self = capture.recordsScreen ? .conversationRecordingScreen : .conversationRecording
             case .saving, .importing: self = .conversationTranscribing
-            case .error: self = .error
+            case .error: self = .conversationError
             // The recorder is free, but the last conversation may still be
             // turning into text, or have failed to with nobody looking.
             case .idle where transcripts.queue.active?.kind == .conversation: self = .conversationTranscribing
-            case .idle: self = transcripts.failedConversation == nil ? .idle : .error
+            case .idle: self = transcripts.failedConversation == nil ? .idle : .conversationError
             }
+        }
+
+        @MainActor
+        static var current: Glyph {
+            Glyph(
+                dictation: DictationController.shared.state,
+                meeting: MeetingController.shared.state,
+                capture: MeetingController.shared.capture,
+                transcripts: .shared
+            )
         }
     }
 
@@ -279,12 +299,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     /// `.variableColor` cycle mid-stroke.
     private func refreshGlyph(animated: Bool) {
         guard let button = statusItem?.button, let view = glyphView else { return }
-        let glyph = Glyph(
-            dictation: DictationController.shared.state,
-            meeting: MeetingController.shared.state,
-            capture: MeetingController.shared.capture,
-            transcripts: .shared
-        )
+        let glyph = Glyph.current
         guard glyph != renderedGlyph else { return }
         let isFirstDraw = renderedGlyph == nil
         renderedGlyph = glyph
@@ -346,9 +361,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         withObservationTracking {
             _ = DictationController.shared.state
             _ = MeetingController.shared.state
+            _ = MeetingController.shared.erroredRecording
             _ = MeetingController.shared.capture
             _ = TranscriptRegenerator.shared.queue
             _ = TranscriptRegenerator.shared.failedConversation
+            // What the status row says: a download's progress, a key or
+            // Accessibility arriving.
+            _ = AppStatus.current()
             // A take lands in History after the state goes idle; Copy Last
             // Transcript follows it.
             _ = RecordingHistoryStore.shared.entries
@@ -403,6 +422,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         statusMenuItem = nil
         statusView = nil
         statusFixMenuItem = nil
+        conversationFailureMenuItem = nil
         dictationMenuItem = nil
         conversationMenuItem = nil
         saveConversationMenuItem = nil
@@ -422,10 +442,22 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         menu.addItem(status)
         statusMenuItem = status
         statusView = view
-        let fix = NSMenuItem(title: "Open Models…", action: #selector(openStatusFix), keyEquivalent: "")
+        // Titled by `refreshStatusItem`, for what is in the way.
+        let fix = NSMenuItem(title: "", action: #selector(openStatusFix), keyEquivalent: "")
         fix.target = self
         menu.addItem(fix)
         statusFixMenuItem = fix
+        // Titled by `refreshStatusItem` too.
+        let conversationFailure = NSMenuItem(
+            title: "",
+            action: #selector(openConversations),
+            keyEquivalent: ""
+        )
+        conversationFailure.target = self
+        conversationFailure.image = Self.warningIcon
+        menu.addItem(conversationFailure)
+        conversationFailureMenuItem = conversationFailure
+        AccessibilityStatus.shared.refresh()
         refreshStatusItem()
         menu.addItem(.separator())
 
@@ -570,6 +602,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         // far as the submenu.
         stopObservingMicrophones()
         microphoneObservation = Task { await InputDeviceMonitor.shared.observe() }
+        stopObservingAccessibility()
+        accessibilityObservation = Task { await AccessibilityStatus.shared.observe() }
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -578,11 +612,17 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         // starts it, and this is the one path out of tracking.
         stopElapsedTicker()
         stopObservingMicrophones()
+        stopObservingAccessibility()
     }
 
     private func stopObservingMicrophones() {
         microphoneObservation?.cancel()
         microphoneObservation = nil
+    }
+
+    private func stopObservingAccessibility() {
+        accessibilityObservation?.cancel()
+        accessibilityObservation = nil
     }
 
     private func item(title: String, symbol: String, action: Selector) -> NSMenuItem {
@@ -602,6 +642,18 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             )
         image?.isTemplate = true
         return image
+    }
+
+    /// The menu bar's own triangle at a menu row's size, in its amber: a
+    /// template would take the menu's text colour.
+    private static var warningIcon: NSImage? {
+        guard let symbol = menuIcon(Glyph.conversationError.symbol), let tint = Glyph.conversationError.tint else { return nil }
+        return NSImage(size: symbol.size, flipped: false) { rect in
+            symbol.draw(in: rect)
+            tint.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
     }
 
     // MARK: - Shortcuts
@@ -691,6 +743,17 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             fixItem.isHidden = line.fix == nil
             fixItem.toolTip = line.fix?.tip
             fixItem.representedObject = line.fix?.keyProvider
+            if let fix = line.fix {
+                fixItem.title = fix.title
+                fixItem.action = fix.action
+            }
+        }
+        if let row = conversationFailureMenuItem {
+            row.isHidden = Glyph.current != .conversationError
+            row.title = ConversationTrouble(
+                untranscribedReason: MeetingController.shared.erroredRecording?.untranscribedReason,
+                transcriptFailed: TranscriptRegenerator.shared.failedConversation != nil
+            ).menuTitle
         }
     }
 
@@ -701,8 +764,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         var fix: StatusFix?
     }
 
-    /// What to do in Models when dictation can't run.
+    /// What to do when dictation can't run, in Models unless it says otherwise.
     private struct StatusFix {
+        var title = "Open Models…"
+        var action = #selector(MenuBarItem.openStatusFix)
         /// The provider whose key or credit is the problem; nil for a model on
         /// this Mac.
         var keyProvider: CloudProvider?
@@ -735,9 +800,17 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         )
     }
 
-    /// A cloud model that can't run needs its provider's key or credit looked
-    /// at; anything else is a missing model or a download.
+    /// Accessibility is given in System Settings. A cloud model that can't run
+    /// needs its provider's key or credit looked at; anything else is a
+    /// missing model or a download.
     private static var statusFix: StatusFix {
+        if DictationObstacle.current == .accessibilityOff {
+            return StatusFix(
+                title: "\(PermissionCopy.openSystemSettingsButton)…",
+                action: #selector(openAccessibilitySettings),
+                tip: PermissionCopy.accessibilityEnable
+            )
+        }
         if let provider = ModelRegistry.shared.activeModel?.backend.cloudProvider {
             return StatusFix(keyProvider: provider, tip: "Add or check the \(provider.displayName) API key in Models.")
         }
@@ -1070,6 +1143,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     @objc private func openConversations() {
         WindowOpener.shared.showMain(section: .meetings)
+    }
+
+    @objc private func openAccessibilitySettings() {
+        GeneralPane.PermissionAlert.accessibility.openSystemSettings()
     }
 
     @objc private func openStatusFix(_ sender: NSMenuItem) {

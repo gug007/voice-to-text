@@ -76,10 +76,6 @@ struct MeetingsPane: View {
 
     var body: some View {
         PaneScaffold {
-            if !screenGranted && !controller.isRecorderBusy {
-                permissionCard
-            }
-
             ClosedModelsBanner(registry: registry, role: .conversations)
 
             VStack(alignment: .leading, spacing: FormMetrics.groupLabelGap) {
@@ -91,14 +87,15 @@ struct MeetingsPane: View {
 
             recordingOptionsGroup
 
-            if controller.state == .idle, let summary = controller.lastSavedSummary {
-                savedBanner(summary)
+            if controller.state == .idle, let notice = controller.savedNotice {
+                savedBanner(notice)
             }
 
             conversationsList
         }
         .animation(motion.layout, value: controller.state)
         .animation(motion.layout, value: controller.discarded)
+        .animation(motion.layout, value: controller.savedNotice)
         .animation(motion.layout, value: transcripts.queue)
         .animation(motion.layout, value: transcripts.failedConversation)
         .animation(motion.layout, value: conversations)
@@ -132,10 +129,11 @@ struct MeetingsPane: View {
         .onReceive(NotificationCenter.default.publisher(for: MicrophonePreference.didChangeNotification)) { _ in
             micPreference = MicrophonePreference.stored(in: .standard)
         }
-        // Don't strand a stale error message, or keep a clip playing, when the
-        // user navigates away (dismissError is a no-op while busy).
+        // Don't strand a stale error or confirmation, or keep a clip playing,
+        // when the user navigates away (dismissError is a no-op while busy).
         .onDisappear {
             controller.dismissError()
+            controller.dismissSavedNotice()
             transcripts.dismissFailedConversation()
             player.stop()
         }
@@ -200,6 +198,7 @@ struct MeetingsPane: View {
             RecordingSectionsList(
                 sections: [HistorySection(id: "recent", title: "Recent", entries: Array(conversations.prefix(Self.recentLimit)))],
                 showsTypeBadge: false,
+                paneStopsTranscription: true,
                 insightTabs: $insightTabs,
                 expandedID: $expandedID,
                 headerLink: .init(
@@ -214,23 +213,6 @@ struct MeetingsPane: View {
                 )
             )
         }
-    }
-
-    // MARK: - Permission
-
-    private var permissionCard: some View {
-        StatusPlate([
-            StatusItem(
-                id: "screen-recording",
-                level: .warning,
-                title: PermissionCopy.screenRecordingTitle,
-                message: PermissionCopy.screenRecordingPurpose,
-                actionTitle: PermissionCopy.openSettingsShortButton
-            ) {
-                ScreenCapturePermission.request()
-                ScreenCapturePermission.openSystemSettings()
-            }
-        ])
     }
 
     // MARK: - State-driven card
@@ -256,7 +238,7 @@ struct MeetingsPane: View {
             recordingOptionsDisclosure
 
             if optionsExpanded {
-                if !controller.isRecorderBusy {
+                if showsTranscriptionModel {
                     transcriptionModelRow
                 }
                 SettingsRow(
@@ -290,7 +272,7 @@ struct MeetingsPane: View {
             }
         }
         .animation(motion.layout, value: optionsExpanded)
-        .animation(motion.layout, value: controller.isRecorderBusy)
+        .animation(motion.layout, value: showsTranscriptionModel)
         .animation(motion.layout, value: removeSilence)
         .animation(motion.layout, value: suggestsOnCalls)
         .onChange(of: suggestsOnCalls) { _, _ in CallPromptController.shared.applySetting() }
@@ -353,9 +335,12 @@ struct MeetingsPane: View {
         return removeSilence ? "\(hud) · Silence removed" : hud
     }
 
+    /// Not during an import, which took its model as it started. A recording
+    /// takes it only as it stops.
+    private var showsTranscriptionModel: Bool { controller.state != .importing }
+
     /// A transcription model for conversations, independent of dictation's.
-    /// Only while idle — it has no bearing on a recording in flight. Streaming
-    /// models are excluded: they're built for live mic input.
+    /// Streaming models are excluded: they're built for live mic input.
     private var transcriptionModelRow: some View {
         SettingsRow("Transcription model", caption: conversationModelLocation) {
             MinimalDropdown(
@@ -364,6 +349,7 @@ struct MeetingsPane: View {
                 title: "Transcription model",
                 tooltip: "The model that transcribes conversations and imported files"
             )
+            .disabled(controller.holdsConversationModel)
         }
     }
 
@@ -392,15 +378,20 @@ struct MeetingsPane: View {
     }
 
     /// Where the audio goes, for the model a conversation will actually use —
-    /// a cloud model uploads an hour of someone's meeting.
+    /// a cloud model uploads an hour of someone's meeting. While one records,
+    /// also when the choice counts.
     private var conversationModelLocation: String {
         guard let model = registry.conversationModel else {
             return "Used for recordings and uploaded files."
         }
         if let provider = model.backend.cloudProvider {
-            return "Audio is uploaded to \(provider.displayName) to transcribe it."
+            return isRecording
+                ? "Used when you stop. Audio is uploaded to \(provider.displayName)."
+                : "Audio is uploaded to \(provider.displayName) to transcribe it."
         }
-        return "Transcribed on this Mac; audio never leaves it."
+        return isRecording
+            ? "Used when you stop. Audio never leaves this Mac."
+            : "Transcribed on this Mac; audio never leaves it."
     }
 
     /// The catalog minus streaming/realtime engines, which don't apply to
@@ -492,6 +483,11 @@ struct MeetingsPane: View {
                     }
                 }
 
+                if canChooseCapture, let model = modelMissingKey, let provider = model.backend.cloudProvider {
+                    missingKeyNote(model, provider: provider)
+                        .transition(.opacity)
+                }
+
                 sessionActions
 
                 if case .error(let message) = controller.state {
@@ -522,8 +518,9 @@ struct MeetingsPane: View {
         }
     }
 
-    /// "● Ready" on one baseline, the inputs and model under it — all on the
-    /// card's one leading edge, with the buttons and the shortcut below.
+    /// "● Ready" on one baseline, the inputs under it — all on the card's one
+    /// leading edge, with the buttons and the shortcut below. Without Screen
+    /// Recording access, that it's needed and why.
     private var sessionHeader: some View {
         HStack(alignment: .top, spacing: Space.s4) {
             VStack(alignment: .leading, spacing: Space.s1) {
@@ -538,12 +535,17 @@ struct MeetingsPane: View {
                         .typo(.headline)
                         .foregroundStyle(Palette.ink)
                 }
-                sessionDetail
-                    .typo(.caption)
-                    .foregroundStyle(Palette.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                if showsMicrophoneMenu {
+                    microphoneLine
+                } else {
+                    Text(sessionDetail)
+                        .typo(.caption)
+                        .foregroundStyle(Palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .accessibilityElement(children: .combine)
+            // The microphone's menu has to be an element of its own.
+            .accessibilityElement(children: showsMicrophoneMenu ? .contain : .combine)
 
             Spacer(minLength: Space.s4)
 
@@ -559,42 +561,81 @@ struct MeetingsPane: View {
     }
 
     /// The app-wide ready green when a recording can start; attention when
-    /// something is in the way (no Screen Recording access, a failed start).
+    /// something is in the way (no Screen Recording access, a failed start, a
+    /// model that couldn't transcribe the recording).
     private var restingTone: AppStatus.Tone {
         if case .error = controller.state { return .attention }
-        return screenGranted ? .ready : .attention
+        return screenGranted && modelMissingKey == nil ? .ready : .attention
+    }
+
+    /// The conversation model, when it can't run for want of an API key.
+    private var modelMissingKey: ModelDescriptor? {
+        guard let model = registry.conversationModel,
+              let provider = model.backend.cloudProvider, !provider.hasAPIKey else { return nil }
+        return model
     }
 
     private var sessionTitle: String {
         switch controller.state {
         case .recording: return "Recording \(controller.capture.phrase)"
         case .saving: return controller.isRemovingSilence ? "Removing silence…" : "Saving…"
-        case .idle, .error, .importing: return "Ready"
+        case .idle, .error, .importing: return screenGranted ? "Ready" : PermissionCopy.screenRecordingTitle
         }
     }
 
-    /// What will be captured: "MacBook Pro Microphone + system audio", and
-    /// "+ screen" when that is too. The model is named once, in Recording Options. While saving, what is
-    /// happening instead.
-    private var sessionDetail: Text {
+    /// What is being captured: "MacBook Pro Microphone + system audio", and
+    /// "+ screen" when that is too. The model is named once, in Recording
+    /// Options. While saving, what is happening instead; without Screen
+    /// Recording access, why it is needed.
+    private var sessionDetail: String {
         if isSaving {
-            return Text(controller.isRemovingSilence ? Self.removingSilenceDetail : "Filing the recording in History.")
+            return controller.isRemovingSilence ? Self.removingSilenceDetail : "Filing the recording in History."
         }
-        let mic = (isRecording ? controller.recordedMicrophoneName : microphoneName) ?? "Microphone"
-        let filmsScreen = isRecording ? controller.capture.recordsScreen : recordsScreen
-        return Text(screenGranted
-            ? "\(mic) + system audio\(filmsScreen ? " + screen" : "")"
-            : "\(mic) · system audio needs Screen Recording access")
+        guard isRecording else { return PermissionCopy.screenRecordingPurpose }
+        let mic = controller.recordedMicrophoneName ?? "Microphone"
+        return "\(mic) \(Self.otherInputs(filmsScreen: controller.capture.recordsScreen))"
+    }
+
+    /// The same line before a recording, when the microphone can still be
+    /// changed: its name is a menu.
+    private var microphoneLine: some View {
+        // Centred: the menu has no baseline to share, and one font keeps the
+        // two level.
+        HStack(alignment: .center, spacing: Space.s1) {
+            InlineMicrophoneMenu(name: microphoneName ?? "Microphone", menu: microphoneMenu) {
+                MicrophonePreference.select(uid: $0, from: inputMonitor.snapshot, in: .standard)
+            }
+            // Its hover fill reaches past the text, which stays on the card's
+            // leading edge and in the line.
+            .padding(.leading, -Space.s2)
+            .padding(.vertical, -Space.s1)
+            Text(Self.otherInputs(filmsScreen: recordsScreen))
+                .typo(.caption)
+                .foregroundStyle(Palette.inkMuted)
+                .lineLimit(1)
+                .layoutPriority(1)
+        }
+    }
+
+    private var showsMicrophoneMenu: Bool { canChooseCapture && screenGranted }
+
+    /// What is recorded besides the microphone, after its name.
+    private static func otherInputs(filmsScreen: Bool) -> String {
+        filmsScreen ? "+ system audio + screen" : "+ system audio"
+    }
+
+    private var microphoneMenu: MicrophoneMenu {
+        MicrophoneMenu(
+            storedUID: micPreference.uid,
+            lastKnownName: micPreference.lastKnownName,
+            snapshot: inputMonitor.snapshot
+        )
     }
 
     /// The pinned microphone while it is connected, otherwise the system
     /// default the recorder will fall back to.
     private var microphoneName: String? {
-        let menu = MicrophoneMenu(
-            storedUID: micPreference.uid,
-            lastKnownName: micPreference.lastKnownName,
-            snapshot: inputMonitor.snapshot
-        )
+        let menu = microphoneMenu
         if let uid = menu.selection,
            let row = menu.devices.first(where: { $0.value == uid }),
            row.detail == nil {
@@ -642,6 +683,40 @@ struct MeetingsPane: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The chosen model can't transcribe: what a recording made now would
+    /// come to, and the two ways to change that. Start still works.
+    private func missingKeyNote(_ model: ModelDescriptor, provider: CloudProvider) -> some View {
+        VStack(alignment: .leading, spacing: Space.s3) {
+            WarningNote(message: MeetingTranscriptionIssue.missingKeyWarning(
+                for: model.sectionedDisplayName, provider: provider
+            )) {}
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s4) { missingKeyButtons(model, provider: provider) }
+                VStack(alignment: .leading, spacing: Space.s3) { missingKeyButtons(model, provider: provider) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func missingKeyButtons(_ model: ModelDescriptor, provider: CloudProvider) -> some View {
+        Button("Add API Key…") {
+            SettingsRouter.shared.showAPIKey(of: provider)
+        }
+        .buttonTier(.secondary)
+        .controlSize(.small)
+        .help("Add \(provider.apiKeyPhrase) in Models")
+
+        if let fallback = registry.localFallback(replacing: model.id, canDownload: false),
+           let local = ModelCatalog.model(for: fallback.modelID) {
+            Button("Use \(local.sectionedDisplayName)") {
+                registry.setConversationModel(local.id)
+            }
+            .buttonTier(.secondary)
+            .controlSize(.small)
+            .help("Transcribe conversations on this Mac with \(local.sectionedDisplayName)")
+        }
+    }
+
     @ViewBuilder
     private var sessionActions: some View {
         switch controller.state {
@@ -665,7 +740,12 @@ struct MeetingsPane: View {
                         }
                     }
                 }
-                conversationShortcutHint(verb: "in any app")
+                // Pressed now, the shortcut would only fail.
+                if screenGranted {
+                    conversationShortcutHint(verb: "in any app")
+                } else {
+                    RelaunchOffer()
+                }
             }
         case .recording:
             actionRow(verb: "to stop and transcribe") {
@@ -707,13 +787,22 @@ struct MeetingsPane: View {
 
     @ViewBuilder
     private var idleButtons: some View {
-        Button {
-            Task { await controller.startFromPane() }
-        } label: {
-            Label("Start Conversation", systemImage: "record.circle")
+        if screenGranted {
+            Button {
+                Task { await controller.startFromPane() }
+            } label: {
+                Label("Start Conversation", systemImage: "record.circle")
+            }
+            .buttonTier(.primary)
+            .help(startRecordingHelp)
+        } else {
+            Button(PermissionCopy.openSettingsShortButton) {
+                ScreenCapturePermission.request()
+                ScreenCapturePermission.openSystemSettings()
+            }
+            .buttonTier(.primary)
+            .help("Allow Screen Recording for VoiceToText in System Settings")
         }
-        .buttonTier(.primary)
-        .help(startRecordingHelp)
 
         Button {
             MediaFileImport.chooseAndImport()
@@ -1115,10 +1204,31 @@ struct MeetingsPane: View {
         }
     }
 
-    private func savedBanner(_ summary: String) -> some View {
-        StatusLabel(level: .ready, text: summary)
-            .padding(.horizontal, FormMetrics.rowHorizontalPadding)
-            .transition(.opacity)
+    /// Where the recording went, in as many lines as the window needs.
+    private func savedBanner(_ notice: ConversationSavedNotice) -> some View {
+        HStack(alignment: .center, spacing: Space.s4) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+                Image(systemName: StatusLevel.ready.symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(StatusLevel.ready.tint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text(notice.title)
+                        .foregroundStyle(Palette.ink)
+                    if let detail = notice.detail {
+                        Text(detail)
+                            .foregroundStyle(Palette.inkMuted)
+                    }
+                }
+                .typo(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            IconButton("xmark", label: "Dismiss") { controller.dismissSavedNotice() }
+        }
+        .padding(.horizontal, FormMetrics.rowHorizontalPadding)
+        .transition(.opacity)
     }
 }
 

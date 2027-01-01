@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Observation
 
 enum MicPermission {
     static var status: AVAuthorizationStatus {
@@ -48,6 +49,50 @@ enum AccessibilityPermission {
     static func openSystemSettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         NSWorkspace.shared.open(url)
+    }
+}
+
+/// `AccessibilityPermission.isGranted` for the views that name it: General, the
+/// sidebar's status and the open menu bar menu. macOS doesn't announce when it
+/// changes, so it is read once a second, by one loop however many are looking,
+/// and only while someone is.
+@Observable
+@MainActor
+final class AccessibilityStatus {
+    static let shared = AccessibilityStatus()
+
+    private(set) var isGranted = AccessibilityPermission.isGranted
+
+    @ObservationIgnored private var observers = 0
+    @ObservationIgnored private var polling: Task<Void, Never>?
+
+    private init() {}
+
+    /// Keeps `isGranted` current for as long as the calling task runs, like
+    /// `InputDeviceMonitor.observe()`.
+    func observe() async {
+        observers += 1
+        if observers == 1 {
+            polling = Task {
+                while !Task.isCancelled {
+                    refresh()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+        }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3_600))
+        }
+        observers -= 1
+        if observers == 0 {
+            polling?.cancel()
+            polling = nil
+        }
+    }
+
+    func refresh() {
+        let current = AccessibilityPermission.isGranted
+        if isGranted != current { isGranted = current }
     }
 }
 

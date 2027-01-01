@@ -70,11 +70,11 @@ If you'd rather skip the review step, turn off **Review before pasting** in Sett
 
 - **Toggle or hold.** Press the shortcut to start and again to stop, or switch to **Hold to record** in Settings → Shortcut.
 - **Recording card.** A small floating card shows a live level meter, the elapsed time, and Cancel / Finish buttons. `Esc` cancels (you can turn that off).
-- **Review panel.** `Return` pastes, `Shift+Return` adds a new line, `Esc` discards the take (with a few seconds to undo), and `⌘R` records another take and inserts it at the cursor, so a long prompt can be spoken in passes.
+- **Review panel.** `Return` pastes, `Shift+Return` adds a new line, `Esc` discards the take (with a few seconds to undo), and `⌘R` records another take and inserts it at the cursor, or in place of the words you selected, so a long prompt can be spoken in passes.
 - **Paste, not typing.** VoiceToText saves your clipboard, puts the text on it, sends `⌘V` to the frontmost app, and restores the previous clipboard about a quarter of a second later. Fields that block pasting won't receive text.
 - **No voice commands.** Saying "new line" or "comma" writes those words. There's no built-in filler-word removal; an AI action can clean that up if you want.
 - **Resilient capture.** If the microphone changes mid-take (AirPods switching profiles, for example), recording restarts automatically. If it can't, the audio captured so far is still transcribed. A failed transcription keeps the audio so you can retry, and saves it to History to transcribe again later.
-- The app uses the macOS default input device; there's no microphone picker.
+- **Microphone.** The macOS default input device, or the one you choose in Settings → General, above Start in Conversations, or in the menu bar.
 
 ### AI actions
 
@@ -113,8 +113,8 @@ Conversations is VoiceToText's meeting recorder.
 - Every dictation and every conversation or upload is saved on your Mac with its audio and transcript, in `~/Library/Application Support/VoiceToText/History`.
 - Dictations are saved by default. Turn off **Save New Dictations** in History to stop saving them; takes you cancel in review are removed once the few-second Undo passes. Conversations and uploads are always saved.
 - **Search transcripts** finds text across transcripts, earlier versions, summaries, action items, custom results, speaker names, model, date, and the app a dictation was pasted into.
-- Favorite, play, copy, or delete with a 5-second Undo (`⌘Z`). **Clear All** is undoable too.
-- **Transcribe Again With…** runs any recording through another model and keeps each version side by side.
+- Favorite, play, copy, or delete with a 5-second Undo (`⌘Z`). **Clear All** is undoable too, and can keep your favorites.
+- **Transcribe Again With…** runs any recording through another model, with what it would cost shown beside each one, and keeps every version. **Use This Version** makes an earlier one current again.
 - History keeps the audio of your newest 200 dictations and the text of up to 1,000 older ones. Favorites, conversations, uploads, and recordings with AI insights or speaker names are never removed automatically.
 - **Export** a recording as Markdown, plain text, audio, or its screen video, or several at once with **Select…**. There's no sharing, sync, or transcript editing.
 

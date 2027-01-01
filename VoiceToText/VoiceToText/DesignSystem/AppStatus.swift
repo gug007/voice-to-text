@@ -6,11 +6,13 @@ import SwiftUI
 /// line: "Ready · GPT Transcribe · OpenAI", "Recording…",
 /// "No API key · GPT Transcribe · OpenAI". The sidebar chip, the General
 /// Start row and the menu-bar header all read it, so they never disagree.
+/// What keeps dictation from starting comes from `DictationObstacle`.
 /// Draw its dot with `StatusDot(status.tone)`.
 ///
 /// Reads only observable state (dictation / conversation controllers, the
-/// model registry, the key stores, the credit flag), so a view that calls
-/// `AppStatus.current()` in its body re-renders when any of it changes.
+/// model registry, the key stores, the credit flag, `AccessibilityStatus`), so
+/// a view that calls `AppStatus.current()` in its body re-renders when any of
+/// it changes. Accessibility is only kept current while someone observes it.
 ///
 /// ```swift
 /// let status = AppStatus.current()
@@ -21,7 +23,7 @@ struct AppStatus: Equatable {
         /// Dictation can run. Green dot (`Palette.signalReady`, the one
         /// "ready" green).
         case ready
-        /// Working (loading, transcribing, pasting). Neutral dot.
+        /// Working (downloading, loading, transcribing, pasting). Neutral dot.
         case busy
         /// Recording. Red dot.
         case live
@@ -56,10 +58,17 @@ struct AppStatus: Equatable {
         let registry = ModelRegistry.shared
         let model = registry.activeModel
         let name = model?.nameWithSource
+        let obstacle = DictationObstacle.current.map { obstacle in
+            AppStatus(
+                tone: obstacle.fix == nil ? .busy : .attention,
+                title: obstacle.title,
+                detail: obstacle == .accessibilityOff ? nil : name
+            )
+        }
 
         switch DictationController.shared.state {
         case .recording: return AppStatus(tone: .live, title: "Recording…", detail: name)
-        case .preparing(let loading): return AppStatus(tone: .busy, title: "Loading…", detail: loading)
+        case .preparing(let loading): return obstacle ?? AppStatus(tone: .busy, title: "Loading…", detail: loading)
         case .transcribing: return AppStatus(tone: .busy, title: "Transcribing…", detail: name)
         case .reviewing: return AppStatus(tone: .busy, title: "Reviewing…", detail: name)
         case .delivering: return AppStatus(tone: .busy, title: "Pasting…", detail: name)
@@ -81,25 +90,53 @@ struct AppStatus: Equatable {
             return AppStatus(tone: .busy, title: "Transcribing…", detail: model?.nameWithSource)
         }
 
-        guard let model, let name else {
-            return AppStatus(tone: .attention, title: "No model chosen", detail: nil)
+        if let obstacle { return obstacle }
+        switch model.map({ ModelAvailability.of($0, registry: registry) }) {
+        case .outOfCredit?: return AppStatus(tone: .attention, title: "Out of credit", detail: name)
+        case .loading?: return AppStatus(tone: .busy, title: "Loading…", detail: name)
+        default: return AppStatus(tone: .ready, title: "Ready", detail: name)
         }
-        if let provider = model.backend.cloudProvider {
-            if !provider.hasAPIKey {
-                return AppStatus(tone: .attention, title: "No API key", detail: name)
+    }
+}
+
+extension DictationObstacle {
+    /// What keeps the next dictation from starting. Nil while one is under
+    /// way, except for one that waits for its model's download or first load.
+    @MainActor
+    static var current: DictationObstacle? {
+        let registry = ModelRegistry.shared
+        let model = registry.activeModel
+        switch DictationController.shared.state {
+        case .idle, .error: break
+        case .preparing(let loading):
+            guard let model, loading == model.displayName else { return nil }
+            switch inTheWay(of: model, registry: registry) {
+            case .downloading?, .loading?: break
+            default: return nil
             }
-            if CloudCreditStatus.shared.isOutOfCredit(provider) {
-                return AppStatus(tone: .attention, title: "Out of credit", detail: name)
-            }
-            return AppStatus(tone: .ready, title: "Ready", detail: name)
+        case .recording, .transcribing, .reviewing, .delivering: return nil
         }
-        switch registry.readiness(for: model.id) {
-        case .installed: return AppStatus(tone: .ready, title: "Ready", detail: name)
-        case .preparing:
-            let title = ModelSwitchPolicy.isLoading(model, registry: registry) ? "Loading…" : "Downloading…"
-            return AppStatus(tone: .busy, title: title, detail: name)
-        case .notInstalled: return AppStatus(tone: .attention, title: "Not downloaded", detail: name)
-        case .failed: return AppStatus(tone: .attention, title: "Needs attention", detail: name)
+        guard AccessibilityStatus.shared.isGranted else { return .accessibilityOff }
+        guard let model else { return .noModel }
+        return inTheWay(of: model, registry: registry)
+    }
+
+    @MainActor
+    private static func inTheWay(of model: ModelDescriptor, registry: ModelRegistry) -> DictationObstacle? {
+        let name = model.sectionedDisplayName
+        switch ModelAvailability.of(model, registry: registry) {
+        case .ready, .loading, .outOfCredit: return nil
+        case .needsKey(let provider): return .needsKey(model: name, provider: provider)
+        case .notDownloaded: return .notDownloaded(model: name)
+        case .downloading(let fraction):
+            return .downloading(model: name, fraction: fraction, megabytes: model.approxSizeMB)
+        case .firstLoad: return .loading(model: name)
+        case .failed:
+            return .failed(
+                model: name,
+                isDownloaded: registry.downloadedLocalModelIDs.contains(model.id),
+                reason: registry.failureSentence(for: model.id)
+            )
         }
     }
 }

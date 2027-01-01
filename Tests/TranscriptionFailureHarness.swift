@@ -58,6 +58,7 @@ struct TranscriptionFailureHarness {
         try otherStatusesKeepTheEngineMessage()
         try onlyNoNetworkCodesAreOffline()
         try foreignErrorsAreOther()
+        try aKeyWithoutThePermissionIsNotAWrongOne()
         try messagesSayWhatHelps()
         try waitsReadNaturally()
         try describesLikeTheErrorItReplaced()
@@ -325,6 +326,34 @@ struct TranscriptionFailureHarness {
     private static func foreignErrorsAreOther() throws {
         try expect(TranscriptionFailure.classify(EngineError()), .other, "an engine's own error")
         try expect(TranscriptionFailure.classify(CancellationError()), .other, "a cancellation")
+    }
+
+    /// OpenAI refuses a key limited to some permissions with the status of a
+    /// wrong one. The bodies are the ones people have posted: with its code,
+    /// and without.
+    private static func aKeyWithoutThePermissionIsNotAWrongOne() throws {
+        func cause(_ status: Int, _ code: String, _ message: String) -> CloudTranscriptionError.Cause {
+            let body = #"{"error": {"message": "\#(message)", "type": "invalid_request_error", "param": null, "code": \#(code)}}"#
+            return CloudTranscriptionError.http(response(status), body: Data(body.utf8), reason: "x").cause
+        }
+        let message = "You have insufficient permissions for this operation. Missing scopes: model.request."
+        for code in [#""missing_scope""#, "null"] {
+            let limited = cause(401, code, message)
+            try expect(limited, .http(status: 401, retryAfter: nil, apiCode: "missing_scope"), "one name for it, code \(code)")
+            try expect(TranscriptionFailure.classify(limited), .other, "not a refused key")
+            try expect(TranscriptionFailure.namesMissingPermission(limited), true, "a missing permission")
+            try expect(TranscriptionFailure.namesWrongKey(limited), false, "and nothing wrong with the key")
+        }
+        let body = Data(#"{"error": {"message": "\#(message)", "code": null}}"#.utf8)
+        try expect(CloudTranscriptionError.namesMissingPermission(body), true, "Test reads it off the answer")
+
+        let wrong = cause(401, #""invalid_api_key""#, "Incorrect API key provided: sk-4f2a. Insufficient permissions.")
+        try expect(TranscriptionFailure.namesWrongKey(wrong), true, "a code is taken at its word")
+        try expect(TranscriptionFailure.namesMissingPermission(wrong), false, "whatever the message says")
+        let bare = cause(401, "null", "nope")
+        try expect(TranscriptionFailure.classify(bare), .unauthorized, "a 401 that says nothing still points at the key")
+        try expect(TranscriptionFailure.namesWrongKey(bare), false, "but doesn't say that it is wrong")
+        try expect(TranscriptionFailure.namesWrongKey(.transport(.timedOut)), false, "no answer, no verdict")
     }
 
     private static func messagesSayWhatHelps() throws {

@@ -35,7 +35,7 @@ struct MicrophoneRow: View {
                     selection: Binding(get: { menu.selection }, set: {
                         MicrophonePreference.select(uid: $0, from: monitor.snapshot, in: .standard)
                     }),
-                    sections: sections(for: menu),
+                    sections: menu.sections,
                     title: "Microphone",
                     tooltip: "The microphone dictation and conversations record from"
                 )
@@ -137,17 +137,70 @@ struct MicrophoneRow: View {
             showsPermissionAlert = true
         }
     }
+}
 
-    private func sections(for menu: MicrophoneMenu) -> [DropdownSection<String?>] {
-        var sections = [DropdownSection(items: [item(menu.systemDefault)])]
-        if !menu.devices.isEmpty {
-            sections.append(DropdownSection(header: "Microphones", items: menu.devices.map(item)))
+extension MicrophoneMenu {
+    /// System default, then the microphones, as every picker here lists them.
+    var sections: [DropdownSection<String?>] {
+        var sections = [DropdownSection(items: [Self.item(systemDefault)])]
+        if !devices.isEmpty {
+            sections.append(DropdownSection(header: "Microphones", items: devices.map(Self.item)))
         }
         return sections
     }
 
-    private func item(_ row: MicrophoneMenu.Row) -> DropdownItem<String?> {
+    private static func item(_ row: Row) -> DropdownItem<String?> {
         DropdownItem(value: row.value, title: row.title, detail: row.detail, caption: row.caption)
+    }
+}
+
+/// The microphone's name as a small menu, for a line of text that says what
+/// will be recorded. The same choice as `MicrophoneRow`, in the same rows.
+struct InlineMicrophoneMenu: View {
+    /// The microphone a recording would use now, as the line names it.
+    let name: String
+    let menu: MicrophoneMenu
+    let onSelect: (String?) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(Array(menu.sections.enumerated()), id: \.offset) { _, section in
+                Section {
+                    ForEach(section.items, id: \.value) { item in
+                        Toggle(isOn: Binding(
+                            get: { menu.selection == item.value },
+                            set: { if $0 { onSelect(item.value) } }
+                        )) {
+                            Text(item.title)
+                            if let subtitle = item.subtitle { Text(subtitle) }
+                        }
+                    }
+                } header: {
+                    if let header = section.header { Text(header) }
+                }
+            }
+            Divider()
+            Text(MicrophoneMenu.defaultSubtitle)
+        } label: {
+            HStack(spacing: Space.s1) {
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            // On the label, not around the menu: its rows would take the style
+            // on, and a styled row leaves out its second line.
+            .typo(.caption)
+            .foregroundStyle(Palette.inkMuted)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(InlineMenuButtonStyle())
+        .help("The microphone dictation and conversations record from")
+        .accessibilityLabel("Microphone")
+        .accessibilityValue(name)
     }
 }
 

@@ -23,12 +23,50 @@ struct ActionRunnerHarness {
         try testErrorMessage()
         try testRequestErrorClassification()
         try testReviewActionFailureCopy()
+        try testActionTrialCopy()
         try testTimeoutScaling()
         try testCatalog()
         try testActionCodableRoundTrip()
         try testCatalogSync()
         try testOrdering()
         print("ActionRunnerHarness: all checks passed")
+    }
+
+    private static func testActionTrialCopy() throws {
+        func obstacle(_ hasKey: Bool, _ hasDictation: Bool, _ saves: Bool) -> ActionTrialCopy.Obstacle? {
+            ActionTrialCopy.obstacle(hasKey: hasKey, hasDictation: hasDictation, savesDictations: saves)
+        }
+        try expect(obstacle(true, true, true), nil, "a key and a dictation are all it takes")
+        try expect(obstacle(true, true, false), nil, "an older dictation will do with History off")
+        try expect(obstacle(false, true, true), .noKey, "no key")
+        try expect(obstacle(false, false, false), .noKey, "the key comes first")
+        try expect(obstacle(true, false, true), .noDictation, "nothing dictated yet")
+        try expect(obstacle(true, false, false), .dictationsNotSaved, "and there won't be")
+        try expect(
+            ActionTrialCopy.note(nil), "Sends your last dictation to OpenAI. Nothing is saved or pasted.",
+            "the note says where the text goes"
+        )
+
+        func failure(_ cause: CloudTranscriptionError.Cause, detail: String = "x") -> String {
+            ActionTrialCopy.failure(ActionRequestError(cause: cause, detail: detail))
+        }
+        func http(_ status: Int, _ apiCode: String? = nil) -> CloudTranscriptionError.Cause {
+            .http(status: status, retryAfter: nil, apiCode: apiCode)
+        }
+        try expect(failure(.transport(.notConnectedToInternet)), "You're offline. Try again once you're connected.", "offline")
+        try expect(failure(.transport(.timedOut)), "OpenAI didn't answer in time. Try again in a moment.", "a timeout isn't offline")
+        try expect(failure(http(401)), "OpenAI didn't accept your API key. Check it in Models.", "a refused key")
+        try expect(
+            failure(http(401, "missing_scope")),
+            "Your OpenAI API key isn't allowed to run actions. Change its permissions, or use another key.",
+            "a good key that lacks the permission"
+        )
+        try expect(failure(http(429, "insufficient_quota")), "OpenAI says your account is out of credit.", "no credit")
+        let long = failure(http(400), detail: String(repeating: "word ", count: 200))
+        try expect(long.count <= ActionTrialCopy.longestDetailShown, true, "a whole response body is cut")
+        for cause in [http(401), http(429), http(429, "insufficient_quota"), http(500), .transport(.timedOut)] {
+            try expect(failure(cause).contains("transcript"), false, "\(cause): there is no card to reassure about")
+        }
     }
 
     private static func testRequestBody() throws {
@@ -210,6 +248,20 @@ struct ActionRunnerHarness {
             "a refused key says so"
         )
         try expect(unauthorized.keyAction, .check, "a refused key offers Check API Key")
+
+        let notAllowed = ReviewActionFailure(
+            actionName: "Improve prompt",
+            error: ActionRunner.httpError(
+                response(401),
+                body: body(code: "missing_scope", message: "You have insufficient permissions for this operation.")
+            )
+        )
+        try expect(
+            notAllowed.message,
+            "Couldn't run “Improve prompt”: your OpenAI API key isn't allowed to run actions. Your transcript is unchanged.",
+            "a key without the permission isn't called a wrong one"
+        )
+        try expect(notAllowed.keyAction, .check, "and its fix is at the key too")
 
         let noKey = ReviewActionFailure(actionName: "Improve prompt", error: ActionRunnerError.noAPIKey)
         try expect(noKey.keyAction, .add, "a missing key offers Add API Key")

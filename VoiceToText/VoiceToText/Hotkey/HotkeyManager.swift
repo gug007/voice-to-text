@@ -51,6 +51,7 @@ final class HotkeyManager {
     private var standaloneModifierPressWorkItem: DispatchWorkItem?
     private(set) var isRegistered = false
     private(set) var isMeetingRegistered = false
+    private(set) var isSecondDictationRegistered = false
     private let rightControlDeviceMask = UInt64(NX_DEVICERCTLKEYMASK)
     private let otherModifierDeviceMask = UInt64(
         NX_DEVICELCTLKEYMASK
@@ -179,12 +180,14 @@ final class HotkeyManager {
         ) else { return }
 
         secondDictationHandler = handler
+        isSecondDictationRegistered = true
         AppLog.app.info("Second dictation hotkey registered: keyCode=\(binding.keyCode) modifiers=\(binding.modifiers)")
     }
 
     func unregisterSecondDictation() {
         unregisterCarbonHotkey(slot: .secondDictation)
         secondDictationHandler = nil
+        isSecondDictationRegistered = false
     }
 
     // MARK: - Suspending
@@ -211,7 +214,7 @@ final class HotkeyManager {
             switch slot {
             case .dictation: isRegistered = false
             case .meeting: isMeetingRegistered = false
-            case .secondDictation: break
+            case .secondDictation: isSecondDictationRegistered = false
             }
         }
     }

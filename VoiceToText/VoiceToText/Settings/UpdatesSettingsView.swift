@@ -13,13 +13,6 @@ struct UpdatesPane: View {
             SettingsGroup {
                 versionRow
 
-                if case .error(let message) = updater.status {
-                    StatusRow(.warning, title: "Update failed", message: message) {
-                        ExternalLink("Download manually", destination: AppUpdater.releasesPageURL)
-                    }
-                    .settingsRowPadding()
-                }
-
                 if case .available(let version, _, let notes) = updater.status,
                    let releaseNotes, releaseNotes.notes == notes, !releaseNotes.isEmpty {
                     notesRow(version: version, notes: releaseNotes)
@@ -92,14 +85,21 @@ struct UpdatesPane: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: Space.s1) {
-                Text("VoiceToText \(updater.currentVersion)")
-                    .typo(.body)
-                    .foregroundStyle(Palette.ink)
-                    .monospacedDigit()
-                statusCaption
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text("VoiceToText \(updater.currentVersion)")
+                        .typo(.body)
+                        .foregroundStyle(Palette.ink)
+                        .monospacedDigit()
+                    statusCaption
+                }
+                .accessibilityElement(children: .combine)
+                // A failed install can leave someone stuck on this version, so
+                // it says how to get the new one without the updater.
+                if case .installFailed = updater.status {
+                    ExternalLink("Download manually", destination: AppUpdater.releasesPageURL, font: Typo.caption)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
 
             actionButton
                 .fixedSize()
@@ -172,7 +172,7 @@ struct UpdatesPane: View {
                 text: availableText(version: version)
             )
         case .downloading(let fraction):
-            return StatusLine(text: "Downloading… \(Int(fraction * 100))%", progress: fraction)
+            return StatusLine(text: DownloadProgressCopy.text(fraction: fraction), progress: fraction)
         case .installing:
             return StatusLine(text: "Installing…", showsSpinner: true)
         case .installed(let relaunches):
@@ -183,12 +183,17 @@ struct UpdatesPane: View {
                     ? "Installed. Quit VoiceToText to finish; it reopens on the new version."
                     : "Installed. Quit and reopen VoiceToText to use the new version."
             )
-        case .error:
+        case .checkFailed(let reason):
             return StatusLine(
                 symbol: "exclamationmark.triangle.fill",
                 tint: Palette.signalWarn,
-                text: ["Couldn't check for updates", lastChecked(now: now).map { "last checked \($0)" }]
-                    .compactMap { $0 }.joined(separator: " · ")
+                text: UpdateFailureCopy.check(reason: reason, lastChecked: lastChecked(now: now))
+            )
+        case .installFailed(let version, _, _, let reason):
+            return StatusLine(
+                symbol: "exclamationmark.triangle.fill",
+                tint: Palette.signalWarn,
+                text: UpdateFailureCopy.install(version: version, reason: reason)
             )
         }
     }
@@ -276,7 +281,13 @@ struct UpdatesPane: View {
             }
             .buttonTier(.primary)
 
-        case .idle, .upToDate, .error:
+        case .installFailed:
+            Button("Try Again") {
+                Task { await updater.installUpdate() }
+            }
+            .buttonTier(.primary)
+
+        case .idle, .upToDate, .checkFailed:
             Button("Check Now") {
                 Task { await updater.checkForUpdate() }
             }

@@ -17,6 +17,8 @@ import SwiftUI
 /// are popovers whose own window already draws one.
 struct UndoDeletionToast: View {
     let title: String
+    /// A smaller second line: which recording it was.
+    var detail: String?
     /// The window the deletion commits on, when the caller has one to show.
     var countdown: UndoCountdown?
     /// Off while a newer undo on the same pane holds ⌘Z (see `UndoButton`).
@@ -37,10 +39,19 @@ struct UndoDeletionToast: View {
                 .font(Typo.headline)
                 .foregroundStyle(Palette.inkMuted)
 
-            Text(title)
-                .typo(.headline)
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text(title)
+                    .typo(.headline)
+                    .foregroundStyle(Palette.ink)
+                if let detail {
+                    Text(detail)
+                        .typo(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.inkMuted)
+                        .truncationMode(.middle)
+                }
+            }
+            .lineLimit(1)
 
             Spacer(minLength: Space.s5)
 
@@ -53,7 +64,7 @@ struct UndoDeletionToast: View {
         .glassSurface(in: Capsule())
         .floatingShadow(reduceTransparency: reduceTransparency)
         .frame(maxWidth: 460)
-        .undoNotice(countdown: countdown, announcing: title)
+        .undoNotice(countdown: countdown, announcing: [title, detail].compactMap { $0 }.joined(separator: ". "))
     }
 }
 
@@ -118,7 +129,12 @@ struct UndoDeletionBar: View {
         let removal = store.undoableRemoval
         let title = store.pendingDeletion.map { Self.title(for: $0) } ?? removal?.piece.removedTitle
         return FloatingBottomBar(item: title, animationValue: title != nil) { title in
-            UndoDeletionToast(title: title, countdown: store.undoCountdown, takesCommandZ: takesCommandZ) {
+            UndoDeletionToast(
+                title: title,
+                detail: store.pendingDeletion.flatMap { Self.detail(for: $0) },
+                countdown: store.undoCountdown,
+                takesCommandZ: takesCommandZ
+            ) {
                 if let removal {
                     store.undoPendingRemoval()
                     insightTabs[removal.entryID] = removal.piece.insightKind?.tab ?? .transcript
@@ -140,6 +156,14 @@ struct UndoDeletionBar: View {
                 : HistorySelection.deletionTitle(count: pending.entries.count)
         }
         return (entry.source ?? .dictation) == .meeting ? "Conversation deleted" : "Recording deleted"
+    }
+
+    /// "Today at 14:07 · 1 h 34 min", or an imported file's name in place of
+    /// the date. Nil for more than one recording.
+    private static func detail(for pending: RecordingHistoryStore.PendingDeletion) -> String? {
+        guard pending.entries.count == 1, let entry = pending.entries.first else { return nil }
+        let name = entry.sourceFileName ?? RecordingDateFormat.rowLabel(entry.createdAt)
+        return "\(name) · \(RecordingRow.durationLabel(entry.durationSeconds))"
     }
 }
 

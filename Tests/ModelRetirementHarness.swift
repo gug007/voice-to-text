@@ -39,6 +39,8 @@ struct ModelRetirementHarness {
         try conversationsThatFollowDictationCanKeepTheirLabels()
         try onlyLostLabelsAreAskedAbout()
         try theAnnouncementFitsItsLine()
+        try aRecordingCostsWhatItsModelCharges()
+        try twoModelsLabelSpeakers()
         print("Model retirement harness passed")
     }
 
@@ -334,5 +336,30 @@ struct ModelRetirementHarness {
                    "after a dictation, the dictating role is the one named")
         try expect(ClosingModelCopy.announcement(ClosedModelNotice(moves: [both.moves[0]])!)
             == "Conversations now use GPT Transcribe, $0.27/hr", "conversations alone are named")
+    }
+
+    private static func aRecordingCostsWhatItsModelCharges() throws {
+        func price(_ id: String, _ seconds: Double) -> String? { ModelCatalog.model(for: id)!.price(forSeconds: seconds) }
+        let call = 94.0 * 60
+        try expect(price(scribe, call) == "about $0.31", "\(price(scribe, call) ?? "nil")")
+        try expect(price(diarize, call) == "about $0.56", "\(price(diarize, call) ?? "nil")")
+        try expect(price("groq-whisper-large-v3-turbo", call) == "about $0.06", "\(price("groq-whisper-large-v3-turbo", call) ?? "nil")")
+        try expect(price(scribe, 12) == "under $0.01" && price(scribe, 0) == "under $0.01", "a short take isn't said to be free")
+        try expect(price(scribe, 180) == "about $0.01", "a cent is a cent")
+        for model in ModelCatalog.all where !model.isCloud {
+            try expect(model.price(forSeconds: call) == "Free", "\(model.id) runs on this Mac")
+        }
+        let unpriced = ModelDescriptor(
+            id: "x", displayName: "X", backend: .openAI, backendModelId: "x", approxSizeMB: 0, languages: "",
+            notes: "", speed: 1, pricePerHourUSD: nil, benchmarks: []
+        )
+        try expect(unpriced.price(forSeconds: call) == nil, "no price is made up")
+    }
+
+    private static func twoModelsLabelSpeakers() throws {
+        try expect(Set(ModelCatalog.all.filter(\.labelsSpeakers).map(\.id)) == [scribe, diarize], "exactly these label speakers")
+        for model in ModelCatalog.all where model.retirement?.endsSpeakerLabels == true {
+            try expect(model.labelsSpeakers, "\(model.id) has labels to lose")
+        }
     }
 }

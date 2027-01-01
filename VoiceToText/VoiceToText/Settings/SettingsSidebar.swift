@@ -524,6 +524,7 @@ private struct SidebarStatusChip: View {
                     // A long status shrinks to fit rather than lose its end.
                     Text(status.title)
                         .font(.system(size: 13, weight: .medium))
+                        .monospacedDigit()
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -543,7 +544,9 @@ private struct SidebarStatusChip: View {
         .buttonStyle(SidebarChipButtonStyle())
         .help("\(spokenLine(status)). Click to change the dictation model.")
         .accessibilityLabel("Status: \(spokenLine(status))")
-        .animation(motion.layout, value: status)
+        // Not the whole status: a download's percentage would fade at every step.
+        .animation(motion.layout, value: status.tone)
+        .task { await AccessibilityStatus.shared.observe() }
     }
 
     private func spokenLine(_ status: AppStatus) -> String {

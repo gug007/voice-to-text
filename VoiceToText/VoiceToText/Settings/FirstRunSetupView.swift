@@ -160,18 +160,30 @@ struct FirstRunSetupView: View {
 
     private var firstDictationStep: some View {
         let stepLabel = FirstRunSetup.stepLabel(plan.firstDictationStep, of: plan.stepCount)
-        let canFinish = FirstRunSetup.canFinish(fieldText: take)
+        let stage = takeStage
+        let canFinish = stage == .finished
         return VStack(spacing: Space.s6) {
             SetupHeroIcon()
 
             VStack(spacing: Space.s3) {
-                SetupStepTitle(title: "Try your first dictation", stepLabel: stepLabel)
-                instruction
+                SetupStepTitle(title: FirstRunSetup.takeTitle(stage), stepLabel: stepLabel)
+                switch stage {
+                case .gettingModel:
+                    Text(FirstRunSetup.gettingModelInstruction)
+                        .typo(.body)
+                        .foregroundStyle(Palette.inkMuted)
+                case .trying:
+                    instruction
+                case .finished:
+                    EmptyView()
+                }
             }
 
             takeField
+                .disabled(stage == .gettingModel)
+                .opacity(stage == .gettingModel ? 0.45 : 1)
 
-            checklist
+            checklist(stage)
 
             VStack(spacing: Space.s3) {
                 Button(action: finish) {
@@ -183,12 +195,24 @@ struct FirstRunSetupView: View {
                 .disabled(!canFinish)
                 .help(canFinish ? "" : "Dictate a sentence into the box first — or skip for now.")
 
-                skipButton
+                if !canFinish { skipButton }
             }
         }
+        .animation(motion.layout, value: stage)
         // A turn after appearing, once the field is in the window and can
-        // take first responder.
-        .task { fieldFocused = true }
+        // take first responder, or after the model it waited for.
+        .task(id: stage == .gettingModel) {
+            if stage != .gettingModel { fieldFocused = true }
+        }
+        .onAppear { LoginItemController.shared.refresh() }
+    }
+
+    private var takeStage: FirstRunSetup.TakeStage {
+        let isOnItsWay = switch modelAvailability {
+        case .downloading?, .firstLoad?: true
+        default: false
+        }
+        return FirstRunSetup.takeStage(fieldText: take, modelIsOnItsWay: isOnItsWay)
     }
 
     /// The one instruction, in the user's own settings: their shortcut, hold
@@ -234,15 +258,50 @@ struct FirstRunSetupView: View {
     // MARK: Checklist
 
     /// Everything the take depends on, so a take that does not land is
-    /// explained here instead of failing silently in another app.
-    private var checklist: some View {
+    /// explained here instead of failing silently in another app. Once it has
+    /// landed, what happens from now on.
+    private func checklist(_ stage: FirstRunSetup.TakeStage) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            microphoneCheck
-            accessibilityCheck
-            shortcutCheck
-            modelCheck
+            ForEach(FirstRunSetup.checks(stage, unresolved: unresolvedChecks), id: \.self) { check in
+                switch check {
+                case .microphone: microphoneCheck
+                case .accessibility: accessibilityCheck
+                case .shortcut: shortcutCheck
+                case .model: modelCheck
+                }
+            }
+            if stage == .finished {
+                ForEach(closingLines, id: \.self) { line in
+                    switch line {
+                    case .shortcut:
+                        SetupCheckRow(.done) { ShortcutTitle(keys: hotkeys.binding.displayKeys, text: line.text) }
+                    case .menuBar, .login:
+                        SetupCheckRow(.done, title: line.text)
+                    }
+                }
+            }
         }
         .frame(maxWidth: Self.columnWidth, alignment: .leading)
+    }
+
+    private var unresolvedChecks: Set<FirstRunSetup.Check> {
+        var checks: Set<FirstRunSetup.Check> = []
+        if micStatus != .authorized { checks.insert(.microphone) }
+        if !accessibilityGranted { checks.insert(.accessibility) }
+        if !hotkeyRegistered { checks.insert(.shortcut) }
+        switch modelAvailability {
+        case .ready?, .loading?: break
+        default: checks.insert(.model)
+        }
+        return checks
+    }
+
+    private var closingLines: [FirstRunSetup.ClosingLine] {
+        FirstRunSetup.closingLines(
+            shortcutWorks: hotkeyRegistered,
+            showsMenuBarIcon: AppPresenceController.shared.showsMenuBarIcon,
+            opensAtLogin: LoginItemController.shared.isEnabled
+        )
     }
 
     @ViewBuilder
@@ -307,9 +366,13 @@ struct FirstRunSetupView: View {
         }
     }
 
-    /// The dictation model, read as the Models pane reads it
-    /// (`ModelAvailability`), so the two can never disagree about whether it
-    /// is ready. A local model's download shows its progress here.
+    /// The dictation model, read as the Models pane reads it, so the two can
+    /// never disagree about whether it is ready. Nil when none is chosen.
+    private var modelAvailability: ModelAvailability? {
+        registry.activeModel.map { ModelAvailability.of($0, registry: registry) }
+    }
+
+    /// A local model's download shows its progress here.
     @ViewBuilder
     private var modelCheck: some View {
         if let model = registry.activeModel {
@@ -317,14 +380,14 @@ struct FirstRunSetupView: View {
             switch ModelAvailability.of(model, registry: registry) {
             case .ready:
                 SetupCheckRow(.done, title: "\(name) is ready")
-            case .loading:
+            case .loading, .firstLoad:
                 SetupCheckRow(.waiting, title: "Loading \(name)…", progress: .unknown)
             case .downloading(let fraction):
                 // 0 is what the registry publishes before any byte arrives:
                 // an unmeasured bar, not an empty one that looks stuck.
                 SetupCheckRow(
                     .waiting,
-                    title: "\(name) downloading · \(Int(fraction * 100))%",
+                    title: "\(name) · \(DictationObstacle.amount(fraction: fraction, megabytes: model.approxSizeMB)), one time",
                     progress: fraction > 0 ? .fraction(fraction) : .unknown
                 )
             case .notDownloaded:

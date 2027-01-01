@@ -38,6 +38,7 @@ struct DictationTakePolicyHarness {
         try offlineLeadsWithAnInstalledModelAndNeverADownload()
         try aRefusedKeyStillPointsAtTheKey()
         try aRateLimitLeadsWithAModelOnThisMac()
+        try aProviderInTroubleLeadsWithAModelOnThisMac()
         try aRateLimitRetriesByItselfOnlyWithinAMinute()
         try aClosedModelLeadsWithItsReplacement()
         try otherFailuresOfferNothingAndWalkNoFolders()
@@ -486,6 +487,20 @@ struct DictationTakePolicyHarness {
         try expect(none.primary == .retry && none.secondary == nil, "with no model here, Retry alone")
     }
 
+    /// A model on this Mac answers now, where Retry can only be tried again.
+    private static func aProviderInTroubleLeadsWithAModelOnThisMac() throws {
+        let onMac = card(.server, ready)
+        try expect(onMac.primary == .transcribeOnMac(id: "parakeet-tdt-v3"), "a model here leads, and Return runs it")
+        try expect(onMac.secondary == .retryCloud, "Retry the provider stays beside it")
+        let nothingHere = card(.server, download)
+        try expect(nothingHere.primary == .retry, "trouble that passes is no reason to download a model")
+        try expect(nothingHere.secondary == nil, "and nothing sits beside Retry")
+        let none = card(.server, nil)
+        try expect(none.primary == .retry && none.secondary == nil, "with no model here, Retry alone")
+        let repeated = card(.server, ready, repeat: true)
+        try expect(repeated.secondary == .retryCloud, "trouble isn't a refusal; a stale flag changes nothing")
+    }
+
     private static func aRateLimitRetriesByItselfOnlyWithinAMinute() throws {
         try expect(Policy.rateLimitAutoRetryDelay(retryAfter: nil) == 20, "no wait named: 20s")
         try expect(Policy.rateLimitAutoRetryDelay(retryAfter: 20) == 20, "the wait the provider asked for")
@@ -506,11 +521,11 @@ struct DictationTakePolicyHarness {
         try expect(card.secondary == .chooseModel, "with Choose Model beside it")
         let unknown = closed(.modelUnavailable, nil)
         try expect(unknown.primary == .retry && unknown.secondary == .chooseModel, "with none named, Choose Model is the way out")
-        try expect(closed(.server, replacement).primary == .retry, "a closing model that merely failed is retried")
+        try expect(closed(.other, replacement).primary == .retry, "a closing model that merely failed is retried")
     }
 
     private static func otherFailuresOfferNothingAndWalkNoFolders() throws {
-        let failures: [TranscriptionFailure] = [.unauthorized, .server, .other]
+        let failures: [TranscriptionFailure] = [.unauthorized, .other]
         for failure in failures {
             var walked = false
             let actions = Policy.failureCard(failure: failure, local: {

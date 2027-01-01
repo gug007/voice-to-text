@@ -150,7 +150,7 @@ struct HUDPromptHeader: View {
     /// What VoiceOver calls the icon; nil where the title names it already.
     var iconLabel: String?
     let title: String
-    let caption: String
+    let caption: Text
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s4) {
@@ -170,7 +170,7 @@ struct HUDPromptHeader: View {
                     .typo(.headline)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                Text(caption)
+                caption
                     .typo(.caption)
                     .foregroundStyle(Palette.inkMuted)
                     .lineLimit(2, reservesSpace: true)
@@ -225,6 +225,10 @@ struct HUDBanner: View {
     /// A second way out beside Retry ("Check API Key"), or nil.
     var actionTitle: String?
     var actionIcon: String?
+    /// Room above and below the message, which only shows once it wraps: one
+    /// line sits inside the row's 34pt either way. The failure card has it, so
+    /// two lines make that card taller; the review card's text stays put.
+    var messageInset: CGFloat = 0
     var onAction: () -> Void = {}
     let onRetry: () -> Void
 
@@ -239,6 +243,7 @@ struct HUDBanner: View {
                 .foregroundStyle(Palette.ink)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, messageInset)
 
             Spacer(minLength: Space.s4)
 

@@ -636,7 +636,10 @@ final class TranscriptInsightGenerator {
     /// Ask (`HistoryAsk`) sends through here too, so a question about every
     /// recording uses the same key, endpoint and limits as one about a single one.
     static func send(_ body: Data) async throws -> String {
-        try await ActionRunner.perform(body: body, timeout: requestTimeout, session: longCallSession)
+        let keySuffix = CloudProvider.openAI.apiKeySuffix
+        let answer = try await ActionRunner.perform(body: body, timeout: requestTimeout, session: longCallSession)
+        CloudKeyChecks.shared.noteSuccess(provider: .openAI, keySuffix: keySuffix)
+        return answer
     }
 
     private static func parse(_ content: String) throws -> [TranscriptInsightRequest.ParsedActionItem] {

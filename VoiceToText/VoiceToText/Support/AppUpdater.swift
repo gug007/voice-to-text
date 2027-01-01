@@ -21,7 +21,9 @@ final class AppUpdater {
         /// into it was cancelled. `relaunches` says whether the helper that
         /// reopens the app on quit is waiting.
         case installed(relaunches: Bool)
-        case error(String)
+        case checkFailed(reason: String)
+        /// Still carries the update, so that Try Again installs the same one.
+        case installFailed(latestVersion: String, assetURL: URL, notes: String, reason: String)
     }
 
     private(set) var status: Status = .idle
@@ -314,8 +316,8 @@ final class AppUpdater {
     }
 
     /// - Parameter silent: When true (background checks), a failure leaves
-    ///   the status as it was instead of surfacing `.error` to the Updates
-    ///   pane, so an update found earlier stays on offer.
+    ///   the status as it was instead of surfacing `.checkFailed` to the
+    ///   Updates pane, so an update found earlier stays on offer.
     @discardableResult
     func checkForUpdate(silent: Bool = false) async -> CheckOutcome {
         switch status {
@@ -326,7 +328,7 @@ final class AppUpdater {
         case .checking, .downloading, .installing:
             // A check now would overwrite the progress the pane is showing.
             return .skipped
-        case .idle, .upToDate, .available, .error:
+        case .idle, .upToDate, .available, .checkFailed, .installFailed:
             break
         }
         let previous = status
@@ -362,7 +364,7 @@ final class AppUpdater {
         } catch {
             recordFailure(Self.checkFailure(for: error))
             AppLog.app.notice("Update check failed (\(self.consecutiveFailures, privacy: .public) in a row): \(error.localizedDescription, privacy: .public)")
-            status = silent ? previous : .error(error.localizedDescription)
+            status = silent ? previous : .checkFailed(reason: error.localizedDescription)
             if !silent { cardOffer = nil }
             return .failed
         }
@@ -402,7 +404,8 @@ final class AppUpdater {
     /// quits to update, which would cut off the conversation in progress.
     /// `ScheduledInstallPolicy` decides when; the install is the button's own.
     func installWhenConversationEnds() {
-        guard case .available(let version, _, _) = status, !installIsScheduled else { return }
+        guard let offered, case .available(let version, _, _) = offered, !installIsScheduled else { return }
+        status = offered
         scheduledInstall = ScheduledInstallPolicy(version: version)
         conversationFailed = false
         oldFailedConversation = TranscriptRegenerator.shared.failedConversation?.id
@@ -464,7 +467,7 @@ final class AppUpdater {
         switch status {
         case .available(let version, _, _): return .available(version: version)
         case .checking: return .checking
-        case .idle, .upToDate, .downloading, .installing, .installed, .error: return .gone
+        case .idle, .upToDate, .downloading, .installing, .installed, .checkFailed, .installFailed: return .gone
         }
     }
 
@@ -515,13 +518,26 @@ final class AppUpdater {
             && !NSApp.windows.contains { $0.isVisible && $0.className.contains("Popover") }
     }
 
+    /// The update there is to install, as it was on offer: the one a check
+    /// found, or the one whose install just failed.
+    private var offered: Status? {
+        switch status {
+        case .available: return status
+        case .installFailed(let version, let url, let notes, _):
+            return .available(latestVersion: version, assetURL: url, notes: notes)
+        case .idle, .checking, .upToDate, .downloading, .installing, .installed, .checkFailed: return nil
+        }
+    }
+
     /// - Parameter scheduled: When true, the user asked earlier
     ///   (`installWhenConversationEnds`) and may be doing something else by
     ///   now: nothing alerts, and the quit waits for whatever they started
     ///   while the update downloaded.
     func installUpdate(scheduled: Bool = false) async {
-        guard case .available(let version, let url, _) = status else { return }
-        let available = status
+        guard let available = offered, case .available(let version, let url, let notes) = available else { return }
+        func failed(_ error: Error) -> Status {
+            .installFailed(latestVersion: version, assetURL: url, notes: notes, reason: error.localizedDescription)
+        }
         if scheduled {
             guard !MeetingController.shared.hasPendingWork else { return }
         } else {
@@ -533,14 +549,17 @@ final class AppUpdater {
         // stageUpdate enforces this before anything is copied; checking here as
         // well saves a download that could never be installed.
         guard CodeSigning.runningIdentity() != nil else {
-            status = .error(Self.withManualDownloadHint(UpdaterError.unverifiableBuild.localizedDescription))
+            status = failed(UpdaterError.unverifiableBuild)
             return
         }
         do {
             status = .downloading(fraction: 0)
             let dmgURL = try await downloadDMG(from: url) { [weak self] pct in
                 Task { @MainActor [weak self] in
-                    self?.status = .downloading(fraction: pct)
+                    // One that arrives late must not cover what came of the
+                    // download.
+                    guard let self, case .downloading = self.status else { return }
+                    self.status = .downloading(fraction: pct)
                 }
             }
             // A conversation started while the update downloaded. The Updates
@@ -577,7 +596,7 @@ final class AppUpdater {
             try finishInstall(staged: staged, version: version, available: available)
         } catch {
             AppLog.dictation.error("Update install failed: \(error.localizedDescription)")
-            status = .error(Self.withManualDownloadHint(error.localizedDescription))
+            status = failed(error)
         }
     }
 
@@ -638,12 +657,6 @@ final class AppUpdater {
             installWhenConversationEnds()
         }
         return true
-    }
-
-    /// A failed install can leave someone stuck on this version, so every
-    /// failure says how to get the new one without the updater.
-    private static func withManualDownloadHint(_ message: String) -> String {
-        "\(message) Download the latest version from \(releasesPageURL.absoluteString) instead."
     }
 
     // MARK: - GitHub API

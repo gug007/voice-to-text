@@ -53,6 +53,7 @@ struct CallEndPolicyHarness {
         try aNewRecordingStartsAfresh()
         try simultaneousDeparturesNameOneApp()
         try recheckFlag()
+        try theCaptionCountsDown()
         print("CallEndPolicyHarness passed")
     }
 
@@ -316,5 +317,20 @@ struct CallEndPolicyHarness {
         try expect(policy.needsRecheck, "left: the clock decides now")
         _ = policy.update(onMic: [], recording: recording(), now: 16)
         try expect(policy.needsRecheck, "shown: checks for the recording ending")
+    }
+
+    static func theCaptionCountsDown() throws {
+        func text(_ seconds: TimeInterval) -> String { CallEndCaption(secondsLeft: seconds).text }
+        try expect(
+            text(9) == "The call seems to be over. The recording stops and is transcribed in 9 seconds unless you keep it going.",
+            "the sentence: \(text(9))"
+        )
+        for (left, spoken) in [
+            (60.0, "60 seconds"), (59.2, "60 seconds"), (59, "59 seconds"), (8.01, "9 seconds"),
+            (1.5, "2 seconds"), (1, "1 second"), (0.2, "1 second"), (0, "1 second"), (-3, "1 second"),
+        ] {
+            let actual = CallEndCaption(secondsLeft: left).timeLeft
+            try expect(actual == spoken, "\(left) left: expected \(spoken), got \(actual)")
+        }
     }
 }

@@ -51,21 +51,57 @@ private struct SidebarStopLabelStyle: LabelStyle {
 }
 
 /// What is recording and for how long. The dot gives way to a warning triangle
-/// once the screen video has failed and only the audio goes on.
+/// while the microphone delivers nothing, or once the screen video has failed,
+/// and a line under it says which of the two. It opens Conversations, which
+/// has the whole message.
 private struct SidebarRecorderReadout: View {
     private var controller: MeetingController { .shared }
+    @Environment(\.motion) private var motion
+
+    /// `SessionDot`'s, which the triangle takes over, so "Recording" stays put
+    /// and the line under it starts where it does.
+    private static let symbolWidth: CGFloat = 10
 
     var body: some View {
-        let warning = controller.capture.warning
+        let problem = problem
+        VStack(alignment: .leading, spacing: 0) {
+            readout(warning: problem?.message)
+            if let problem {
+                Button(problem.title) {
+                    SettingsRouter.shared.pendingSection = .meetings
+                }
+                .buttonStyle(TextLinkButtonStyle(font: Typo.captionMedium, color: Palette.signalWarn))
+                .lineLimit(1)
+                .help("\(problem.message) Click to open Conversations.")
+                .accessibilityHint("Opens Conversations")
+                .padding(.leading, Self.symbolWidth + Space.s3)
+                .transition(.opacity)
+            }
+        }
+        .animation(motion.layout, value: problem?.title)
+    }
+
+    /// The lost microphone first, as on the floating card: half of the
+    /// conversation is missing, and it can come back.
+    private var problem: (title: String, message: String)? {
+        if let loss = controller.microphoneLoss { return (MicrophoneLoss.title, loss.message) }
+        if let title = controller.capture.failureTitle, let warning = controller.capture.warning {
+            return (title, warning)
+        }
+        return nil
+    }
+
+    private func readout(warning: String?) -> some View {
         let clock = controller.elapsed.formattedClock
 
-        HStack(spacing: Space.s3) {
+        return HStack(spacing: Space.s3) {
             if warning == nil {
                 SessionDot(isLive: true)
             } else {
                 Image(systemName: StatusLevel.warning.symbol)
                     .font(Typo.caption)
                     .foregroundStyle(StatusLevel.warning.tint)
+                    .frame(width: Self.symbolWidth)
             }
             Text("Recording")
                 .font(.system(size: 13, weight: .medium))

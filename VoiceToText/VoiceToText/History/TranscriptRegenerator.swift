@@ -35,7 +35,7 @@ final class TranscriptRegenerator {
     let progress = TranscriptionProgress()
     /// Why a row the user asked to transcribe got nothing new, by row, for
     /// its inline note.
-    private(set) var failures: [UUID: String] = [:]
+    private(set) var failures: [UUID: RegenerationFailure] = [:]
     /// The model on this Mac being fetched before the running job can start,
     /// or nil once it is here (or when nothing needed fetching). A first
     /// download runs for minutes, so the row reads the registry's progress
@@ -82,7 +82,7 @@ final class TranscriptRegenerator {
         // The dictation that saved this row is still transcribing it; a second
         // request would race it for the same transcript.
         guard !RecordingHistoryStore.shared.inFlightIDs.contains(entry.id) else {
-            failures[entry.id] = "This recording is still being transcribed."
+            failures[entry.id] = .init(message: "This recording is still being transcribed.", modelID: modelId)
             return
         }
 
@@ -91,7 +91,10 @@ final class TranscriptRegenerator {
         // fill the row, and the card would go on offering a Retry for audio
         // already transcribed here.
         guard DictationController.shared.heldTakeRowID != entry.id else {
-            failures[entry.id] = "The dictation card is holding this recording. Use the card, or close it first."
+            failures[entry.id] = .init(
+                message: "The dictation card is holding this recording. Use the card, or close it first.",
+                modelID: modelId
+            )
             return
         }
 
@@ -155,7 +158,21 @@ final class TranscriptRegenerator {
 
     private func run(_ job: TranscriptQueue.Job) async {
         let model = job.modelID.flatMap { ModelCatalog.openModel(for: $0) }
+        let provider = model?.backend.cloudProvider
+        let keySuffix = provider?.apiKeySuffix
         let outcome = await transcribe(job, model: model)
+        switch outcome {
+        case .text:
+            CloudKeyChecks.shared.noteSuccess(provider: provider, keySuffix: keySuffix)
+        case .failed(let error):
+            CloudKeyChecks.shared.noteFailure(
+                (error as? CloudTranscriptionError)?.cause,
+                provider: provider,
+                keySuffix: keySuffix
+            )
+        case .notReady, .audioMissing, .rowGone:
+            break
+        }
         progress.reset()
         activeTask = nil
         if queue.finish() {
@@ -265,7 +282,7 @@ final class TranscriptRegenerator {
         case .text(let text):
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
-                failures[id] = "No speech was detected with \(model.displayName)."
+                failures[id] = .init(message: "No speech was detected with \(model.displayName).", modelID: model.id)
                 return
             }
             // Decided by the store's current copy: a retry from the dictation
@@ -277,9 +294,9 @@ final class TranscriptRegenerator {
         case .failed(let error):
             recordFailure(error, entry: entry, model: model)
         case .notReady(let afterDownload):
-            failures[id] = Self.notReadyMessage(for: model, afterDownload: afterDownload)
+            failures[id] = Self.notReady(model, afterDownload: afterDownload, hasTranscript: !entry.transcriptIsPlaceholder)
         case .audioMissing:
-            failures[id] = "The audio for this recording is missing."
+            failures[id] = .init(message: "The audio for this recording is missing.", modelID: model.id)
         }
     }
 
@@ -303,12 +320,15 @@ final class TranscriptRegenerator {
             kind: .failed,
             message: classified.message(provider: provider, fallback: Self.statusFallback(for: error))
         )
-        if entry.transcriptIsPlaceholder, RecordingHistoryStore.shared.updateFailedStatus(id: entry.id, status: status) {
-            let detail = classified.message(provider: provider, fallback: Self.detail(of: error))
-            failures[entry.id] = "Couldn't transcribe: \(detail)"
-        } else {
-            failures[entry.id] = "Couldn't regenerate: \(error.localizedDescription)"
-        }
+        let stillWaits = entry.transcriptIsPlaceholder
+            && RecordingHistoryStore.shared.updateFailedStatus(id: entry.id, status: status)
+        failures[entry.id] = .refused(
+            classified,
+            provider: model.backend.cloudProvider,
+            description: error.localizedDescription,
+            modelID: model.id,
+            hasTranscript: !stillWaits
+        )
     }
 
     /// The reason stored on the row, in the shape a failed dictation stores
@@ -320,33 +340,30 @@ final class TranscriptRegenerator {
         return "Transcription failed: \(error.localizedDescription)"
     }
 
-    /// The engine's message without its "Transcription failed: " lead, which
-    /// would only repeat the note's own "Couldn't transcribe".
-    private static func detail(of error: Error) -> String {
-        let description = error.localizedDescription
-        let lead = "Transcription failed: "
-        return description.hasPrefix(lead) ? String(description.dropFirst(lead.count)) : description
-    }
-
     /// A cloud model is ready exactly when its provider has a key, so a
     /// missing key is named as one. A model this regeneration had to fetch
     /// failed in its download if it still isn't on disk, and otherwise in
     /// the load after it — told apart by asking the disk again, so a load
     /// that failed doesn't blame the connection. Either says why when the
     /// registry knows.
-    private static func notReadyMessage(for model: ModelDescriptor, afterDownload: Bool) -> String {
+    private static func notReady(_ model: ModelDescriptor, afterDownload: Bool, hasTranscript: Bool) -> RegenerationFailure {
         if let provider = model.backend.cloudProvider, !provider.hasAPIKey {
-            return "Add your \(provider.displayName) API key in Models to use \(model.displayName)."
+            return .needsKey(
+                provider, modelID: model.id, modelName: model.sectionedDisplayName, hasTranscript: hasTranscript
+            )
+        }
+        func failed(_ message: String) -> RegenerationFailure {
+            RegenerationFailure(message: message, modelID: model.id, remedy: .tryAgain)
         }
         if afterDownload {
             let readiness = ModelRegistry.shared.readiness(for: model.id)
             var reason: String?
             if case .failed(let message) = readiness { reason = message }
             guard ModelStorage.isDownloaded(model, readiness: readiness) else {
-                return FailureCardCopy.downloadFailed(modelName: model.displayName, reason: reason)
+                return failed(FailureCardCopy.downloadFailed(modelName: model.displayName, reason: reason))
             }
-            return FailureCardCopy.loadFailed(modelName: model.displayName, reason: reason)
+            return failed(FailureCardCopy.loadFailed(modelName: model.displayName, reason: reason))
         }
-        return "\(model.displayName) isn't ready. Check it in Models."
+        return failed("\(model.displayName) isn't ready. Check it in Models.")
     }
 }

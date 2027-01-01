@@ -55,6 +55,10 @@ nonisolated enum ConversationCapture: Equatable, Sendable {
         guard case .screenFailed(let reason) = self else { return nil }
         return "Screen video isn't recording: \(reason). The audio still is."
     }
+
+    /// The failed video in two words, as `MicrophoneLoss.title` puts a lost
+    /// microphone, for where `warning` has no room. Nil when nothing failed.
+    var failureTitle: String? { warning == nil ? nil : "No video" }
 }
 
 /// What a saved conversation's confirmation adds about its screen video.

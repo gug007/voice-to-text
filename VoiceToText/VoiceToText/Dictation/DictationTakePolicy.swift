@@ -298,15 +298,16 @@ nonisolated enum DictationTakePolicy {
     /// model already here leads too, with Retry beside it: the card also
     /// retries by itself once the wait is over (`rateLimitAutoRetryDelay`),
     /// but a model on this Mac answers now. A wait of seconds is no reason to
-    /// download one.
+    /// download one. The provider's own trouble gets the same buttons, but no
+    /// retry by itself: nothing says when it passes.
     ///
     /// A model the provider no longer has can only be refused again, so the one
     /// that takes its place leads (`replacement`, when the catalog names one)
     /// with Choose Model beside it for any other.
     ///
-    /// `local` is only evaluated for the first three failures: it walks the model
-    /// folders and the input sources, and a server error has no use for
-    /// either. `isRepeatRefusal` comes from
+    /// `local` is only evaluated for the failures a model on this Mac answers:
+    /// it walks the model folders and the input sources, and a refused key has
+    /// no use for either. `isRepeatRefusal` comes from
     /// `CloudCreditStatus.noteRefusal`, read before this failure marks it.
     /// `offersDictationSwitch` is false for a take the second shortcut ran on
     /// its own model: the dictation model never failed, so a repeat refusal
@@ -329,7 +330,7 @@ nonisolated enum DictationTakePolicy {
         case .offline:
             guard case .ready(let id, _)? = local() else { return (.retry, nil) }
             return (.transcribeOnMac(id: id), .retryCloud)
-        case .rateLimited:
+        case .rateLimited, .server:
             guard case .ready(let id, _)? = local() else { return (.retry, nil) }
             return (.transcribeOnMac(id: id), .retryCloud)
         case .unauthorized:
@@ -337,7 +338,7 @@ nonisolated enum DictationTakePolicy {
         case .modelUnavailable:
             guard let replacement else { return (.retry, .chooseModel) }
             return (.useReplacement(id: replacement.id, name: replacement.name), .chooseModel)
-        case .server, .other:
+        case .other:
             return (.retry, nil)
         }
     }

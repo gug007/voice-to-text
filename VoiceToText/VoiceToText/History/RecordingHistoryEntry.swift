@@ -818,20 +818,54 @@ nonisolated enum TranscriptEditor {
         )
     }
 
+    /// Makes an older version the current one. The version it replaces becomes
+    /// the newest alternate, under `newAlternateID`: its own id is the entry's,
+    /// which the promoted version now goes by. Nil when `variantID` isn't an
+    /// older version.
+    static func promoting(
+        variantID: UUID,
+        in entry: RecordingHistoryEntry,
+        newAlternateID: UUID
+    ) -> RecordingHistoryEntry? {
+        var alternates = entry.alternates ?? []
+        guard let index = alternates.firstIndex(where: { $0.id == variantID }) else { return nil }
+        let promoted = alternates.remove(at: index)
+        let demoted = TranscriptVariant(
+            id: newAlternateID,
+            text: entry.transcript,
+            modelId: entry.modelId,
+            modelName: entry.modelName,
+            isEdited: entry.isEdited
+        )
+        return entry.updatingTranscripts(
+            transcript: promoted.text,
+            modelId: promoted.modelId,
+            modelName: promoted.modelName,
+            alternates: [demoted] + alternates,
+            isEdited: promoted.isEdited
+        )
+    }
+
     static let editedTitle = "Edited"
 
     /// What a version is called above its text: the model that wrote it;
     /// "Edited" for the user's own; "Original transcript · Parakeet TDT v3" for
-    /// the one the user edited, which sits right under it.
+    /// the one the user edited.
     static func title(of variant: TranscriptVariant, in entry: RecordingHistoryEntry) -> String {
         if variant.isEdited == true { return editedTitle }
         let model = variant.modelName ?? variant.modelId
-        let versions = entry.transcriptVariants
-        if let index = versions.firstIndex(where: { $0.id == variant.id }), index > 0,
-           versions[index - 1].isEdited == true {
+        if variant.id == editedOriginal(in: entry.transcriptVariants)?.id {
             return ["Original transcript", model].compactMap { $0 }.joined(separator: " · ")
         }
         return model ?? "Transcript"
+    }
+
+    /// The oldest version under the edit from the model the edit names. Not
+    /// just the one right under it: once an older version was made current,
+    /// another model's can stand between the two.
+    private static func editedOriginal(in versions: [TranscriptVariant]) -> TranscriptVariant? {
+        guard let edit = versions.firstIndex(where: { $0.isEdited == true }) else { return nil }
+        return versions[(edit + 1)...].last { $0.isEdited != true && $0.modelId == versions[edit].modelId }
     }
 
     /// Removes one transcript version. Removing the active one promotes the newest
@@ -929,8 +963,9 @@ nonisolated enum TranscriptEditor {
             return entry.updatingCustomInsights(list)
         case .version(let removed, let older, let promoted):
             var alternates = entry.alternates ?? []
-            if let promoted, alternates.count + 1 == older {
-                guard entry.transcript == promoted.text else { return nil }
+            // Current again, unless another version was made current meanwhile:
+            // then it is an older one.
+            if let promoted, alternates.count + 1 == older, entry.transcript == promoted.text {
                 return entry.updatingTranscripts(
                     transcript: removed.text,
                     modelId: removed.modelId,
@@ -939,8 +974,8 @@ nonisolated enum TranscriptEditor {
                     isEdited: removed.isEdited
                 )
             }
-            guard alternates.count >= older, !alternates.contains(where: { $0.id == removed.id }) else { return nil }
-            alternates.insert(removed, at: alternates.count - older)
+            guard !alternates.contains(where: { $0.id == removed.id }) else { return nil }
+            alternates.insert(removed, at: max(0, alternates.count - older))
             return entry.updatingTranscripts(
                 transcript: entry.transcript,
                 modelId: entry.modelId,
@@ -1134,7 +1169,8 @@ nonisolated enum RecordingHistoryPruner {
     }
 
     /// Clear All: every entry leaves for the undo window (`removed`) except
-    /// those in `busy` — dictation takes still being transcribed (`kept`).
+    /// the favorites when `keepingFavorites`, and those in `busy` — dictation
+    /// takes still being transcribed (`kept`).
     /// Their rows read "Transcribing…" and offer no trash of their own:
     /// parking one would leave the transcript about to land with no row to
     /// fill, the take would file itself as a second row, and Undo would
@@ -1142,12 +1178,13 @@ nonisolated enum RecordingHistoryPruner {
     /// the take was transcribed.
     static func clearingAll(
         _ entries: [RecordingHistoryEntry],
-        sparing busy: Set<UUID>
+        sparing busy: Set<UUID>,
+        keepingFavorites: Bool = false
     ) -> Outcome {
-        Outcome(
-            kept: entries.filter { busy.contains($0.id) },
-            removed: entries.filter { !busy.contains($0.id) }
-        )
+        func stays(_ entry: RecordingHistoryEntry) -> Bool {
+            busy.contains(entry.id) || (keepingFavorites && entry.isFavorited)
+        }
+        return Outcome(kept: entries.filter(stays), removed: entries.filter { !stays($0) })
     }
 
     /// Takes the entry `id` back out of a deletion still in its undo window

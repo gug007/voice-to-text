@@ -221,6 +221,113 @@ enum HistorySearch {
         ]
     }
 
+    // MARK: Where a search matched
+
+    /// The words a search found outside the transcript a row shows, and where
+    /// they are.
+    nonisolated struct Passage: Equatable, Sendable {
+        enum Place: Equatable, Sendable {
+            case insight(InsightKind)
+            case earlierVersion
+        }
+
+        let place: Place
+        /// "Summary", "Action Items", a result's own title, "Earlier Version".
+        let label: String
+        /// The sentence with the match, on one line, "…" where it leaves out
+        /// what comes before.
+        let text: String
+    }
+
+    /// What `entry`'s row shows for a search its transcript has none of the
+    /// words of. Nil when the transcript has one, when there is none yet, and
+    /// when the match is in something the row shows anyway or that has no
+    /// passage: the date, the model, the app, the file.
+    nonisolated static func passage(of entry: RecordingHistoryEntry, query: String) -> Passage? {
+        let terms = terms(in: query)
+        guard !terms.isEmpty, !entry.transcriptIsPlaceholder else { return nil }
+        func onScreen(_ transcript: String) -> String {
+            SpeakerRelabeler.apply(names: entry.speakerNames ?? [:], to: transcript)
+        }
+        let transcript = onScreen(entry.transcript)
+        guard !terms.contains(where: { contains(transcript, $0) }) else { return nil }
+
+        if let text = entry.summary.flatMap({ excerpt(of: points(in: $0.text, terms: terms), terms: terms) }) {
+            return Passage(place: .insight(.summary), label: InsightKind.summary.displayName, text: text)
+        }
+        for item in entry.actionItems?.items ?? [] {
+            let owned = item.owner.map { "\(item.text) — \($0)" }
+            if let text = excerpt(of: [item.text], terms: terms) ?? excerpt(of: [owned].compactMap { $0 }, terms: terms) {
+                return Passage(place: .insight(.actionItems), label: InsightKind.actionItems.displayName, text: text)
+            }
+        }
+        for custom in entry.customInsightList {
+            let isTitled = terms.contains { contains(custom.title, $0) }
+            let opening = SummaryLayout.blocks(of: custom.text).first { $0.shape != .heading }?.text
+            if let text = excerpt(of: points(in: custom.text, terms: terms), terms: terms) ?? (isTitled ? opening : nil) {
+                return Passage(place: .insight(.custom(custom.id)), label: custom.title, text: text)
+            }
+        }
+        for alternate in entry.alternates ?? [] {
+            if let text = excerpt(of: onScreen(alternate.text).components(separatedBy: "\n"), terms: terms) {
+                return Passage(place: .earlierVersion, label: "Earlier Version", text: text)
+            }
+        }
+        return nil
+    }
+
+    /// A summary's or a result's paragraphs and points as its tab shows them.
+    /// A heading that matches says little alone, so the first point under it
+    /// follows it.
+    private nonisolated static func points(in text: String, terms: [String]) -> [String] {
+        var points: [String] = []
+        var matchedHeading: String?
+        for block in SummaryLayout.blocks(of: text) {
+            if let heading = matchedHeading {
+                points[points.count - 1] = "\(heading): \(block.text)"
+                matchedHeading = nil
+            } else {
+                points.append(block.text)
+            }
+            if block.shape == .heading, terms.contains(where: { contains(block.text, $0) }) {
+                matchedHeading = points.last
+            }
+        }
+        return points
+    }
+
+    /// The sentence of `parts` the first match is in. Nil when nothing matches.
+    private nonisolated static func excerpt(of parts: [String], terms: [String]) -> String? {
+        for (index, part) in parts.enumerated() {
+            guard let hit = SearchSnippet.firstMatch(of: terms, in: part)?.lowerBound else { continue }
+            var sentence = part.startIndex..<part.endIndex
+            part.enumerateSubstrings(in: sentence, options: [.bySentences, .substringNotRequired]) { _, range, _, stop in
+                guard range.upperBound > hit else { return }
+                sentence = range
+                stop = true
+            }
+            let start = previewStart(showing: hit, in: part, from: sentence.lowerBound, within: 40)
+            let isCut = start > part.startIndex || parts[..<index].contains { !$0.allSatisfy(\.isWhitespace) }
+            let words = SearchSnippet.collapsed(part[start..<sentence.upperBound])
+            return (isCut ? SearchSnippet.ellipsis : "") + words.trimmingCharacters(in: .whitespaces)
+        }
+        return nil
+    }
+
+    /// Where a one-line preview of `text` that would begin at `start` begins so
+    /// that the match at `hit` is on it: a few words before a match more than
+    /// `reach` characters in.
+    nonisolated static func previewStart(
+        showing hit: String.Index,
+        in text: String,
+        from start: String.Index,
+        within reach: Int = 60
+    ) -> String.Index {
+        guard text.distance(from: start, to: hit) > reach else { return start }
+        let lead = text.index(hit, offsetBy: -24)
+        return text[lead..<hit].firstIndex(where: \.isWhitespace).map { text.index(after: $0) } ?? lead
+    }
+
     // MARK: Highlighting
 
     /// Every match of any of `query`'s terms in `text`, in reading order,

@@ -262,6 +262,11 @@ struct MeetingInterruptionHarness {
             "the article follows the provider's name"
         )
         try expect(
+            MeetingTranscriptionIssue.missingKeyWarning(for: "Scribe v3", provider: .elevenLabs)
+                == "Scribe v3 needs an ElevenLabs API key. A recording would be saved without a transcript.",
+            "the same said before a recording"
+        )
+        try expect(
             MeetingTranscriptionIssue.noModel(named: "Parakeet", missingKeyFor: nil, loadFailure: "The download was interrupted").historyReason
                 == "Couldn't load Parakeet: The download was interrupted.",
             "a load failure is passed on"

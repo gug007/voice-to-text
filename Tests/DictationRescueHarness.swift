@@ -24,6 +24,7 @@ struct DictationRescueHarness {
         try outOfCreditWithNothingOnThisMacKeepsRetry()
         try offlineTheBannerKeepsRetryForOnceConnected()
         try aRateLimitTheBannerOffersTheModelHereToo()
+        try aProviderInTroubleTheBannerOffersTheModelHereToo()
         try everyOtherCardFitsTheBannerAsItIs()
         try aDownloadIsNeverMistakenForTheCompileTail()
         try aModelOnDiskCanOnlyBeLoading()
@@ -96,6 +97,16 @@ struct DictationRescueHarness {
         try expect(none == .init(retry: .retry, action: nil), "rate-limited with nothing installed: Retry alone: \(none)")
     }
 
+    private static func aProviderInTroubleTheBannerOffersTheModelHereToo() throws {
+        let onMac = banner(.server, ready)
+        try expect(
+            onMac == .init(retry: .retryCloud, action: .transcribeOnMac(id: "parakeet-tdt-v3")),
+            "trouble keeps Retry <provider> beside the model on this Mac: \(onMac)"
+        )
+        let none = banner(.server, nil)
+        try expect(none == .init(retry: .retry, action: nil), "trouble with nothing installed: Retry alone: \(none)")
+    }
+
     private static func everyOtherCardFitsTheBannerAsItIs() throws {
         try expect(
             banner(.unauthorized, nil) == .init(retry: .retry, action: .checkAPIKey),
@@ -104,9 +115,7 @@ struct DictationRescueHarness {
         let replacement = Policy.CardAction.useReplacement(id: "openai-gpt-transcribe", name: "GPT Transcribe")
         let closed = Rescue.resumeBanner(failure: .modelUnavailable, actions: (replacement, .chooseModel))
         try expect(closed == .init(retry: nil, action: replacement), "a closed model's Retry gives way to its replacement: \(closed)")
-        for failure in [TranscriptionFailure.server, .other] {
-            try expect(banner(failure, ready) == .init(retry: .retry, action: nil), "\(failure): Retry alone")
-        }
+        try expect(banner(.other, ready) == .init(retry: .retry, action: nil), "any other failure: Retry alone")
     }
 
     private static func aDownloadIsNeverMistakenForTheCompileTail() throws {
@@ -120,7 +129,7 @@ struct DictationRescueHarness {
             Rescue.modelWait(message: "Downloading 3/12 files", wasOnDisk: true) == .downloading,
             "a folder that turned out incomplete downloads again, and says so"
         )
-        for message in ["Compiling AudioEncoder…", "Loading model into memory…"] {
+        for message in ["Compiling AudioEncoder…", "Loading model into memory…", "Ready"] {
             try expect(
                 Rescue.modelWait(message: message, wasOnDisk: false) == .loading,
                 "\"\(message)\" is the load after the download"

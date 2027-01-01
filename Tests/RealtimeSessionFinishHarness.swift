@@ -96,7 +96,7 @@ struct RealtimeSessionFinishHarness {
 
     private static func refusalsNeverResend() throws {
         let refusals: [RealtimeRefusal] = [
-            .unauthorized, .quotaExceeded, .rateLimited(), .rateLimited(retryAfter: 20),
+            .unauthorized, .invalidKey, .quotaExceeded, .rateLimited(), .rateLimited(retryAfter: 20),
             .termsNotAccepted, .sessionLimit, .overloaded, .rejected,
         ]
         for refusal in refusals {
@@ -121,7 +121,8 @@ struct RealtimeSessionFinishHarness {
         try expect(RealtimeRefusal.elevenLabs(messageType: "queue_overflow") == .overloaded, "ElevenLabs queue overflow")
         try expect(RealtimeRefusal.elevenLabs(messageType: "transcriber_error") == nil,
                    "a transcriber hiccup is worth a re-send")
-        try expect(RealtimeRefusal.openAI(type: "invalid_request_error", code: "invalid_api_key") == .unauthorized, "OpenAI bad key")
+        try expect(RealtimeRefusal.openAI(type: "invalid_request_error", code: "invalid_api_key") == .invalidKey, "OpenAI bad key")
+        try expect(RealtimeRefusal.openAI(type: "authentication_error", code: nil) == .unauthorized, "refused, but not for what")
         try expect(RealtimeRefusal.openAI(type: nil, code: "insufficient_quota") == .quotaExceeded, "OpenAI quota")
         try expect(RealtimeRefusal.openAI(type: "rate_limit_error", code: nil) == .rateLimited(), "OpenAI rate limit")
         try expect(RealtimeRefusal.openAI(type: "invalid_request_error", code: "session_expired") == .sessionLimit, "OpenAI session limit")
@@ -187,7 +188,7 @@ struct RealtimeSessionFinishHarness {
             "a link alone names no refusal"
         )
         try expect(
-            RealtimeRefusal.openAI(type: "invalid_request_error", code: "invalid_api_key", message: "Incorrect API key; check billing") == .unauthorized,
+            RealtimeRefusal.openAI(type: "invalid_request_error", code: "invalid_api_key", message: "Incorrect API key; check billing") == .invalidKey,
             "a refused key is named first"
         )
     }
@@ -247,6 +248,12 @@ struct RealtimeSessionFinishHarness {
     private static func failureErrorsReachTheFailureCard() throws {
         let key = RealtimeFinishPolicy.failureError(provider: "ElevenLabs", .refused(.unauthorized, "bad key"), transport: nil)
         try expect(TranscriptionFailure.classify(key) == .unauthorized, "a refused key sends the user to fix it, no Retry")
+        try expect((key as? CloudTranscriptionError).map { TranscriptionFailure.namesWrongKey($0.cause) } == false,
+                   "but a live session can't say that the key is wrong: one without the permission gets the same answer")
+        let wrong = RealtimeFinishPolicy.failureError(provider: "OpenAI", .refused(.invalidKey, "bad key"), transport: nil)
+        try expect(TranscriptionFailure.classify(wrong) == .unauthorized, "one OpenAI names gets the same card")
+        try expect((wrong as? CloudTranscriptionError).map { TranscriptionFailure.namesWrongKey($0.cause) } == true,
+                   "and counts against the key")
         let limit = RealtimeFinishPolicy.failureError(provider: "OpenAI", .refused(.rateLimited(), "slow down"), transport: nil)
         try expect(TranscriptionFailure.classify(limit) == .rateLimited(retryAfter: nil), "a rate limit reads as one")
         let quota = RealtimeFinishPolicy.failureError(provider: "OpenAI", .refused(.quotaExceeded, "no credits"), transport: nil)

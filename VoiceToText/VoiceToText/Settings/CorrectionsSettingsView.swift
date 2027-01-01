@@ -344,9 +344,15 @@ private struct CorrectionEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var heard: String
     @State private var replacement: String
+    /// The first field's word, once found to be an ordinary one.
+    @State private var ordinaryWord: String?
     @FocusState private var focus: Field?
 
     private enum Field { case heard, replacement }
+
+    /// How long the typing has to rest before the word is looked up, so the
+    /// note doesn't come and go with the words inside a longer one.
+    private static let lookUpDelay: Duration = .milliseconds(400)
 
     init(
         draft: CorrectionDraft,
@@ -374,13 +380,11 @@ private struct CorrectionEditorSheet: View {
                 .padding(.bottom, Space.s6)
 
             VStack(alignment: .leading, spacing: Space.section) {
-                LabelledField(
-                    "When a transcript says",
-                    caption: isTaken(heard)
-                        ? "There is already a correction for these words. Saving replaces it."
-                        : "One or more words, matched whole and in any case."
-                ) {
+                LabelledField("When a transcript says", caption: ordinaryWordNote == nil ? heardCaption : nil) {
                     field("What the transcript says", text: $heard, prompt: "e.g. cloud code", field: .heard)
+                    if let ordinaryWordNote {
+                        WarningNote(message: ordinaryWordNote) {}
+                    }
                 }
                 LabelledField("Write", caption: "Written exactly as typed here.") {
                     field("What to write", text: $replacement, prompt: "e.g. Claude Code", field: .replacement)
@@ -394,6 +398,34 @@ private struct CorrectionEditorSheet: View {
         .frame(width: 460, alignment: .topLeading)
         .presentationBackground(Palette.plate)
         .defaultFocus($focus, .heard)
+        .task(id: heard) { await lookUp(heard) }
+    }
+
+    private var heardCaption: String {
+        isTaken(heard)
+            ? "There is already a correction for these words. Saving replaces it."
+            : "One or more words, matched whole and in any case."
+    }
+
+    /// Nil while the words have a correction already: every one of them is
+    /// being changed as it is.
+    private var ordinaryWordNote: String? {
+        guard let ordinaryWord, ordinaryWord == OrdinaryWordNote.word(in: heard), !isTaken(heard),
+              ordinaryWord != candidate.replacement
+        else { return nil }
+        return OrdinaryWordNote.text(word: ordinaryWord, replacement: replacement)
+    }
+
+    private func lookUp(_ heard: String) async {
+        guard let word = OrdinaryWordNote.word(in: heard) else {
+            ordinaryWord = nil
+            return
+        }
+        if heard != draft.heard {
+            try? await Task.sleep(for: Self.lookUpDelay)
+            guard !Task.isCancelled else { return }
+        }
+        ordinaryWord = KnownWords.judgement(of: word.lowercased()) == true ? word : nil
     }
 
     private func field(_ label: String, text: Binding<String>, prompt: String, field: Field) -> some View {

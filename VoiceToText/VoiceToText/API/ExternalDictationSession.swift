@@ -275,6 +275,7 @@ final class ExternalDictationSession {
         }
 
         let raw: String
+        let keySuffix = model.backend.cloudProvider?.apiKeySuffix
         do {
             if let streaming = stream {
                 stream = nil
@@ -291,10 +292,16 @@ final class ExternalDictationSession {
                 return
             }
             CloudCreditStatus.shared.noteSuccess(provider: model.backend.cloudProvider)
+            CloudKeyChecks.shared.noteSuccess(provider: model.backend.cloudProvider, keySuffix: keySuffix)
         } catch {
             guard generation == self.generation else { return }
             let failure = TranscriptionFailure.classify(error)
             _ = CloudCreditStatus.shared.noteFailure(failure, provider: model.backend.cloudProvider)
+            CloudKeyChecks.shared.noteFailure(
+                (error as? CloudTranscriptionError)?.cause,
+                provider: model.backend.cloudProvider,
+                keySuffix: keySuffix
+            )
             let message = failure.message(
                 provider: model.backend.cloudProvider?.displayName,
                 fallback: error.localizedDescription

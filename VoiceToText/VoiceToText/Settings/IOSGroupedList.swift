@@ -18,6 +18,8 @@ struct RecordingSectionsList: View {
     var showsTypeBadge: Bool = true
     /// History's live search query, so rows mark their matches.
     var highlight: String = ""
+    /// See `RecordingRow`.
+    var paneStopsTranscription: Bool = false
     /// History's selection hooks per row; nil in Conversations.
     var selection: ((RecordingHistoryEntry) -> RecordingRowSelection)? = nil
     /// Which tab each row shows, keyed by recording id — see `RecordingsList`.
@@ -56,6 +58,7 @@ struct RecordingSectionsList: View {
                     showsTypeBadge: showsTypeBadge,
                     dateStyle: .forSection(id: section.id),
                     highlight: highlight,
+                    paneStopsTranscription: paneStopsTranscription,
                     selection: selection,
                     onPlay: { entry in
                         player.toggle(url: store.audioURL(for: entry), id: entry.id, expectedDuration: entry.durationSeconds)
@@ -67,6 +70,9 @@ struct RecordingSectionsList: View {
                     onToggleFavorite: { entry in store.toggleFavorite(id: entry.id) },
                     onRemoveTranscript: { entry, variantID in
                         store.removeTranscriptVariant(entryID: entry.id, variantID: variantID)
+                    },
+                    onUseTranscript: { entry, variantID in
+                        store.useTranscriptVariant(entryID: entry.id, variantID: variantID)
                     },
                     onRenameSpeakers: { entry, names in
                         store.setSpeakerNames(entryID: entry.id, names: names)
@@ -99,11 +105,13 @@ struct RecordingsList: View {
     var showsTypeBadge: Bool = true
     var dateStyle: RecordingRowDateStyle = .full
     var highlight: String = ""
+    var paneStopsTranscription: Bool = false
     var selection: ((RecordingHistoryEntry) -> RecordingRowSelection)? = nil
     let onPlay: (RecordingHistoryEntry) -> Void
     let onDelete: (RecordingHistoryEntry) -> Void
     let onToggleFavorite: (RecordingHistoryEntry) -> Void
     let onRemoveTranscript: (RecordingHistoryEntry, UUID) -> Void
+    let onUseTranscript: (RecordingHistoryEntry, UUID) -> Void
     let onRenameSpeakers: (RecordingHistoryEntry, [String: String]) -> Void
     /// Which insight tab each row is showing, keyed by recording id. Lives in
     /// the pane because rows are lazy: a row scrolled out of view is torn down
@@ -124,6 +132,7 @@ struct RecordingsList: View {
                 showsTypeBadge: showsTypeBadge,
                 dateStyle: dateStyle,
                 highlight: highlight,
+                paneStopsTranscription: paneStopsTranscription,
                 selection: selection?(entry),
                 isExpanded: expandedBinding(for: entry),
                 selectedTab: tabBinding(for: entry),
@@ -131,6 +140,7 @@ struct RecordingsList: View {
                 onDelete: { onDelete(entry) },
                 onToggleFavorite: { onToggleFavorite(entry) },
                 onRemoveTranscript: { onRemoveTranscript(entry, $0) },
+                onUseTranscript: { onUseTranscript(entry, $0) },
                 onRenameSpeakers: { onRenameSpeakers(entry, $0) },
                 onToggleActionItem: { onToggleActionItem(entry, $0) },
                 onRemoveInsight: { onRemoveInsight(entry, $0) }

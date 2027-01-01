@@ -1,3 +1,4 @@
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 struct IPhonePane: View {
@@ -6,18 +7,70 @@ struct IPhonePane: View {
     var body: some View {
         PaneScaffold {
             SettingsGroup {
-                StatusRow(
-                    icon: "iphone",
-                    tint: Palette.inkMuted,
-                    title: "Voice to Text for iPhone",
-                    message: "Free on the App Store. It records and transcribes on the phone, and controls this Mac with the switch below."
-                ) {
-                    ExternalLink("App Store", destination: Self.appStoreURL)
-                }
-                .settingsRowPadding()
-                .settingsAnchor(SettingsIndex.Anchor.iPhoneApp)
+                appRow
+                    .settingsRowPadding()
+                    .settingsAnchor(SettingsIndex.Anchor.iPhoneApp)
             }
             RemoteControlGroup()
+        }
+    }
+
+    /// A `StatusRow` with its link under the text, leaving the end of the row
+    /// to the code: the app belongs on the phone in the user's hand, and the
+    /// link opens on this Mac.
+    private var appRow: some View {
+        HStack(alignment: .center, spacing: Space.s5) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                Image(systemName: "iphone")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.inkMuted)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
+                        Text("Voice to Text for iPhone")
+                            .typo(.body)
+                            .foregroundStyle(Palette.ink)
+                        Text("Free on the App Store. It records and transcribes on the phone, and controls this Mac with the switch below. Scan the code with your iPhone's camera to get it.")
+                            .typo(.caption)
+                            .foregroundStyle(Palette.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    ExternalLink("App Store", destination: Self.appStoreURL, font: Typo.caption)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            AppStoreCode()
+        }
+    }
+}
+
+/// The App Store page as a QR code, drawn on this Mac. Black on white in dark
+/// mode too, with the white margin a camera needs to find it.
+private struct AppStoreCode: View {
+    /// Whole points, so the squares keep hard edges.
+    private static let pointsPerSquare: CGFloat = 2
+    private static let image: CGImage? = {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(IPhonePane.appStoreURL.absoluteString.utf8)
+        // Nothing smudges a code on a screen: fewer, larger squares instead.
+        filter.correctionLevel = "L"
+        guard let output = filter.outputImage else { return nil }
+        return CIContext().createCGImage(output, from: output.extent)
+    }()
+
+    var body: some View {
+        if let image = Self.image {
+            Image(image, scale: 1, label: Text("QR code for the App Store page"))
+                .interpolation(.none)
+                .resizable()
+                .frame(
+                    width: CGFloat(image.width) * Self.pointsPerSquare,
+                    height: CGFloat(image.height) * Self.pointsPerSquare
+                )
+                // The image brings one square of margin; a code needs four.
+                .padding(3 * Self.pointsPerSquare)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: Radius.minimum, style: .continuous))
         }
     }
 }

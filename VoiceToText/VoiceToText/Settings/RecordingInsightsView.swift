@@ -122,6 +122,16 @@ nonisolated enum InsightTab: Hashable, Sendable {
     }
 }
 
+extension HistorySearch.Passage {
+    /// Where a click on the row shows it.
+    var tab: InsightTab {
+        switch place {
+        case .insight(let kind): return kind.tab
+        case .earlierVersion: return .transcript
+        }
+    }
+}
+
 extension InsightKind {
     /// The tab this insight is read in.
     nonisolated var tab: InsightTab {
@@ -464,7 +474,7 @@ struct InsightPane: View {
             // exactly the summary's plain-text shape: paragraphs, "- " bullets
             // and a heading as its own line ending in a colon.
             if let custom {
-                SummaryTabContent(text: custom.text)
+                SummaryTabContent(text: custom.text, collapses: true)
             }
         }
     }
@@ -748,12 +758,16 @@ private struct RecentPromptRow: View {
 /// Only the drawing is here.
 struct SummaryTabContent: View {
     let text: String
+    /// Whether a long one starts at its first blocks with Show More under them,
+    /// as a custom result does. A summary is short by design and is why its tab
+    /// was opened, so it shows whole.
+    var collapses = false
 
     @Environment(\.motion) private var motion
     @Environment(\.increaseContrast) private var increaseContrast
     @State private var expanded = false
 
-    /// Blocks shown before the summary clamps. The count of blocks is the clamp
+    /// Blocks shown before a result clamps. The count of blocks is the clamp
     /// here — not a line limit — so there are no hidden measuring probes to pay
     /// for: a bullet list is either short enough to read at a glance or it is a
     /// document, and the block count tells the two apart exactly.
@@ -761,7 +775,8 @@ struct SummaryTabContent: View {
 
     var body: some View {
         let blocks = SummaryLayout.blocks(of: text)
-        let shown = expanded ? blocks : Array(blocks.prefix(Self.collapsedBlockLimit))
+        let isLong = collapses && blocks.count > Self.collapsedBlockLimit
+        let shown = isLong && !expanded ? Array(blocks.prefix(Self.collapsedBlockLimit)) : blocks
 
         VStack(alignment: .leading, spacing: Space.s4) {
             ForEach(shown) { block in
@@ -770,7 +785,7 @@ struct SummaryTabContent: View {
                 // and it is still the first one when the list is collapsed.
                 blockView(block, isFirst: block.id == 0)
             }
-            if blocks.count > Self.collapsedBlockLimit {
+            if isLong {
                 ShowMoreButton(expanded: expanded) {
                     withAnimation(motion.layout) { expanded.toggle() }
                 }

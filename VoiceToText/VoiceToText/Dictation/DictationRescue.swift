@@ -66,12 +66,12 @@ nonisolated enum DictationRescue {
     /// was on disk when the take was sent to it can only be loading; one that
     /// wasn't is downloading until the engine says it has moved on to
     /// loading or compiling ("Loading model into memory…", "Compiling
-    /// AudioEncoder…"), its first messages ("Starting…", "Listing files…",
-    /// "Connecting to HuggingFace…") included.
+    /// AudioEncoder…", and "Ready" after both), its first messages
+    /// ("Starting…", "Listing files…", "Connecting to HuggingFace…") included.
     static func modelWait(message: String, wasOnDisk: Bool) -> ModelWait {
         let lower = message.lowercased()
         if lower.contains("download") { return .downloading }
-        if wasOnDisk || lower.contains("load") || lower.contains("compil") { return .loading }
+        if wasOnDisk || lower.contains("load") || lower.contains("compil") || lower == "ready" { return .loading }
         return .downloading
     }
 

@@ -26,6 +26,13 @@ nonisolated enum AudioDeviceProbe {
         return "\(defaultInputSummary()) [system default]"
     }
 
+    /// The name of the microphone a capture records from, as macOS shows it.
+    /// `boundDevice` as for `captureInputSummary`.
+    static func captureInputName(boundDevice: AudioDeviceID?) -> String? {
+        (boundDevice ?? InputDeviceCatalog.defaultInputDevice())
+            .flatMap { MicrophonePreference.normalized(InputDeviceCatalog.stringProperty($0, kAudioObjectPropertyName)) }
+    }
+
     private static func defaultInputSummary() -> String {
         guard let device = InputDeviceCatalog.defaultInputDevice() else { return "none (no default input device)" }
         return summary(of: device)

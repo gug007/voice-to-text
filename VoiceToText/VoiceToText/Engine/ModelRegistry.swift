@@ -63,6 +63,8 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
     /// that would upload them, at the user's cost, to a service they chose
     /// only for dictation: such a model is used only where it was picked.
     var standsInForLive: Bool = true
+    /// Whether it says who said what in a conversation.
+    var labelsSpeakers: Bool = false
     let notes: String
     let speed: Int
     /// Provider list price in USD per hour of audio, as published on the
@@ -108,6 +110,15 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
         return String(format: "$%.2f/hr", price)
     }
 
+    /// What `seconds` of audio come to: "about $0.31", "under $0.01", or "Free"
+    /// for a model on this Mac. Nil when the catalog has no price.
+    func price(forSeconds seconds: Double) -> String? {
+        guard isCloud else { return "Free" }
+        guard let hourly = pricePerHourUSD else { return nil }
+        let price = hourly * max(0, seconds) / 3_600
+        return price < 0.01 ? "under $0.01" : String(format: "about $%.2f", price)
+    }
+
     /// Display name with a trailing " (Provider)" removed, for showing a model
     /// where its provider is already said. Local models (no cloud provider)
     /// are returned unchanged.
@@ -128,6 +139,17 @@ struct ModelDescriptor: Identifiable, Hashable, Sendable {
             standsInForLive: standsInForLive,
             languageCount: ConversationModelResolver.languageCount(from: languages)
         )
+    }
+
+    /// Whether the model transcribes the language `identifier` names ("ja",
+    /// "ja-JP"); true when that can't be told. Not just a look in
+    /// `languageCodes`: for Scribe v3 those are what the Language menu offers,
+    /// which is less than it hears (`ScribeLanguage.menuCodes`).
+    func knowsLanguage(_ identifier: String) -> Bool {
+        guard let languageCodes, let code = SpokenLanguages.primarySubtag(identifier) else { return true }
+        let codes = SpokenLanguages.codes(sameLanguageAs: code)
+        return !languageCodes.isDisjoint(with: codes)
+            || (languageCodes == ScribeLanguage.menuCodes && codes.contains { ScribeLanguage.code($0) != nil })
     }
 
     /// 1...10 accuracy score derived from `benchmarks`; `nil` when unmeasured.
@@ -308,6 +330,7 @@ enum ModelCatalog {
             languages: "90+",
             languageCodes: ScribeLanguage.menuCodes,
             standsInForLive: false,
+            labelsSpeakers: true,
             notes: "Labels who said what in conversations and files. Audio goes to ElevenLabs.",
             // Artificial Analysis measures it at about half the speed of
             // Groq's Whisper Large v3 (9), and well ahead of OpenAI's (4–7).
@@ -433,6 +456,7 @@ enum ModelCatalog {
             backendModelId: "gpt-4o-transcribe-diarize",
             approxSizeMB: 0,
             languages: "99+",
+            labelsSpeakers: true,
             notes: "Labels who said what — best for meetings. Audio goes to OpenAI.",
             speed: 4,
             pricePerHourUSD: 0.36, // $0.006/min, no diarization surcharge
@@ -1075,12 +1099,36 @@ final class ModelRegistry {
         )
     }
 
+    /// The language this user dictates in that `model` doesn't know, for
+    /// General → Language to say so: from the Language setting, else their
+    /// recent dictations, else this Mac's first language. Of the dictations,
+    /// only those a model that knows the Mac's language wrote count
+    /// (`SpokenLanguages.unheard`). Cheap enough for a view's body.
+    func unheardLanguage(by model: ModelDescriptor) -> SpokenLanguages.Unheard? {
+        guard model.languageCodes != nil else { return nil }
+        let macLanguage = Locale.preferredLanguages.first
+        let dictations = Self.recentDictations { entry in
+            guard let macLanguage, let modelId = entry.modelId, let writer = ModelCatalog.model(for: modelId) else {
+                return false
+            }
+            return writer.knowsLanguage(macLanguage)
+        }
+        return SpokenLanguages.unheard(
+            override: UserDefaults.standard.string(forKey: SpokenLanguages.overrideDefaultsKey),
+            dictatedLanguages: SpokenLanguages.dictatedLanguages(in: dictations),
+            macLanguage: macLanguage,
+            modelKnows: model.knowsLanguage
+        )
+    }
+
     /// The newest dictations in History with a real transcript, newest
     /// first — what `SpokenLanguages` reads the user's languages from.
     /// Conversations are left out: half of what they hold is other people.
-    private static func recentDictations() -> [SpokenLanguages.Dictation] {
+    private static func recentDictations(
+        where counts: @escaping (RecordingHistoryEntry) -> Bool = { _ in true }
+    ) -> [SpokenLanguages.Dictation] {
         Array(RecordingHistoryStore.shared.entries.lazy
-            .filter { ($0.source ?? .dictation) == .dictation && !$0.transcriptIsPlaceholder }
+            .filter { ($0.source ?? .dictation) == .dictation && !$0.transcriptIsPlaceholder && counts($0) }
             .prefix(SpokenLanguages.recentDictationsRead)
             .map { SpokenLanguages.Dictation(id: $0.id, text: $0.transcript) })
     }

@@ -36,43 +36,14 @@ extension CloudProvider {
     }
 }
 
-// MARK: - Key checks
-
-/// The last Test (or connect) verdict per provider, for this run of the app,
-/// tied to the key it checked: a different key hides it.
-@Observable
-final class CloudKeyChecks {
-    static let shared = CloudKeyChecks()
-
-    struct Check {
-        let keySuffix: String?
-        let date: Date
-        let verdict: APIKeyVerification
-    }
-
-    private var checks: [CloudProvider: Check] = [:]
-
-    func record(_ verdict: APIKeyVerification, for provider: CloudProvider, keySuffix: String?) {
-        checks[provider] = Check(keySuffix: keySuffix, date: .now, verdict: verdict)
-    }
-
-    func clear(_ provider: CloudProvider) {
-        checks[provider] = nil
-    }
-
-    func check(for provider: CloudProvider, keySuffix: String?) -> Check? {
-        guard let check = checks[provider], check.keySuffix == keySuffix else { return nil }
-        return check
-    }
-}
-
 // MARK: - Provider row
 
 /// The first row of a provider's group in Models: tile, name and the state of
 /// its key. Connected, it adds Test and a ⋯ menu (Replace Key…, Remove Key…,
 /// Get an API Key), with Replace Key… beside Test once the provider has
-/// rejected the key. Without one, the name says what a key unlocks and Add API
-/// Key… opens the field in place.
+/// rejected the key, or Add Credit while the account is out of credit. Without
+/// a key, the name says what one unlocks and Add API Key… opens the field in
+/// place.
 struct CloudProviderRow: View {
     let provider: CloudProvider
     /// Hands Remove's Undo to the pane, which shows the toast.
@@ -97,10 +68,8 @@ struct CloudProviderRow: View {
     private var lastCheck: CloudKeyChecks.Check? {
         hasKey ? checks.check(for: provider, keySuffix: keySuffix) : nil
     }
-    private var isRejected: Bool {
-        if case .rejected = lastCheck?.verdict { return true }
-        return false
-    }
+    private var isRejected: Bool { lastCheck?.verdict == .rejected }
+    private var isOutOfCredit: Bool { CloudCreditStatus.shared.isOutOfCredit(provider) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
@@ -191,19 +160,20 @@ struct CloudProviderRow: View {
     /// provider has refused a take for an empty balance: the key is fine, the
     /// account behind it isn't. A rejected key names itself and leaves the
     /// verdict to its dated line below: a key fixed at the provider shouldn't
-    /// read "Rejected" all day.
+    /// read "Rejected" all day. It comes first, as the later news of the two:
+    /// a refusal over the balance clears it (`CloudKeyChecks`).
     ///
     /// A missing key warns only when something the user chose runs on it
     /// (`ProviderKeyNeed`), and says what.
     @ViewBuilder
     private var status: some View {
         if hasKey {
-            if CloudCreditStatus.shared.isOutOfCredit(provider) {
-                StatusLabel(level: .warning, text: withSuffix(FailureCardCopy.outOfCreditLabel))
-            } else if isRejected {
+            if isRejected {
                 Text(withSuffix("API key"))
                     .typo(.caption)
                     .foregroundStyle(Palette.inkMuted)
+            } else if isOutOfCredit {
+                StatusLabel(level: .warning, text: withSuffix(FailureCardCopy.outOfCreditLabel))
             } else {
                 StatusLabel(level: .ready, text: withSuffix("Connected"))
             }
@@ -223,7 +193,9 @@ struct CloudProviderRow: View {
         return "\(text) · …\(keySuffix)"
     }
 
-    /// The last Test result, kept until the key changes.
+    /// The last verdict on the key. A dictation that was refused it didn't
+    /// test anything, so only Test's own says "tested". Test never asks about
+    /// the balance, so it is the key that works.
     private func checkLine(_ check: CloudKeyChecks.Check) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let when = Self.relative(check.date, now: context.date)
@@ -232,11 +204,11 @@ struct CloudProviderRow: View {
                 case .ok:
                     Image(systemName: "checkmark")
                         .foregroundStyle(Palette.signalReady)
-                    Text("Works · tested \(when)")
+                    Text("Key works · tested \(when)")
                 case .rejected:
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Palette.signalWarn)
-                    Text("\(config.providerName) rejected this key · tested \(when).")
+                    Text("\(config.providerName) rejected this key · \(check.source == .test ? "tested " : "")\(when).")
                 case .failed(let detail):
                     Image(systemName: "questionmark.circle")
                         .foregroundStyle(Palette.inkMuted)
@@ -281,6 +253,8 @@ struct CloudProviderRow: View {
                     .disabled(isTesting)
                     .help("Paste a new \(config.providerName) key")
                     .accessibilityLabel("Replace \(config.providerName) key")
+            } else if isOutOfCredit, !isEnteringKey {
+                AddCreditButton(provider: provider)
             }
             Button {
                 Task { await testStoredKey() }
@@ -335,6 +309,7 @@ struct CloudProviderRow: View {
     private func removeKey() {
         let removedKey = config.readKey()
         let outOfCreditSince = CloudCreditStatus.shared.flaggedSince(provider)
+        let rejection = isRejected ? lastCheck : nil
         config.clear()
         checks.clear(provider)
         isEnteringKey = false
@@ -351,6 +326,7 @@ struct CloudProviderRow: View {
             if let outOfCreditSince {
                 CloudCreditStatus.shared.noteFailure(.quotaExhausted, provider: config.provider, at: outOfCreditSince)
             }
+            if let rejection { CloudKeyChecks.shared.restore(rejection, for: config.provider) }
             noteBinding.wrappedValue = Self.restoredMessage(suffix: config.keySuffix())
         })
     }
@@ -358,5 +334,36 @@ struct CloudProviderRow: View {
     private static func restoredMessage(suffix: String?) -> String {
         guard let suffix else { return "Key restored." }
         return "Key restored — ending in …\(suffix)"
+    }
+}
+
+// MARK: - Add Credit
+
+/// "Add Credit ↗": the way out of "Out of credit", on the provider's own
+/// billing page. The label can outlast the top-up: it goes with the next take
+/// that works.
+struct AddCreditButton: View {
+    let provider: CloudProvider
+    /// What stopped working, for VoiceOver, where several rows have the button.
+    var role: String?
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            openURL(provider.billingURL)
+        } label: {
+            HStack(spacing: Space.s1) {
+                Text("Add Credit")
+                Image(systemName: "arrow.up.right")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonTier(.secondary)
+        .fixedSize()
+        .help(provider.billingURL.absoluteString)
+        .accessibilityLabel(["Add \(provider.displayName) credit", role.map { "for \($0)" }].compactMap { $0 }.joined(separator: " "))
+        .accessibilityHint("Opens in your browser")
     }
 }

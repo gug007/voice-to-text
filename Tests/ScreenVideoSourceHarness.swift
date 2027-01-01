@@ -22,6 +22,7 @@ struct ScreenVideoSourceHarness {
         try oneWindowIsNeverAScreen()
         try tilesShowEachChoiceOnce()
         try sentencesNameWhatIsFilmed()
+        try onlyAChosenWindowCanBeSwapped()
         try choicesSurviveARelaunch()
         print("Screen video source harness: PASS")
     }
@@ -107,6 +108,14 @@ struct ScreenVideoSourceHarness {
         try expect(source(.window, [builtIn]).phrase == nil, "and nothing without one")
         try expect(source(.window, [builtIn]).shortPhrase == nil, "in few words too")
         try expect(source(chosenStudio, [builtIn, studio]).shortPhrase == "your screen", "a display is your screen")
+    }
+
+    private static func onlyAChosenWindowCanBeSwapped() throws {
+        try expect(source(.window, [builtIn], window: .open(name: "Safari")).canChooseAnotherWindow, "an open one")
+        try expect(!source(.window, [builtIn], window: .closed).canChooseAnotherWindow, "one closed since: the tile asks for another")
+        try expect(!source(.window, [builtIn]).canChooseAnotherWindow, "none chosen: the tile asks for one")
+        try expect(!source(.whereYouStart, [builtIn], window: .open(name: "Safari")).canChooseAnotherWindow, "a display instead")
+        try expect(!source(chosenStudio, [builtIn, studio], window: .open(name: "Safari")).canChooseAnotherWindow, "a chosen display instead")
     }
 
     private static func choicesSurviveARelaunch() throws {

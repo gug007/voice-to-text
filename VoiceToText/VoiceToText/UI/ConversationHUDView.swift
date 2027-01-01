@@ -163,7 +163,7 @@ struct ConversationHUDContent: View {
                 status: Self.busyTitle,
                 busyAccessibilityLabel: Self.busyTitle,
                 warning: microphoneLoss.map { (MicrophoneLoss.title, $0.message) },
-                readoutBadges: microphoneLoss == nil ? badges : [],
+                readoutBadges: microphoneLoss == nil ? compactBadges : [],
                 recordingControl: .stopAndSave(action: onSave),
                 finishControl: .stopAndTranscribe(hint: stopHint, action: onStop)
             )
@@ -175,6 +175,12 @@ struct ConversationHUDContent: View {
 
     private var badges: [HUDCompactRow.Badge] {
         isPhoneListening ? [.capture(capture), .phoneListening] : [.capture(capture)]
+    }
+
+    /// A failed video is spelled out, and on a compact row that takes the
+    /// iPhone's room, as a lost microphone does.
+    private var compactBadges: [HUDCompactRow.Badge] {
+        capture.failureTitle == nil ? badges : [.capture(capture)]
     }
 
     private static let busyTitle = "Saving"

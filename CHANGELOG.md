@@ -22,6 +22,64 @@ How to keep this file:
 
 ## Unreleased
 
+### New
+- **Say it again to replace it.** Select words on the review card and Resume turns into Replace, with the same ⌘R. The words stay crossed out while you speak and make way once the new ones are transcribed. If you cancel, or nothing is heard, your text stays as it was.
+- **Go back to an earlier version.** After Transcribe Again With…, every version that isn't current has a Use This Version button. It becomes the one that Copy, Export and new summaries use. The other version stays below it, and nothing is deleted.
+- **Transcribe Again With… shows the price.** Each model says what this recording would cost, such as "about $0.31", or "Free" for models on your Mac. For a conversation, the models that label speakers say so.
+- **Try an action before you save it.** The action editor has a Try It button that runs the instruction, as you've typed it, on your last dictation and shows the result. Nothing is saved or pasted. The text goes to OpenAI with your key, as when you run the action.
+- **Clear All can keep your favorites.** It now asks with the number of recordings and how much space they take, says when your filters are hiding some of them, and offers "Delete All Except 8 Favorites".
+- The dictation HUD says "No sound" when it hears nothing at all in the first 5 seconds, so you find out about a muted microphone, or AirPods still in their case, before you've talked for a minute. Point at it to see which microphone is in use.
+- When no speech was heard, the card names the microphone it listened to, and Check Microphone takes you to that setting.
+- Choose the microphone right where you start a conversation: click its name under "Ready".
+- Quitting while a conversation records now offers Stop & Save, which puts the audio in History to transcribe later and then quits. The message also says how long the recording is.
+- With Screen + Audio set to one window, Choose Another Window… under the pictures lets you pick a different one.
+- When a cloud provider says you're out of credit, Settings → Models has an Add Credit button that opens its billing page. Test now answers "Key works", so it no longer reads as if everything were fine while the account is empty.
+- General → Language warns you when your dictation model doesn't know your language, for example Parakeet on a Mac set to Japanese, and takes you to Models to choose another.
+- Adding a correction for an ordinary word, such as "cloud", now warns you that every one you say will change, and suggests a phrase instead. You can still add it.
+- Settings → iPhone has a QR code for the iPhone app. Scan it with your iPhone's camera to open the app's App Store page on the phone.
+
+### Improved
+- If you tap the dictation shortcut by accident, or tap it instead of holding it, one line says so and goes away by itself. It used to open a large card that took the keyboard from the app you were typing in.
+- When OpenAI or another cloud service is having trouble, the card now offers to transcribe the recording with a model on your Mac, if you have one installed.
+- The review card shows that Return pastes and ⇧Return starts a new line.
+- When an action such as Fix grammar has nothing to change, the review card says "no changes", so you don't run it again.
+- Cancel now sits at the left end of the Large dictation HUD too, away from Finish.
+- The card for a failed dictation is a little over half as tall and covers less of what you were writing.
+- While a model downloads, the Small and Medium dictation HUD say "Downloading 42%", then "Loading", behind a crossed-out microphone, so you can see it isn't listening yet. General shows a progress bar, and the sidebar and menu bar show the percentage.
+- When dictation can't start because Accessibility is off, the model isn't downloaded or its API key is missing, General, the sidebar and the menu bar now say so instead of "Ready". General puts the button that fixes it where Start was.
+- Conversations tells you before you record that the chosen model can't transcribe because its API key is missing. Add the key from there, or switch to the model already on your Mac.
+- Without Screen Recording access, Conversations shows one card that says why it's needed, with Open Settings… where Start was. Before, it said "Ready" and explained the same thing three times.
+- When a call ends, the card counts down the seconds until the recording stops. It used to say "in a minute" the whole time.
+- You can change the transcription model while a conversation records, in Recording Options or in Models. The one chosen when you stop is used, and the row says whether the audio will be uploaded.
+- When a search finds a recording by its summary, action items, another result or an earlier version, the row shows the sentence that matched and where it is. A click opens the recording there.
+- Transcripts with speaker labels are easier to read: names stand out, and an empty line separates the turns. Copy and Export give the same text as before.
+- Name Speakers quotes something each speaker said, so you can tell who is who.
+- A recording being transcribed, or waiting to be, has a Stop button beside its progress.
+- When Transcribe Again fails, the note says why in a few words and offers the way out: Add API Key…, or Try Again with the same model.
+- The Summary tab shows the whole summary, without Show More.
+- After you delete a recording, the notice says which one it was, so you know what Undo brings back.
+- Conversations in Settings → Models names the model it uses when it's set to Same as dictation, and says why when your dictation model is a live one.
+- Downloads in Models and Updates read "Downloading, 25%", without a warning sign or a count of files. Once a model has downloaded, it says "Loading…" until it's ready. In the list of models a download has its own line.
+- Models that need an API key show a small lock after their name instead of a line each asking for the key.
+- Accuracy scores that are estimates now carry "≈", such as Whisper Small's ≈7.4.
+- Settings → Actions tells you when Review before pasting is set to Never, because your actions are only on the review card. Turn On brings the card back.
+- When the menu bar icon turns into a warning triangle because of a conversation, the menu now says so: "Conversation Not Transcribed…", or "Conversation Needs Attention…" for anything else, such as a recording that couldn't start. Click it to open Conversations.
+- If an update can't be installed, Updates says which version and why on one line, and Try Again installs it again. Before, you had to check for updates first.
+- Setup's last step tells you when the speech model is still downloading, and puts its progress at the top of the list.
+- After your first dictation, setup says you're done and what happens next: your shortcut works in every app, VoiceToText stays in the menu bar, and it opens when you log in if that's on.
+- Setup's first microphone screen no longer asks "Already allowed?" before you've been asked for anything.
+
+### Fixed
+- When screen video fails during a conversation, the floating card says "No video" at every size. The large one used to say "Audio Only", and the smaller ones showed only a triangle.
+- The sidebar recorder now says "No microphone" when your microphone stops during a conversation, and "No video" when screen video fails. It used to keep its red dot when your side was missing.
+- After a long recording, the "Saved" line in Conversations no longer runs off the edge and pushes the page aside. It wraps, you can close it, and it goes when you leave the page.
+- An API key the provider refused during a dictation no longer shows as Connected in Settings → Models. You see that it was rejected, with Replace Key… beside it, until it works again or you change it.
+- When a warning comes up on the review card, such as after an action fails, the card grows to fit it. The top of the warning and the buttons at the bottom used to be cut off.
+- An OpenAI key limited to some permissions is no longer turned down as a bad key when you add or test it. If it isn't allowed to transcribe or to run actions, the message says so.
+- A shortcut that doesn't work now says so in Settings → Shortcut, with Try Again beside it. That includes the second dictation shortcut, which used to fail without a word. If you use Right Control and Input Monitoring is off, it says that and opens the right settings.
+- Settings → iPhone remembers the last iPhone that connected after you quit the app, instead of going back to "Waiting for your iPhone". Signing out or turning the switch off still clears it.
+- An update whose download broke off could stay on "Downloading…" until you reopened the app.
+
 ## 0.3.26 — 2026-12-31
 
 ### New

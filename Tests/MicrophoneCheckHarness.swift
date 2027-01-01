@@ -66,6 +66,11 @@ struct MicrophoneCheckHarness {
         try theDeviceIsNamedAsCaptureResolvesIt()
         try theCaptionSaysWhatToDo()
         try theVerdictsReadAsSpecified()
+        try aSilentStartShowsAfterFiveSeconds()
+        try aTakeWithNoLevelsAtAllIsSilentToo()
+        try aSoundEndsTheSilentStartForGood()
+        try aTakeThatBeganWithASoundIsNeverSilent()
+        try theNextTakeIsJudgedAfresh()
         print("Microphone check harness passed")
     }
 
@@ -213,5 +218,68 @@ struct MicrophoneCheckHarness {
         try expect(MicrophoneCheckMeter.Verdict.good.title == "Level good", "Level good")
         try expect(MicrophoneCheckMeter.Verdict.tooLoud.title == "Too loud", "Too loud")
         try expect(MicrophoneCheckMeter.Verdict.noSignal.title == "No signal", "No signal")
+    }
+
+    // MARK: - A dictation take's silent start
+
+    /// Feeds levels smoothed as the card's meter smooths them; returns what
+    /// was said last.
+    private static func feedTake(
+        _ silence: inout SilentStartDetector,
+        _ level: Double,
+        from start: TimeInterval,
+        for seconds: TimeInterval
+    ) -> Bool {
+        var smoothed = 0.0
+        var time = start
+        var isSilent = silence.isSilent
+        while time < start + seconds - tick / 2 {
+            smoothed = AudioLevel.smoothed(previous: smoothed, raw: level)
+            isSilent = silence.update(level: smoothed, at: time)
+            time += tick
+        }
+        return isSilent
+    }
+
+    private static func aSilentStartShowsAfterFiveSeconds() throws {
+        for level in [silence, roomTone] {
+            var take = SilentStartDetector()
+            take.begin(at: 100)
+            try expect(!feedTake(&take, level, from: 100, for: 4.9), "someone may still be thinking")
+            try expect(feedTake(&take, level, from: 104.9, for: 0.3), "five seconds of nothing is said")
+        }
+    }
+
+    private static func aTakeWithNoLevelsAtAllIsSilentToo() throws {
+        var take = SilentStartDetector()
+        try expect(!take.advance(to: 500), "nothing is judged before a take begins")
+        take.begin(at: 500)
+        try expect(!take.advance(to: 504.75), "not yet")
+        try expect(take.advance(to: 505), "the clock alone finds it")
+    }
+
+    private static func aSoundEndsTheSilentStartForGood() throws {
+        var take = SilentStartDetector()
+        take.begin(at: 0)
+        try expect(feedTake(&take, silence, from: 0, for: 6), "silent")
+        try expect(!feedTake(&take, voice, from: 6, for: 0.5), "the first sound clears it")
+        try expect(!feedTake(&take, silence, from: 6.5, for: 60), "a pause doesn't bring it back")
+        try expect(!take.advance(to: 200), "nor does the clock")
+    }
+
+    private static func aTakeThatBeganWithASoundIsNeverSilent() throws {
+        var take = SilentStartDetector()
+        take.begin(at: 0)
+        try expect(!feedTake(&take, voice, from: 0, for: 0.5), "heard")
+        try expect(!feedTake(&take, silence, from: 0.5, for: 30), "a long pause is a pause")
+    }
+
+    private static func theNextTakeIsJudgedAfresh() throws {
+        var take = SilentStartDetector()
+        take.begin(at: 0)
+        _ = feedTake(&take, voice, from: 0, for: 1)
+        take.begin(at: 50)
+        try expect(!take.isSilent, "it starts clean")
+        try expect(feedTake(&take, silence, from: 50, for: 6), "and is listened for again")
     }
 }

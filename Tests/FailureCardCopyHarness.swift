@@ -25,6 +25,7 @@ struct FailureCardCopyHarness {
         try offlineCopyNeverPromisesADownload()
         try otherFailuresKeepTheirOwnMessage()
         try aRateLimitSaysWhenItRetries()
+        try aProviderInTroubleOffersTheModelHere()
         try theDetailLineSaysWhatTheModelCosts()
         try aLongNameDropsTheFlourishNotTheFacts()
         try aModelThatDoesntKnowTheLanguagesSaysSo()
@@ -144,6 +145,26 @@ struct FailureCardCopyHarness {
         )
     }
 
+    private static func aProviderInTroubleOffersTheModelHere() throws {
+        let both = card(.server, ready)
+        try expect(
+            both.banner == "OpenAI is having trouble right now. Transcribe this take on your Mac, or retry in a moment.",
+            "trouble with a model here: \(both.banner)"
+        )
+        try expect(both.primary == .init(title: "Transcribe on Mac", icon: "laptopcomputer", hint: "↩"), "the model here leads: \(both.primary)")
+        try expect(both.secondary?.title == "Retry OpenAI", "Retry OpenAI beside it: \(String(describing: both.secondary))")
+        try expect(
+            both.detail == "42.0s saved to History · Parakeet TDT v3 runs on this Mac — free and private.",
+            "and names the model: \(String(describing: both.detail))"
+        )
+        for local in [nil, download] {
+            let waits = card(.server, local)
+            try expect(waits.banner == "OpenAI is having trouble right now. Retry in a moment.", "nothing here: \(waits.banner)")
+            try expect(waits.detail == nil, "keeps the card's own captured line")
+            try expect(waits.primary.title == "Retry" && waits.secondary == nil, "Close and Retry only")
+        }
+    }
+
     private static func theDetailLineSaysWhatTheModelCosts() throws {
         try expect(
             card(.quotaExhausted, ready, seconds: 102).detail
@@ -209,6 +230,11 @@ struct FailureCardCopyHarness {
             Copy.reviewBanner(failure: .quotaExhausted, primary: actions.primary, provider: "OpenAI", engineMessage: "")
                 == "OpenAI is out of credit.",
             "the Resume banner is short; its button says what to do"
+        )
+        try expect(
+            Copy.reviewBanner(failure: .server, primary: .transcribeOnMac(id: "parakeet-tdt-v3"), provider: "OpenAI", engineMessage: "")
+                == "OpenAI is having trouble right now. Retry in a moment.",
+            "and so it is while the provider is in trouble"
         )
     }
 
@@ -315,7 +341,7 @@ struct FailureCardCopyHarness {
             nil,
         ]
         let closeWidth = buttonWidth(.init(title: "Close", icon: "", hint: "esc"))
-        for failure in [TranscriptionFailure.quotaExhausted, .offline, .rateLimited(retryAfter: 60)] {
+        for failure in [TranscriptionFailure.quotaExhausted, .offline, .rateLimited(retryAfter: 60), .server] {
             for local in fallbacks {
                 for isRepeat in [false, true] {
                     for saved in [false, true] {

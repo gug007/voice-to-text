@@ -149,6 +149,13 @@ nonisolated struct ScreenVideoSource: Equatable, Sendable {
         }
     }
 
+    /// Whether an open window is chosen, whose tile alone doesn't look like
+    /// something to click again. Without one, the tile asks for a window.
+    var canChooseAnotherWindow: Bool {
+        if case .open = window { return choice == .window }
+        return false
+    }
+
     // MARK: In a sentence
 
     /// "Records …, your microphone and everything playing on this Mac." Nil

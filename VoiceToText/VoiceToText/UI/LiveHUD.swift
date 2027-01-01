@@ -211,6 +211,17 @@ final class LiveHUDState {
     static let tooLoudMessage = "Too loud. Move back a little."
     /// What the Small and Medium rows print in the clock's place.
     static let tooLoudTitle = "Too loud"
+    /// Nothing at all has been heard since the take began (`SilentStartDetector`),
+    /// so the card says so in the clock's place until the first sound.
+    var isSilent: Bool = false
+    @ObservationIgnored fileprivate var silence = SilentStartDetector()
+    static let noSoundTitle = "No sound"
+    /// The microphone the take records from, once the recorder has named it.
+    var microphoneName: String?
+    /// The tooltip and what VoiceOver says: which microphone to look at.
+    var noSoundMessage: String {
+        "No sound from \(microphoneName ?? "the microphone")."
+    }
     /// Recording while the take's model loads (`MicFirstPolicy`): its name,
     /// for the note beside the clock. Nil once it is loaded.
     var loadingModelName: String?
@@ -224,9 +235,16 @@ final class LiveHUDState {
             measureReviewText()
         }
     }
-    /// "133%" in the editor's corner for a moment after a size step, in the
-    /// word count's place.
-    var reviewZoomFlash: Int?
+    /// What stands in the word count's place in the editor's corner for a
+    /// moment: the new size after ⌘+, ⌘− or ⌘0, or that an action changed
+    /// nothing.
+    enum ReviewFlash: Equatable {
+        case zoom(percent: Int)
+        case unchanged(actionName: String)
+    }
+    var reviewFlash: ReviewFlash?
+    /// What the editor's corner says became of such an action.
+    static let actionUnchanged = "no changes"
     /// Editable transcript bound to the review TextEditor.
     var reviewText: String = "" {
         didSet {
@@ -288,6 +306,9 @@ final class LiveHUDState {
     /// reviewing stays on screen while new words stream in where they'll land.
     var recordingPrefix: String = ""
     var recordingSuffix: String = ""
+    /// The words between the two that the take replaces, shown crossed out
+    /// until it has. Empty for a take that goes in at the caret.
+    var recordingReplaced: String = ""
 
     /// Set while this session came out of a review (Resume). Keeps the card at
     /// the review width through the resumed take AND its transcribing phase, so
@@ -304,11 +325,11 @@ final class LiveHUDState {
     /// transitions away from `.failed`.
     var failureMessage: String = ""
     /// Title of the failure card's action button, or nil for Close only.
-    /// Failures whose audio can't possibly succeed on a second pass (too
-    /// short) offer nothing; transcription failures offer "Retry"; audio the
-    /// speech gate rejected offers "Transcribe Anyway"; a missing permission
-    /// offers "Open Settings", because pressing the hotkey again cannot fix it
-    /// and the message alone leaves the user hunting.
+    /// Transcription failures offer "Retry"; audio the speech gate rejected
+    /// offers "Transcribe Anyway"; a take whose microphone delivered nothing
+    /// offers "Check Microphone"; a missing permission offers "Open Settings",
+    /// because pressing the hotkey again cannot fix it and the message alone
+    /// leaves the user hunting.
     var failureActionTitle: String?
     var failureActionIcon: String = "arrow.clockwise"
     /// Samples the failed take captured, at the target rate. Non-zero replaces
@@ -370,6 +391,9 @@ final class LiveHUDState {
     /// "Compiling parakeet_encoder…". This is the line that distinguishes a
     /// running download from a wedged one.
     var preparingMessage: String = ""
+    /// The files are on this Mac and the model is being loaded, rather than
+    /// downloaded: the word the Small and Medium rows show.
+    var preparingIsLoading: Bool = false
     /// What a transcribing take is waiting on before it can transcribe —
     /// "Downloading" or "Loading" — while a failure card's "Download &
     /// Transcribe" fetches the model on this Mac it chose, or loads one that
@@ -402,10 +426,18 @@ final class LiveHUDState {
     /// the hosting view now outlives every session.
     var presentationCount: Int = 0
 
-    /// Cursor position inside the review editor. Written by the editor's
-    /// delegate, read by DictationController when Resume is pressed so the
-    /// new transcription can be spliced in at the caret.
-    @ObservationIgnored var selectedRange: NSRange = NSRange(location: 0, length: 0)
+    /// The caret or selection inside the review editor. Written by the
+    /// editor's delegate, read by DictationController when Resume is pressed
+    /// so the new transcription can be spliced in there.
+    @ObservationIgnored var selectedRange: NSRange = NSRange(location: 0, length: 0) {
+        didSet {
+            let selects = ResumeContext.replacesWords(in: reviewText, selection: selectedRange)
+            if selects != hasSelectedWords { hasSelectedWords = selects }
+        }
+    }
+    /// Words are selected in the review editor, so Resume says them again:
+    /// the button reads "Replace".
+    private(set) var hasSelectedWords = false
     @ObservationIgnored var onPaste: (@MainActor () -> Void)?
     @ObservationIgnored var onCancel: (@MainActor () -> Void)?
     @ObservationIgnored var onStop: (@MainActor () -> Void)?
@@ -463,7 +495,7 @@ final class LiveHUDPanel {
 
     private var panel: HUDPanel?
     private let state = LiveHUDState.shared
-    private var zoomFlashTask: Task<Void, Never>?
+    private var reviewFlashTask: Task<Void, Never>?
     /// Whether one of the app's menus is open. The session-wide Esc tap sees
     /// the key before the menu does, and would discard the take under it.
     private(set) var isMenuOpen = false
@@ -493,7 +525,11 @@ final class LiveHUDPanel {
     /// warm model goes straight to the recording card and this one never
     /// flashes. Cancel maps to `cancelPendingRecording()`, the same action the
     /// hotkey policy already had for this state.
-    func showPreparing(modelName: String, onCancel: @escaping @MainActor () -> Void) {
+    func showPreparing(
+        modelName: String,
+        isLoading: Bool = false,
+        onCancel: @escaping @MainActor () -> Void
+    ) {
         state.hudSize = HUDSize.current
         state.mode = .preparing
         state.isRecording = false
@@ -502,6 +538,7 @@ final class LiveHUDPanel {
         state.preparingModelName = modelName
         state.preparingFraction = nil
         state.preparingMessage = ""
+        state.preparingIsLoading = isLoading
         state.reviewText = ""
         state.reviewBanner = nil
         state.transcribingElapsedSeconds = 0
@@ -510,6 +547,7 @@ final class LiveHUDPanel {
         state.partialTranscript = ""
         state.recordingPrefix = ""
         state.recordingSuffix = ""
+        state.recordingReplaced = ""
         state.resumedSession = false
         state.failureMessage = ""
         state.failureActionTitle = nil
@@ -531,9 +569,18 @@ final class LiveHUDPanel {
 
     /// Progress sample from `ModelRegistry`, polled while the preparing card is
     /// up. Pass nil for `fraction` to keep the bar indeterminate.
-    func setPreparingProgress(fraction: Double?, message: String) {
+    func setPreparingProgress(fraction: Double?, message: String, isLoading: Bool = false) {
         state.preparingFraction = fraction
         state.preparingMessage = message
+        state.preparingIsLoading = isLoading
+    }
+
+    /// The model is ready and the take only waits for the microphone, so the
+    /// last download sample no longer says what the card is doing.
+    func setPreparingLoaded() {
+        guard state.mode == .preparing, !state.preparingIsLoading else { return }
+        state.preparingIsLoading = true
+        state.preparingMessage = ""
     }
 
     func show(
@@ -553,6 +600,7 @@ final class LiveHUDPanel {
         state.level = 0
         state.levelHistory = Array(repeating: 0, count: LiveHUDState.levelHistoryCount)
         resetTakeIndicators()
+        state.silence.begin(at: ProcessInfo.processInfo.systemUptime)
         state.reviewText = ""
         state.reviewBanner = nil
         state.transcribingElapsedSeconds = 0
@@ -561,6 +609,7 @@ final class LiveHUDPanel {
         state.partialTranscript = ""
         state.recordingPrefix = ""
         state.recordingSuffix = ""
+        state.recordingReplaced = ""
         state.resumedSession = false
         state.failureMessage = ""
         state.failureActionTitle = nil
@@ -586,8 +635,11 @@ final class LiveHUDPanel {
     /// Recording resumed from a review session: the prior transcript, split at
     /// the caret, stays visible while new speech streams in at the insertion
     /// point. The card keeps the review session's exact size so nothing shifts.
+    /// `replaced` is what stands between the two until the new words take its
+    /// place.
     func showResumeRecording(
         prefix: String,
+        replaced: String = "",
         suffix: String,
         showsLiveText: Bool,
         onStop: (@MainActor () -> Void)? = nil,
@@ -599,9 +651,11 @@ final class LiveHUDPanel {
         state.level = 0
         state.levelHistory = Array(repeating: 0, count: LiveHUDState.levelHistoryCount)
         resetTakeIndicators()
+        state.silence.begin(at: ProcessInfo.processInfo.systemUptime)
         state.showsLiveText = showsLiveText
         state.partialTranscript = ""
         state.recordingPrefix = prefix
+        state.recordingReplaced = replaced
         state.recordingSuffix = suffix
         state.resumedSession = true
         state.reviewBanner = nil
@@ -639,9 +693,10 @@ final class LiveHUDPanel {
         present()
     }
 
+    /// `selection` nil puts the caret after the last word.
     func showReview(
         text: String,
-        cursorLocation: Int? = nil,
+        selection: NSRange? = nil,
         banner: String? = nil,
         onPaste: @escaping @MainActor () -> Void,
         onCancel: @escaping @MainActor () -> Void,
@@ -653,19 +708,17 @@ final class LiveHUDPanel {
         onSecondaryAction: (@MainActor () -> Void)? = nil,
         onRunAction: (@MainActor (DictationAction) -> Void)? = nil
     ) {
-        let nsLen = (text as NSString).length
-        let caret = max(0, min(cursorLocation ?? nsLen, nsLen))
-
         state.mode = .reviewing
         state.isRecording = false
         state.level = 0
         state.reviewCardCeiling = placement.visibleHeight * HUDLayout.reviewCeilingShare
+        clearReviewFlash()
         state.reviewText = text
         state.reviewBanner = banner
         state.failureMessage = ""
         state.failureActionTitle = nil
         state.resumedSession = false
-        state.selectedRange = NSRange(location: caret, length: 0)
+        state.selectedRange = selection ?? NSRange(location: (text as NSString).length, length: 0)
         // Snapshot once per session: the chip list, the row's presence, and
         // the card height are decided together, so a mid-review settings
         // change (key added, action toggled) can't squeeze the editor inside
@@ -691,7 +744,7 @@ final class LiveHUDPanel {
 
     /// A failure, rendered as a banner inside the same card at the same width as
     /// review — the standalone failure panel is gone. `actionTitle` nil leaves
-    /// only Close (e.g. "recording too short", where re-running the audio
+    /// only Close (e.g. a take cut off too soon, where re-running the audio
     /// won't help); "Retry" re-runs the audio; "Open Settings" is what a
     /// permission failure offers instead, since the hotkey can't fix itself.
     func showFailure(
@@ -810,6 +863,16 @@ final class LiveHUDPanel {
 
     func setElapsed(_ seconds: Double) {
         state.elapsedSeconds = seconds
+        // Judged on the clock as well as per level: a microphone that
+        // delivers nothing at all never calls `setLevel`.
+        showSilence(state.silence.advance(to: ProcessInfo.processInfo.systemUptime))
+    }
+
+    /// The microphone the take records from. Read off the hardware about a
+    /// second in, so it arrives after the card.
+    func setMicrophone(name: String?) {
+        guard state.mode == .recording || state.mode == .resumeRecording else { return }
+        if state.microphoneName != name { state.microphoneName = name }
     }
 
     func setTranscribingElapsed(_ seconds: Double) {
@@ -857,9 +920,11 @@ final class LiveHUDPanel {
         history.append(smoothed)
         state.levelHistory = history
 
+        let now = ProcessInfo.processInfo.systemUptime
+        showSilence(state.silence.update(level: smoothed, at: now))
         let tooLoud = state.clipping.update(
             isClipping: smoothed > LevelBars.overloadThreshold,
-            at: ProcessInfo.processInfo.systemUptime
+            at: now
         )
         if tooLoud != state.isTooLoud {
             state.isTooLoud = tooLoud
@@ -867,32 +932,46 @@ final class LiveHUDPanel {
         }
     }
 
+    private func showSilence(_ isSilent: Bool) {
+        guard isSilent != state.isSilent else { return }
+        state.isSilent = isSilent
+        // Once a take by nature: the first sound ends it for good.
+        if isSilent { announce(state.noSoundMessage) }
+    }
+
     /// VoiceOver hears the warning the card shows, once a take: someone who
     /// can't see the card would otherwise find out from the transcript.
     private func announceTooLoudOnce() {
         guard !state.announcedTooLoud else { return }
         state.announcedTooLoud = true
+        announce(LiveHUDState.tooLoudMessage)
+    }
+
+    private func announce(_ message: String) {
         NSAccessibility.post(
             element: NSApp as Any,
             notification: .announcementRequested,
             userInfo: [
-                .announcement: LiveHUDState.tooLoudMessage,
+                .announcement: message,
                 .priority: NSAccessibilityPriorityLevel.high.rawValue
             ]
         )
     }
 
     /// Clears everything one take's recording or review showed: clipping
-    /// and its one VoiceOver warning, the model-loading note, the zoom
-    /// flash. Called on every way into and out of a take, so a new
-    /// indicator added here can't be left stale on the next one.
+    /// and its one VoiceOver warning, silence and the microphone it names, the
+    /// model-loading note, the flash in the editor's corner. Called on every
+    /// way into and out of a take, so a new indicator added here can't be left
+    /// stale on the next one.
     private func resetTakeIndicators() {
         state.clipping.reset()
         state.isTooLoud = false
         state.announcedTooLoud = false
+        state.silence = SilentStartDetector()
+        state.isSilent = false
+        state.microphoneName = nil
         state.loadingModelName = nil
-        zoomFlashTask?.cancel()
-        state.reviewZoomFlash = nil
+        clearReviewFlash()
     }
 
     func hide() {
@@ -904,6 +983,7 @@ final class LiveHUDPanel {
         state.partialTranscript = ""
         state.recordingPrefix = ""
         state.recordingSuffix = ""
+        state.recordingReplaced = ""
         state.resumedSession = false
         state.transcribingElapsedSeconds = 0
         state.transcribingProgress = nil
@@ -915,6 +995,7 @@ final class LiveHUDPanel {
         state.preparingModelName = ""
         state.preparingMessage = ""
         state.preparingFraction = nil
+        state.preparingIsLoading = false
         state.transcribingWaitPhase = nil
         state.reviewShowsActions = false
         state.reviewActions = []
@@ -962,9 +1043,9 @@ final class LiveHUDPanel {
     /// Current edited review text (read at paste time).
     var currentReviewText: String { state.reviewText }
 
-    /// Current caret position inside the review editor (read at resume time
-    /// to decide where to splice the next transcription).
-    var currentCursorLocation: Int { state.selectedRange.location }
+    /// Current caret or selection inside the review editor (read at resume
+    /// time to decide where to splice the next transcription).
+    var currentSelection: NSRange { state.selectedRange }
 
     /// ⌘+, ⌘− or ⌘0 on the review card. The editor re-measures at the new
     /// size and the card follows it, wider at the two largest steps.
@@ -973,13 +1054,33 @@ final class LiveHUDPanel {
         let size = ReviewTextSize.applying(step, to: state.reviewTextSize)
         ReviewTextSize.save(size)
         state.reviewTextSize = size
-        state.reviewZoomFlash = ReviewTextSize.percent(size)
-        zoomFlashTask?.cancel()
-        zoomFlashTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.2))
+        flashReview(.zoom(percent: ReviewTextSize.percent(size)), for: .seconds(1.2))
+    }
+
+    /// `actionName` ran and gave back the same text. Said for a moment, or the
+    /// card would look as if it had never run.
+    func showActionChangedNothing(actionName: String) {
+        guard state.mode == .reviewing else { return }
+        flashReview(.unchanged(actionName: actionName), for: .seconds(3))
+        announce("\(actionName): \(LiveHUDState.actionUnchanged)")
+    }
+
+    private func flashReview(_ flash: LiveHUDState.ReviewFlash, for duration: Duration) {
+        reviewFlashTask?.cancel()
+        state.reviewFlash = flash
+        reviewFlashTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
-            self?.state.reviewZoomFlash = nil
+            self?.state.reviewFlash = nil
         }
+    }
+
+    /// Takes the corner's flash down early: what it says is no longer the
+    /// last thing that happened to the text.
+    func clearReviewFlash() {
+        reviewFlashTask?.cancel()
+        reviewFlashTask = nil
+        if state.reviewFlash != nil { state.reviewFlash = nil }
     }
 
     /// The review card's height followed its text. The frame waits a turn:

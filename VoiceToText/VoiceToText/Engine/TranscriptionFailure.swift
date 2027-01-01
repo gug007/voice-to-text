@@ -76,9 +76,21 @@ nonisolated struct CloudTranscriptionError: LocalizedError, Sendable {
         return http(response, body: body, reason: reason, now: now)
     }
 
-    /// Whether ElevenLabs refused a good key that wasn't given a permission.
+    /// Whether the provider refused a good key that wasn't given a permission.
     static func namesMissingPermission(_ body: Data) -> Bool {
-        ElevenLabsDetail(body)?.apiCode.map(TranscriptionFailure.missingPermissionCodes.contains) == true
+        apiCode(in: body).map(TranscriptionFailure.missingPermissionCodes.contains) == true
+    }
+
+    /// OpenAI's code for a key that is limited to some permissions, sent with
+    /// a 401 like a wrong one.
+    fileprivate static let missingScopeCode = "missing_scope"
+
+    /// OpenAI's documentation says `code` can be missing, and this refusal has
+    /// come without one, so its usual words count too.
+    private static func namesMissingScope(code: String?, message: String?) -> Bool {
+        if code == missingScopeCode { return true }
+        guard code == nil, let message = message?.lowercased() else { return false }
+        return message.contains("missing scopes") || message.contains("insufficient permissions")
     }
 
     /// OpenAI's code for a model it closed, or one this key can't use.
@@ -119,10 +131,12 @@ nonisolated struct CloudTranscriptionError: LocalizedError, Sendable {
 
     private static func apiCode(in body: Data) -> String? {
         struct Envelope: Decodable {
-            struct ErrorBody: Decodable { let code: String? }
+            struct ErrorBody: Decodable { let code: String?; let message: String? }
             let error: ErrorBody
         }
-        if let envelope = try? JSONDecoder().decode(Envelope.self, from: body) { return envelope.error.code }
+        if let error = (try? JSONDecoder().decode(Envelope.self, from: body))?.error {
+            return namesMissingScope(code: error.code, message: error.message) ? missingScopeCode : error.code
+        }
         return ElevenLabsDetail(body)?.apiCode
     }
 }
@@ -235,16 +249,33 @@ nonisolated enum TranscriptionFailure: Equatable, Sendable {
     /// whatever the status: it has sent one with a 401.
     private static let emptyBalanceCodes: Set<String> = ["quota_exceeded", "insufficient_credits", "payment_required"]
 
-    /// ElevenLabs' names for a good key made without the Speech to Text
-    /// permission.
-    fileprivate static let missingPermissionCodes: Set<String> = ["missing_permissions", "insufficient_permissions"]
+    /// The names for a good key made without a permission the request needs:
+    /// ElevenLabs' two, and OpenAI's.
+    fileprivate static let missingPermissionCodes: Set<String> = [
+        "missing_permissions", "insufficient_permissions", CloudTranscriptionError.missingScopeCode,
+    ]
 
-    /// What ElevenLabs also answers with a 401 when the key itself is good: a
-    /// missing permission, or free use that is paused. The message says so.
+    /// What also comes with a 401 when the key itself is good: a missing
+    /// permission, or ElevenLabs' free use that is paused. The message says so.
     private static let keyIsFineCodes = missingPermissionCodes.union(["detected_unusual_activity"])
 
     /// The ElevenLabs codes that decide something here.
     fileprivate static let elevenLabsCodes = emptyBalanceCodes.union(keyIsFineCodes).union(keyRelatedAPICodes)
+
+    /// Whether the provider said the key itself is wrong. `.unauthorized` is
+    /// wider: a 401 that names nothing, or a live session refused at the door,
+    /// can also be a good key that isn't allowed this, or not from here. The
+    /// card asks to check the key either way; only this calls it rejected.
+    static func namesWrongKey(_ cause: CloudTranscriptionError.Cause) -> Bool {
+        guard classify(cause) == .unauthorized, case .http(_, _, let apiCode?) = cause else { return false }
+        return keyRelatedAPICodes.contains(apiCode)
+    }
+
+    /// Whether the key is good but lacks a permission the request needs.
+    static func namesMissingPermission(_ cause: CloudTranscriptionError.Cause) -> Bool {
+        guard case .http(_, _, let apiCode?) = cause else { return false }
+        return missingPermissionCodes.contains(apiCode)
+    }
 
     /// Only the codes that mean this Mac has no usable network. A timeout or
     /// a refused connection can just as well be a slow or unwell server, and

@@ -34,6 +34,7 @@ struct SettingsIndexHarness {
         try synonymsFindTheirSettings()
         try breadcrumbsReadPaneThenPath()
         try everyProviderHasItsKeyRow()
+        try theMicrophoneHasItsRow()
         try emptyQueriesFindNothing()
         print("Settings index harness passed")
     }
@@ -224,6 +225,13 @@ struct SettingsIndexHarness {
             try expect(entry?.disclosure == SettingsIndex.Disclosure.cloudModels, "\(provider.displayName)'s row can be hidden by the Show menu")
         }
         try expect(SettingsIndex.keyEntry(provider: "nobody") == nil, "an unknown provider has no row")
+    }
+
+    /// The failure card's Check Microphone lands on it.
+    private static func theMicrophoneHasItsRow() throws {
+        let entry = SettingsIndex.microphone
+        try expect(entry?.pane == .general, "the Microphone row is in General")
+        try expect(entry?.anchors == ["Microphone"], "and is reached by its own title")
     }
 
     private static func emptyQueriesFindNothing() throws {

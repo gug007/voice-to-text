@@ -219,3 +219,20 @@ nonisolated struct CallEndPolicy {
         takeDown()
     }
 }
+
+/// The end prompt's sentence, counting down with the ring in its button. In
+/// three parts, so the card can set the time apart from the rest.
+nonisolated struct CallEndCaption: Equatable, Sendable {
+    let lead = "The call seems to be over. The recording stops and is transcribed in "
+    /// "9 seconds", in whole seconds still to go, as the ring steps them.
+    let timeLeft: String
+    let tail = " unless you keep it going."
+
+    init(secondsLeft: TimeInterval) {
+        // Never "0 seconds": at zero the card is gone.
+        let seconds = max(1, Int(secondsLeft.rounded(.up)))
+        timeLeft = seconds == 1 ? "1 second" : "\(seconds) seconds"
+    }
+
+    var text: String { lead + timeLeft + tail }
+}

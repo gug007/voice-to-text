@@ -154,6 +154,7 @@ swiftc -parse-as-library \
   VoiceToText/VoiceToText/Actions/DictationAction.swift \
   VoiceToText/VoiceToText/Actions/ActionOrdering.swift \
   VoiceToText/VoiceToText/Actions/ActionRunner.swift \
+  VoiceToText/VoiceToText/Actions/ActionTrialCopy.swift \
   Tests/ActionRunnerHarness.swift \
   -o "$TMPDIR/action-runner-harness"
 "$TMPDIR/action-runner-harness"
@@ -172,6 +173,13 @@ swiftc -parse-as-library \
   Tests/TermCorrectionHarness.swift \
   -o "$TMPDIR/term-correction-harness"
 "$TMPDIR/term-correction-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Output/TermCorrection.swift \
+  VoiceToText/VoiceToText/Output/OrdinaryWordNote.swift \
+  Tests/OrdinaryWordNoteHarness.swift \
+  -o "$TMPDIR/ordinary-word-note-harness"
+"$TMPDIR/ordinary-word-note-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
@@ -438,6 +446,19 @@ swiftc -parse-as-library \
 "$TMPDIR/microphone-check-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Dictation/ResumeContext.swift \
+  Tests/ResumeContextHarness.swift \
+  -o "$TMPDIR/resume-context-harness"
+"$TMPDIR/resume-context-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
+  VoiceToText/VoiceToText/Dictation/StrayTap.swift \
+  Tests/StrayTapHarness.swift \
+  -o "$TMPDIR/stray-tap-harness"
+"$TMPDIR/stray-tap-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Hotkey/HotkeyActionPolicy.swift \
   VoiceToText/VoiceToText/Dictation/ReviewPolicy.swift \
   VoiceToText/VoiceToText/Settings/FirstRunSetup.swift \
@@ -483,6 +504,14 @@ swiftc -parse-as-library \
 "$TMPDIR/cloud-credit-status-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift \
+  VoiceToText/VoiceToText/Engine/TranscriptionFailure.swift \
+  VoiceToText/VoiceToText/Support/CloudKeyChecks.swift \
+  Tests/CloudKeyChecksHarness.swift \
+  -o "$TMPDIR/cloud-key-checks-harness"
+"$TMPDIR/cloud-key-checks-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Engine/TranscriptionFailure.swift \
   VoiceToText/VoiceToText/Dictation/DictationTakePolicy.swift \
   VoiceToText/VoiceToText/Support/SpokenLanguages.swift \
@@ -504,7 +533,9 @@ swiftc -parse-as-library \
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/TranscriptInsight.swift \
+  VoiceToText/VoiceToText/History/TranscriptInsightRequest.swift \
   VoiceToText/VoiceToText/History/RecordingHistoryEntry.swift \
+  VoiceToText/VoiceToText/History/SpeakerRelabeler.swift \
   VoiceToText/VoiceToText/History/HistorySearch.swift \
   VoiceToText/VoiceToText/Remote/SearchSnippet.swift \
   Tests/HistorySearchHarness.swift \
@@ -516,6 +547,20 @@ swiftc -parse-as-library \
   Tests/TranscriptMatchesHarness.swift \
   -o "$TMPDIR/transcript-matches-harness"
 "$TMPDIR/transcript-matches-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/History/ClearAllQuestion.swift \
+  Tests/ClearAllQuestionHarness.swift \
+  -o "$TMPDIR/clear-all-question-harness"
+"$TMPDIR/clear-all-question-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift \
+  VoiceToText/VoiceToText/Engine/TranscriptionFailure.swift \
+  VoiceToText/VoiceToText/History/RegenerationFailure.swift \
+  Tests/RegenerationFailureHarness.swift \
+  -o "$TMPDIR/regeneration-failure-harness"
+"$TMPDIR/regeneration-failure-harness"
 
 swiftc -parse-as-library \
   VoiceToText/VoiceToText/History/HistorySelection.swift \
@@ -684,6 +729,25 @@ swiftc -parse-as-library \
 "$TMPDIR/conversation-discard-policy-harness"
 
 swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/ConversationDiscardPolicy.swift \
+  VoiceToText/VoiceToText/Meetings/ConversationQuitCopy.swift \
+  Tests/ConversationQuitCopyHarness.swift \
+  -o "$TMPDIR/conversation-quit-copy-harness"
+"$TMPDIR/conversation-quit-copy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/ConversationSavedNotice.swift \
+  Tests/ConversationSavedNoticeHarness.swift \
+  -o "$TMPDIR/conversation-saved-notice-harness"
+"$TMPDIR/conversation-saved-notice-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Meetings/ConversationTrouble.swift \
+  Tests/ConversationTroubleHarness.swift \
+  -o "$TMPDIR/conversation-trouble-harness"
+"$TMPDIR/conversation-trouble-harness"
+
+swiftc -parse-as-library \
   VoiceToText/VoiceToText/Meetings/MicrophoneContinuity.swift \
   Tests/MicrophoneContinuityHarness.swift \
   -o "$TMPDIR/microphone-continuity-harness"
@@ -808,6 +872,20 @@ swiftc -parse-as-library \
   -o "$TMPDIR/model-retirement-harness"
 "$TMPDIR/model-retirement-harness"
 
+swiftc -parse-as-library \
+  "$TMPDIR/ModelCatalog.swift" \
+  VoiceToText/VoiceToText/Engine/MergedModels.swift \
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift \
+  VoiceToText/VoiceToText/Engine/ConversationModelResolver.swift \
+  VoiceToText/VoiceToText/Engine/ModelQualityScore.swift \
+  VoiceToText/VoiceToText/Engine/ModelRetirement.swift \
+  VoiceToText/VoiceToText/Engine/ScribeLanguage.swift \
+  VoiceToText/VoiceToText/Support/SpokenLanguages.swift \
+  VoiceToText/VoiceToText/Support/DownloadProgressCopy.swift \
+  Tests/ModelsPaneCopyHarness.swift \
+  -o "$TMPDIR/models-pane-copy-harness"
+"$TMPDIR/models-pane-copy-harness"
+
 # The catalog and the model folders differ between the two slices of the app,
 # so this one is built for both; the Intel build runs where Rosetta is.
 sed '/^@Observable/,$d' VoiceToText/VoiceToText/Engine/ModelRegistry.swift > "$TMPDIR/ModelCatalogAndReadiness.swift"
@@ -848,3 +926,26 @@ swiftc -parse-as-library \
   Tests/TranscriptQueueHarness.swift \
   -o "$TMPDIR/transcript-queue-harness"
 "$TMPDIR/transcript-queue-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Dictation/DictationObstacle.swift \
+  VoiceToText/VoiceToText/Dictation/DictationTakePolicy.swift \
+  VoiceToText/VoiceToText/Dictation/FailureCardCopy.swift \
+  VoiceToText/VoiceToText/Engine/CloudProvider.swift \
+  VoiceToText/VoiceToText/Engine/TranscriptionFailure.swift \
+  VoiceToText/VoiceToText/Settings/PermissionCopy.swift \
+  Tests/DictationObstacleHarness.swift \
+  -o "$TMPDIR/dictation-obstacle-harness"
+"$TMPDIR/dictation-obstacle-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Support/UpdateFailureCopy.swift \
+  Tests/UpdateFailureCopyHarness.swift \
+  -o "$TMPDIR/update-failure-copy-harness"
+"$TMPDIR/update-failure-copy-harness"
+
+swiftc -parse-as-library \
+  VoiceToText/VoiceToText/Remote/RemoteClient.swift \
+  Tests/RemoteClientHarness.swift \
+  -o "$TMPDIR/remote-client-harness"
+"$TMPDIR/remote-client-harness"

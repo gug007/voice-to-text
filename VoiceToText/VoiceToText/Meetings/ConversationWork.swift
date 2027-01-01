@@ -26,6 +26,11 @@ nonisolated struct ConversationWork: Equatable {
     /// Whether anything is left that quitting, an update or sleep would cut off.
     var isPending: Bool { isRecorderBusy || hasTranscripts }
 
+    /// Whether the work under way has already taken its transcription model. A
+    /// recording takes it as it stops, so until then the pick can change; an
+    /// import takes it as it starts.
+    var holdsModel: Bool { recorder == .saving || recorder == .importing }
+
     var hotkeyState: MeetingHotkeyState {
         if isTransitioning { return .busy }
         switch recorder {

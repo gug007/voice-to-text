@@ -23,7 +23,49 @@ struct SpokenLanguagesHarness {
         try theOwnersMacPicksTheParakeetItHas()
         try theLiveReadingIsWellFormed()
         try theLanguageSettingOffersWhatTheModelKnows()
+        try aLanguageTheModelDoesNotKnowIsNamed()
+        try theUnheardLanguageIsSaidInWords()
         print("Spoken languages harness passed")
+    }
+
+    private static func unheard(
+        by known: Set<String>, override: String? = nil, dictated: Set<String> = [], mac: String?
+    ) -> SpokenLanguages.Unheard? {
+        SpokenLanguages.unheard(override: override, dictatedLanguages: dictated, macLanguage: mac) {
+            !known.isDisjoint(with: SpokenLanguages.codes(sameLanguageAs: $0))
+        }
+    }
+
+    private static func aLanguageTheModelDoesNotKnowIsNamed() throws {
+        let european: Set<String> = ["en", "de", "ru", "da", "no"]
+        // With no dictation to go by (a model that doesn't know Japanese wrote
+        // them all, so none counts), the Mac's language decides.
+        try expect(unheard(by: european, mac: "ja-JP") == .init(code: "ja", source: .mac), "a Mac in Japanese counts by itself")
+        try expect(unheard(by: european.union(["ja"]), mac: "ja-JP") == nil, "gone once the model knows it")
+        try expect(unheard(by: european, mac: "en-GB") == nil, "a Mac in a language it knows says nothing")
+        try expect(unheard(by: european, mac: nil) == nil, "no language to go by says nothing")
+        try expect(unheard(by: european, mac: "nb-NO") == nil && unheard(by: european, mac: "nn") == nil, "macOS's two codes for Norwegian are \"no\"")
+        try expect(SpokenLanguages.codes(sameLanguageAs: "fil").contains("tl"), "and Filipino is Tagalog")
+
+        // Dictations a model that knows the Mac's language wrote do prove
+        // what is spoken here.
+        try expect(unheard(by: european, dictated: ["en"], mac: "ja-JP") == nil, "a Japanese Mac dictated to in English is fine")
+        try expect(unheard(by: european, dictated: ["ja", "en"], mac: "ja-JP") == .init(code: "ja", source: .mac), "both: the Mac's is named")
+        try expect(unheard(by: european, dictated: ["en", "hy"], mac: "en-US") == .init(code: "hy", source: .dictations), "another language they dictate in")
+
+        // The Language setting is the last word, either way.
+        try expect(unheard(by: european, override: "de", dictated: ["ja"], mac: "ja") == nil, "set to one it knows")
+        try expect(unheard(by: european, override: "ja", dictated: ["en"], mac: "en") == .init(code: "ja", source: .setting), "set to one it doesn't")
+    }
+
+    private static func theUnheardLanguageIsSaidInWords() throws {
+        let english = Locale(identifier: "en_US")
+        func sentence(_ source: SpokenLanguages.Unheard.Source) -> String {
+            SpokenLanguages.Unheard(code: "ja", source: source).sentence(modelName: "Parakeet TDT v3", locale: english)
+        }
+        try expect(sentence(.mac) == "Parakeet TDT v3 doesn’t know Japanese, this Mac’s language.", sentence(.mac))
+        try expect(sentence(.dictations) == "Parakeet TDT v3 doesn’t know Japanese, a language you dictate in.", sentence(.dictations))
+        try expect(sentence(.setting) == "Parakeet TDT v3 doesn’t know Japanese, the language you set.", sentence(.setting))
     }
 
     /// Every language the setting offers is a code each engine that takes a

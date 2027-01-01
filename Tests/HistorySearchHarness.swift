@@ -58,6 +58,9 @@ struct HistorySearchHarness {
         try importedFilesAreFoundByName()
         try caseAndAccentsDontMatter()
         try takesAreFoundByTheirDate()
+        try aMatchOutsideTheTranscriptIsShownWhereItIs()
+        try aMatchInTheTranscriptNeedsNoPassage()
+        try aPassageIsOneReadableLine()
         print("History search harness passed")
     }
 
@@ -192,5 +195,85 @@ struct HistorySearchHarness {
             try expect(HistorySearch.hasMatch(in: text, query: query) == !matches(query, in: text).isEmpty,
                        "hasMatch agrees about \(query)")
         }
+    }
+
+    private static let written = Date(timeIntervalSince1970: 1_790_000_000)
+
+    private static func summary(_ text: String) -> TranscriptSummary {
+        TranscriptSummary(text: text, generatedAt: written, modelId: nil, sourceDigest: "")
+    }
+
+    private static func items(_ items: ActionItem...) -> TranscriptActionItems {
+        TranscriptActionItems(items: items, generatedAt: written, modelId: nil, sourceDigest: "")
+    }
+
+    private static func result(_ title: String, _ text: String) -> CustomInsight {
+        CustomInsight(title: title, instruction: "", text: text, generatedAt: written, modelId: nil, sourceDigest: "")
+    }
+
+    private static func line(_ entry: RecordingHistoryEntry, _ query: String) -> String? {
+        HistorySearch.passage(of: entry, query: query).map { "\($0.label): \($0.text)" }
+    }
+
+    private static func aMatchOutsideTheTranscriptIsShownWhereItIs() throws {
+        let call = entry(transcript: "Are we still on the fourteenth?")
+        let summed = call.updatingSummary(summary("The launch stays on the 14th. The date holds if the billing page is finished by Friday. Kara tells the press."))
+        try expect(line(summed, "billing") == "Summary: …The date holds if the billing page is finished by Friday.", "the summary's own sentence")
+        try expect(HistorySearch.passage(of: summed, query: "billing")?.place == .insight(.summary), "and the tab it is on")
+        try expect(line(summed, "launch") == "Summary: The launch stays on the 14th.", "the first sentence leaves nothing out")
+
+        let listed = call.updatingActionItems(items(
+            ActionItem(text: "Send the printer the files", owner: "Tomas"),
+            ActionItem(text: "Send the supplier our new billing address")
+        ))
+        try expect(line(listed, "billing") == "Action Items: Send the supplier our new billing address", "one item, whole")
+        try expect(line(listed, "tomas") == "Action Items: Send the printer the files — Tomas", "with its owner when that matched")
+
+        let titled = call.updatingCustomInsights([result("Meeting Minutes", "Decisions:\n- Budget agreed\n- Billing moves to May")])
+        try expect(line(titled, "billing") == "Meeting Minutes: …Billing moves to May", "a result goes by its title")
+        try expect(line(titled, "minutes") == "Meeting Minutes: Budget agreed", "and may match in it")
+        guard case .insight(.custom(titled.customInsightList[0].id)) = HistorySearch.passage(of: titled, query: "minutes")?.place else {
+            throw HistorySearchHarnessFailure(description: "a result opens on its own tab")
+        }
+
+        let versions = call.updatingTranscripts(
+            transcript: "Are we still on?", modelId: "m", modelName: "M",
+            alternates: [TranscriptVariant(id: UUID(), text: "Speaker 1: Hello.\nSpeaker 2: The billing page is late.", modelId: "n", modelName: "N")]
+        ).updatingSpeakerNames(["Speaker 2": "Kara"])
+        try expect(line(versions, "billing") == "Earlier Version: …Kara: The billing page is late.", "an older version, with its names")
+        try expect(HistorySearch.passage(of: versions, query: "billing")?.place == .earlierVersion, "opens on the transcript")
+
+        let both = summed.updatingActionItems(listed.actionItems)
+        try expect(HistorySearch.passage(of: both, query: "billing")?.place == .insight(.summary), "the summary comes first")
+    }
+
+    private static func aMatchInTheTranscriptNeedsNoPassage() throws {
+        let summed = summary("Billing is late.")
+        try expect(line(entry(transcript: "The billing page.").updatingSummary(summed), "billing") == nil, "the row already shows it")
+        try expect(line(entry(transcript: "Kara is here.").updatingSummary(summed), "kara billing") == nil, "or one of the words")
+        try expect(line(entry(transcript: "Hello.").updatingSummary(summed), "  ") == nil, "no search, no passage")
+        try expect(line(entry(transcript: "Hello."), "gpt") == nil, "the model has none")
+        try expect(line(entry(transcript: placeholder, status: .savedForLater).updatingSummary(summed), "billing") == nil,
+                   "a row without a transcript says why instead")
+        let named = entry(transcript: "Speaker 1: Hello.").updatingSpeakerNames(["Speaker 1": "Billy"]).updatingSummary(summary("Speaker 1 is Billy."))
+        try expect(line(named, "billy") == nil, "a name counts as in the transcript, where the row shows it")
+        try expect(line(named, "speaker") == "Summary: Speaker 1 is Billy.", "and the label it covers doesn't")
+    }
+
+    private static func aPassageIsOneReadableLine() throws {
+        let hello = entry(transcript: "Hello.")
+        func passage(_ text: String, _ query: String) -> String? {
+            HistorySearch.passage(of: hello.updatingSummary(summary(text)), query: query)?.text
+        }
+        try expect(passage("The date holds if the billing\npage is finished.", "page") == "The date holds if the billing page is finished.",
+                   "a wrapped sentence is read whole")
+        try expect(passage("Open questions:\n- Who pays the supplier\n- When", "questions") == "Open questions: Who pays the supplier",
+                   "a heading brings its first point")
+        try expect(passage("Before launch:\n- The date holds if the billing page is finished.", "billing") == "…The date holds if the billing page is finished.",
+                   "a point leaves its heading out")
+        let long = "The supplier, who had promised the new samples for the week before last, now says the billing address was wrong."
+        let cut = passage(long, "billing") ?? ""
+        try expect(cut.hasPrefix("…") && cut.hasSuffix("billing address was wrong.") && cut.count < 60, "a late match is brought forward: \(cut)")
+        try expect(passage("Met in München. Then left.", "munchen") == "Met in München.", "accents don't matter")
     }
 }

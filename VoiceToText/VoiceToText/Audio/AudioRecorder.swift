@@ -208,6 +208,11 @@ final class AudioRecorder: @unchecked Sendable {
     /// processed tap buffer. Used to drive the live voice indicator in the HUD.
     var onLevel: (@MainActor @Sendable (Double) -> Void)?
 
+    /// Called on the main actor with the name of the microphone the take
+    /// records from, about a second into it and again after a restart, which
+    /// can move it to another one.
+    var onInputDevice: (@MainActor @Sendable (String?) -> Void)?
+
     /// Called on the audio thread with each processed buffer of 16 kHz mono
     /// Float32 samples, for engines that stream audio live (e.g. ElevenLabs).
     /// Set before `start()`; cleared when the streaming session ends. The same
@@ -607,14 +612,49 @@ final class AudioRecorder: @unchecked Sendable {
     /// is written, so a restart that rebuilt onto the system default after the
     /// pinned mic vanished says so. Why it fell back was logged when the pin
     /// was looked up.
+    ///
+    /// `onInputDevice` gets the name too, unless a newer take has begun by
+    /// the time the HAL answers: that one reads its own.
     private func logInputDevice() {
+        let take = stateLock.withLock { takesStarted }
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             let bound = self.stateLock.withLock { self.engine?.binding?.device }
             AppLog.audio.notice("Capture input device: \(AudioDeviceProbe.captureInputSummary(boundDevice: bound), privacy: .public)")
+            let name = self.readInputDeviceName()
+            Task { @MainActor in
+                guard self.stateLock.withLock({ self.takesStarted == take }) else { return }
+                self.onInputDevice?(name)
+            }
         }
         stateLock.withLock { deviceLogWork = item }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.deviceLogDelay, execute: item)
+    }
+
+    /// The microphone the current or last take recorded from, for a take that
+    /// was over before `onInputDevice` could name it, or nil when its engine is
+    /// gone. Read off the main thread and given up on after `timeout`, for the
+    /// reasons above.
+    func inputDeviceName(timeout: DispatchTimeInterval) async -> String? {
+        let gate = TimeoutGate()
+        return await withCheckedContinuation { continuation in
+            let queue = DispatchQueue.global(qos: .userInitiated)
+            queue.async {
+                let name = self.readInputDeviceName()
+                if gate.resolve() { continuation.resume(returning: name) }
+            }
+            queue.asyncAfter(deadline: .now() + timeout) {
+                if gate.resolve() { continuation.resume(returning: nil) }
+            }
+        }
+    }
+
+    /// nil without an engine: a pinned microphone's is let go of when idle,
+    /// and the system default's name would then be the wrong one. Never on the
+    /// main thread.
+    private func readInputDeviceName() -> String? {
+        guard let engine = stateLock.withLock({ self.engine }) else { return nil }
+        return AudioDeviceProbe.captureInputName(boundDevice: engine.binding?.device)
     }
 
     /// Dropped as a new take begins, so a pending read can never take HAL

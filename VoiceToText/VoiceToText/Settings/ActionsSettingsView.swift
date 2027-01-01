@@ -8,6 +8,9 @@ struct ActionsPane: View {
     @Bindable private var store = ActionsStore.shared
     @Bindable private var keyStore = OpenAIAPIKeyStore.shared
     @Bindable private var credit = CloudCreditStatus.shared
+    @Bindable private var keyChecks = CloudKeyChecks.shared
+    @AppStorage(ReviewPolicy.modeKey) private var storedReviewMode: String?
+    @AppStorage(ReviewPolicy.legacyKey) private var legacyReviewBeforePaste: Bool = true
 
     @State private var editorDraft: ActionEditorDraft?
     @State private var isShowingKeyEntry = false
@@ -20,6 +23,10 @@ struct ActionsPane: View {
 
     var body: some View {
         PaneScaffold {
+            if !showsReviewCard {
+                StatusPlate([reviewCardOff])
+            }
+
             SettingsGroup {
                 providerRow
             }
@@ -40,6 +47,7 @@ struct ActionsPane: View {
             }
         }
         .animation(motion.layout, value: keyStore.hasKey)
+        .animation(motion.layout, value: showsReviewCard)
         .overlay { UndoRemovalBar(pending: $pendingUndo) }
         .onDisappear {
             pendingUndo = nil
@@ -77,6 +85,28 @@ struct ActionsPane: View {
         } message: { action in
             Text(ActionEditorSheet.deletionMessage(for: action.templateId))
         }
+    }
+
+    // MARK: - Review card off
+
+    /// Whether any take opens the card the actions are on.
+    private var showsReviewCard: Bool {
+        ReviewPolicy.mode(storedMode: storedReviewMode, legacyBeforePaste: legacyReviewBeforePaste) != .never
+    }
+
+    private var reviewCardOff: StatusItem {
+        StatusItem(
+            id: "reviewCardOff",
+            level: .warning,
+            title: "The review card is off",
+            message: "Every take pastes right away, so these actions never show.",
+            actionTitle: "Turn On",
+            action: {
+                let values = ReviewPolicy.values(for: .always)
+                storedReviewMode = values.mode
+                legacyReviewBeforePaste = values.legacyBeforePaste
+            }
+        )
     }
 
     // MARK: - Delete
@@ -139,7 +169,9 @@ struct ActionsPane: View {
                 }
         } else {
             HStack(spacing: Space.s5) {
-                if credit.isOutOfCredit(.openAI) {
+                if keyChecks.isRejected(.openAI, keySuffix: keyStore.keySuffix) {
+                    StatusLabel(level: .warning, text: "Key rejected")
+                } else if credit.isOutOfCredit(.openAI) {
                     StatusLabel(level: .warning, text: FailureCardCopy.outOfCreditLabel)
                 } else {
                     StatusLabel(level: .ready, text: "Connected")
@@ -549,6 +581,9 @@ private struct ActionEditorSheet: View {
     @State private var isConfirmingDelete = false
     /// The instruction's laid-out text height, which sizes its box.
     @State private var promptTextHeight: CGFloat = 0
+    @State private var trial = ActionTrial()
+    /// The same for the box with what Try It got back.
+    @State private var resultTextHeight: CGFloat = 0
     @FocusState private var focus: Field?
 
     private enum Field { case name, prompt }
@@ -607,8 +642,11 @@ private struct ActionEditorSheet: View {
                         .framedTextField(isFocused: focus == .name)
                 }
 
-                LabelledField("Instruction", caption: "Plain-language instruction, sent to OpenAI (\(ActionRunner.modelId)) with the transcript.") {
-                    instructionEditor
+                VStack(alignment: .leading, spacing: Space.s5) {
+                    LabelledField("Instruction", caption: "Plain-language instruction, sent to OpenAI (\(ActionRunner.modelId)) with the transcript.") {
+                        instructionEditor
+                    }
+                    tryIt
                 }
 
                 reviewCardRow
@@ -619,10 +657,12 @@ private struct ActionEditorSheet: View {
                 .padding(.top, Space.s7)
         }
         .padding(Space.s7)
-        .frame(minWidth: 560, idealWidth: 560, maxWidth: 900, minHeight: 360, maxHeight: .infinity, alignment: .topLeading)
-        .presentationSizing(.fitted)
+        // A size that can stretch would keep the sheet as tall as it opened, and
+        // a result from Try It would push Save out of it.
+        .frame(width: 560, alignment: .topLeading)
         .presentationBackground(Palette.plate)
         .defaultFocus($focus, .name)
+        .onDisappear { trial.cancel() }
         .confirmationDialog("Delete “\(draft.name)”?", isPresented: $isConfirmingDelete) {
             Button("Delete", role: .destructive) {
                 dismiss()
@@ -669,6 +709,67 @@ private struct ActionEditorSheet: View {
             }
             .framedTextField(isFocused: focus == .prompt)
             .accessibilityLabel("Instruction")
+    }
+
+    // MARK: - Try It
+
+    private var tryIt: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack(spacing: Space.s4) {
+                Button {
+                    trial.run(instruction: trimmedPrompt) { Self.announce($0) }
+                } label: {
+                    if trial.isRunning {
+                        HStack(spacing: Space.s3) {
+                            ProgressView().controlSize(.mini)
+                            Text("Running…")
+                        }
+                    } else {
+                        Text("Try It")
+                    }
+                }
+                .buttonTier(.secondary)
+                .fixedSize()
+                .disabled(trial.isRunning || trimmedPrompt.isEmpty || ActionTrial.obstacle != nil)
+                .help("Run this instruction on your last dictation")
+
+                hintText(ActionTrialCopy.note(ActionTrial.obstacle))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            switch trial.outcome {
+            case .text(let text): resultBox(text)
+            case .failed(let message): WarningNote(message: message) {}
+            case nil: EmptyView()
+            }
+        }
+    }
+
+    /// As tall as the result, up to a height it scrolls past.
+    private func resultBox(_ text: String) -> some View {
+        ScrollView {
+            Text(text)
+                .typo(.body)
+                .foregroundStyle(Palette.ink)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.s4)
+                .padding(.vertical, Space.s3)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resultTextHeight = $0 }
+        }
+        .frame(height: min(max(resultTextHeight, 28), 160))
+        .background(RoundedRectangle(cornerRadius: Radius.minimum, style: .continuous).fill(Palette.wellFill))
+        .opacity(trial.isRunning ? 0.5 : 1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Result")
+    }
+
+    private static func announce(_ outcome: ActionTrial.Outcome) {
+        let message = switch outcome {
+        case .text(let text): "Result: \(text)"
+        case .failed(let message): message
+        }
+        AccessibilityNotification.Announcement(message).post()
     }
 
     /// The same switch as the list row, with the shortcut it implies. The

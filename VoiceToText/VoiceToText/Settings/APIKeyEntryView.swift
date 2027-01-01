@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// Provider-agnostic verification outcome. The engines keep their own
-/// connection-test enums; the config factories below map onto this one so the
-/// field never has to know which provider it is talking to.
-nonisolated enum APIKeyVerification: Sendable {
-    case ok
-    case rejected
-    case failed(String)
-}
-
 /// Everything `APIKeyEntryView` needs to serve one provider. Built by the
 /// factories below; no call site assembles one by hand.
 struct APIKeyProviderConfig {

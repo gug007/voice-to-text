@@ -137,3 +137,40 @@ nonisolated struct MicrophoneCheckMeter: Sendable {
         return first.uppercased() + line.dropFirst()
     }
 }
+
+/// Whether a dictation take has heard nothing at all since it began: a muted
+/// microphone, or a headset still in its case. A pause looks the same on the
+/// meter, so only a take's silent start counts, never one after a sound.
+///
+/// Pure, and on the check's own idea of a sound, so a take the card says is
+/// silent is one that a check would call "No signal".
+nonisolated struct SilentStartDetector: Sendable {
+    /// Longer than the check's: someone may think before the first word.
+    static let window: TimeInterval = 5
+
+    private(set) var isSilent = false
+    /// When the take began, until its first sound. Nil from then on, which is
+    /// what keeps the warning from coming back.
+    private var listeningSince: TimeInterval?
+
+    mutating func begin(at time: TimeInterval) {
+        isSilent = false
+        listeningSince = time
+    }
+
+    /// Feeds one smoothed level. Returns whether the take is silent.
+    mutating func update(level: Double, at time: TimeInterval) -> Bool {
+        guard level < MicrophoneCheckMeter.signalFloor else {
+            isSilent = false
+            listeningSince = nil
+            return false
+        }
+        return advance(to: time)
+    }
+
+    /// Re-judges without a new level, for an input that delivers none.
+    mutating func advance(to time: TimeInterval) -> Bool {
+        if let listeningSince, time - listeningSince >= Self.window { isSilent = true }
+        return isSilent
+    }
+}

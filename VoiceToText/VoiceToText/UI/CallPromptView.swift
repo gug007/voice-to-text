@@ -6,12 +6,14 @@ import SwiftUI
 /// primary slot, where Stop & Transcribe stands once the card is recording.
 /// And the end prompt, as it shows while one records:
 /// the app that let go of the microphone, over Keep Recording and Stop &
-/// Transcribe, whose ring drains toward the stop that happens by itself.
+/// Transcribe, whose ring drains toward the stop that happens by itself while
+/// the sentence above counts the seconds.
 /// Two fixed-height sections, so the card is exactly
 /// `HUDMetrics.callPromptCardSize` either way.
 struct CallPromptContent: View {
     let prompt: CallPrompt
-    /// The end prompt's minute; nil for the call prompt.
+    /// The end prompt's minute, which its sentence counts and its ring
+    /// drains; nil for the call prompt.
     var countdown: UndoCountdown?
     /// Record, or Stop & Transcribe.
     var onPrimary: () -> Void = {}
@@ -28,15 +30,39 @@ struct CallPromptContent: View {
         }
     }
 
+    @ViewBuilder
     private var header: some View {
+        if prompt.kind == .callEnded, let countdown {
+            // As with the ring, the timeline only decides when to look: often
+            // enough that the number turns over with it, on the same clock.
+            TimelineView(.animation(minimumInterval: 0.25, paused: countdown.isPaused)) { _ in
+                header(caption: Self.text(for: CallEndCaption(
+                    secondsLeft: countdown.timeline.remaining(at: UndoCountdown.now)
+                )))
+            }
+            // Read when asked for, not announced at every tick.
+            .accessibilityAddTraits(.updatesFrequently)
+        } else {
+            header(caption: Text(prompt.caption))
+        }
+    }
+
+    private func header(caption: Text) -> some View {
         HUDPromptHeader(
             icon: prompt.icon,
             // A browser call's title doesn't name the browser, so there the
             // icon speaks; a call app's title already says its name.
             iconLabel: prompt.app.kind == .callApp ? nil : prompt.app.name,
             title: prompt.title,
-            caption: prompt.caption
+            caption: caption
         )
+    }
+
+    /// The time in full ink, the rest in the caption's own grey.
+    private static func text(for caption: CallEndCaption) -> Text {
+        Text(caption.lead)
+            + Text(caption.timeLeft).foregroundStyle(Palette.ink).monospacedDigit()
+            + Text(caption.tail)
     }
 
     @ViewBuilder
@@ -117,8 +143,8 @@ struct CallPromptContent: View {
             .lineLimit(1)
         }
         .buttonStyle(GlassButtonStyle(role: .primary))
-        .help("Stop the recording and transcribe it. Happens by itself after a minute.")
+        .help("Stop the recording and transcribe it. Happens by itself when the time runs out.")
         .accessibilityLabel("Stop and Transcribe")
-        .accessibilityHint("Stops the recording and transcribes it. Without an answer, this happens by itself after a minute.")
+        .accessibilityHint("Stops the recording and transcribes it. Without an answer, this happens by itself when the time runs out.")
     }
 }

@@ -140,6 +140,12 @@ final class WindowOpener {
         SettingsRouter.shared.showAPIKey(of: provider)
         open?()
     }
+
+    /// Opens the main window on the Microphone row in General.
+    func showMicrophone() {
+        SettingsRouter.shared.showMicrophone()
+        open?()
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

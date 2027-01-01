@@ -36,6 +36,13 @@ struct ScreenVideoTiles: View {
                     .foregroundStyle(Palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            if source.canChooseAnotherWindow {
+                Button("Choose Another Window…", action: pickWindow)
+                    .buttonStyle(TextLinkButtonStyle(font: Typo.caption))
+                    .help("Choose another window to record")
+                    .transition(.opacity)
+            }
         }
         .background(WindowReader(reference: window))
         .animation(motion.select, value: source)

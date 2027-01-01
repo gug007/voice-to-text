@@ -659,6 +659,14 @@ final class RecordingHistoryStore {
         takeOut(of: entryID) { TranscriptEditor.takingOut(variantID: variantID, from: $0, spareID: UUID()) }
     }
 
+    /// Makes an older transcript version the current one, which Copy, Export
+    /// and new insights then use. Nothing is removed: the version it replaces
+    /// stays below it. Insights made from another version read as out of date,
+    /// as they do after a regeneration.
+    func useTranscriptVariant(entryID: UUID, variantID: UUID) {
+        mutateEntry(entryID) { TranscriptEditor.promoting(variantID: variantID, in: $0, newAlternateID: UUID()) }
+    }
+
     /// Stores a recording without the piece `transform` takes out of it, and
     /// opens the piece's undo window. A deletion still in its own is committed,
     /// as a newer deletion would commit it.
@@ -854,12 +862,15 @@ final class RecordingHistoryStore {
     /// single delete (the pane still confirms first). Audio is removed from disk
     /// only when the window commits, so an accidental Clear All is recoverable.
     /// A recording still being transcribed stays (`inFlightIDs`), as it has no
-    /// trash button of its own; see `RecordingHistoryPruner.clearingAll`.
-    func clearAll() {
-        let outcome = RecordingHistoryPruner.clearingAll(entries, sparing: inFlightIDs)
+    /// trash button of its own; see `RecordingHistoryPruner.clearingAll`. So do
+    /// the favorites when `keepingFavorites`, and what goes is then counted.
+    func clearAll(keepingFavorites: Bool = false) {
+        let outcome = RecordingHistoryPruner.clearingAll(
+            entries, sparing: inFlightIDs, keepingFavorites: keepingFavorites
+        )
         guard !outcome.removed.isEmpty else { return }
         entries = outcome.kept
-        beginPendingDeletion(outcome.removed, isClearAll: true)
+        beginPendingDeletion(outcome.removed, isClearAll: !keepingFavorites)
     }
 
     /// Saves an already-recorded audio file (e.g. a meeting captured to disk by

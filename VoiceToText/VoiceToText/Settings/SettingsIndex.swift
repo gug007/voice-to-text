@@ -266,9 +266,9 @@ nonisolated enum SettingsIndex {
         ),
         Entry(
             "shortcut.reviewCard", "In the Review Card",
-            caption: "The keys for Paste, Resume, Copy, Actions and Cancel.",
+            caption: "The keys for Paste, New line, Resume, Copy, Actions and Cancel.",
             pane: .hotkey,
-            keywords: ["review card shortcuts", "keyboard", "paste", "resume", "copy"],
+            keywords: ["review card shortcuts", "keyboard", "paste", "return", "resume", "replace", "copy"],
             anchor: Anchor.reviewCard
         ),
     ]
@@ -288,7 +288,7 @@ nonisolated enum SettingsIndex {
             caption: "Used for recordings and uploaded files.",
             pane: .meetings, path: recordingOptions, disclosure: Disclosure.recordingOptions,
             keywords: ["conversation model", "meeting model", "model", "same as dictation"],
-            // Hidden while a conversation records or transcribes.
+            // Hidden while a file is imported.
             fallbacks: ["Remove silence"]
         ),
         Entry(
@@ -425,6 +425,11 @@ nonisolated enum SettingsIndex {
         ),
     ]
 
+    /// The Microphone row, where the failure card's Check Microphone lands.
+    static var microphone: Entry? {
+        general.first { $0.id == "general.microphone" }
+    }
+
     /// The entry of a provider's key row, by `CloudProvider`'s raw value.
     static func keyEntry(provider: String) -> Entry? {
         providerKeys.first { $0.id == "models.key.\(provider)" }
@@ -472,7 +477,7 @@ nonisolated enum SettingsIndex {
             "iphone.app", "Voice to Text for iPhone",
             caption: "Free on the App Store. It records and transcribes on the phone, and controls this Mac.",
             pane: .iphone,
-            keywords: ["phone", "ios", "app store", "mobile"],
+            keywords: ["phone", "ios", "app store", "mobile", "qr code", "scan"],
             anchor: Anchor.iPhoneApp
         ),
         Entry(

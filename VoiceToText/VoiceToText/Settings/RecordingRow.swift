@@ -102,6 +102,9 @@ struct RecordingRow: View {
     /// The live History search query, so matched substrings can be marked in
     /// the transcript. Empty everywhere else.
     var highlight: String = ""
+    /// Whether the pane has a Stop button of its own for the transcription
+    /// that is running, as Conversations does.
+    var paneStopsTranscription: Bool = false
     var selection: RecordingRowSelection? = nil
     /// Whether this row is open. Owned by the pane (rows are lazy, and only
     /// one is open at a time).
@@ -114,6 +117,8 @@ struct RecordingRow: View {
     let onToggleFavorite: () -> Void
     /// Removes one transcript version (by variant id) from this recording.
     let onRemoveTranscript: (UUID) -> Void
+    /// Makes an older transcript version (by variant id) the current one.
+    let onUseTranscript: (UUID) -> Void
     /// Persists the canonical-label → name mapping for this recording.
     let onRenameSpeakers: ([String: String]) -> Void
     /// Flips one action item's done state on this recording.
@@ -139,6 +144,10 @@ struct RecordingRow: View {
     /// Draft names shown in the rename popover, seeded from the entry on open and
     /// committed to the store when the popover closes.
     @State private var speakerNameDrafts: [String: String] = [:]
+    /// What the popover quotes each speaker with, read from the transcript as
+    /// it opens rather than at every key typed into it.
+    @State private var speakerQuotes: [String: String] = [:]
+    @State private var speakerFieldsHeight: CGFloat = 0
     @State private var confirmingDeleteOriginal = false
     @State private var confirmingDeleteVideo = false
     /// What deleting the screen video frees, measured as the dialog is asked for.
@@ -406,10 +415,12 @@ struct RecordingRow: View {
     }
 
     private var expandHint: String {
-        offersInsightTabs ? "Shows the transcript, summary and action items" : "Shows the full transcript"
+        if let passage = searchPassage, case .insight = passage.place { return "Opens its \(passage.label) tab" }
+        return offersInsightTabs ? "Shows the transcript, summary and action items" : "Shows the full transcript"
     }
 
     private func toggleExpanded() {
+        if !isExpanded, let passage = searchPassage { selectedTab = passage.tab }
         withAnimation(motion.layout) { isExpanded.toggle() }
     }
 
@@ -648,14 +659,29 @@ struct RecordingRow: View {
 
     /// One line: the summary's first sentence when a conversation has one (the
     /// best handle on which meeting it was), otherwise the transcript. While
-    /// searching it is the transcript, starting near the first match.
+    /// searching it is the transcript, starting near the first match, or the
+    /// passage that matched elsewhere, led by where: "Summary: …The date holds
+    /// if the billing page is finished by Friday."
     private var previewLine: some View {
-        Text(HistorySearch.highlighted(previewText, query: highlight))
+        (searchPassage.map(passageLine) ?? Text(HistorySearch.highlighted(previewText, query: highlight)))
             .typo(.body)
             .foregroundStyle(Palette.ink)
             .lineLimit(1)
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var searchPassage: HistorySearch.Passage? {
+        HistorySearch.passage(of: entry, query: highlight)
+    }
+
+    private func passageLine(_ passage: HistorySearch.Passage) -> Text {
+        // A result's title is searched too; the other labels are the app's.
+        let label = passage.tab.isCustom
+            ? HistorySearch.highlighted(passage.label, query: highlight)
+            : AttributedString(passage.label)
+        return Text(label + AttributedString(": ")).foregroundStyle(Palette.inkMuted)
+            + Text(HistorySearch.highlighted(passage.text, query: highlight))
     }
 
     /// Works on a window of a few hundred characters, never the whole
@@ -671,10 +697,8 @@ struct RecordingRow: View {
         if isSearching,
            let hit = HistorySearch.terms(in: highlight)
             .compactMap({ transcript.range(of: $0, options: HistorySearch.options)?.lowerBound })
-            .min(),
-           transcript.distance(from: transcript.startIndex, to: hit) > 60 {
-            let lead = transcript.index(hit, offsetBy: -24, limitedBy: transcript.startIndex) ?? transcript.startIndex
-            start = transcript[lead...].firstIndex(of: " ").map { transcript.index(after: $0) } ?? lead
+            .min() {
+            start = HistorySearch.previewStart(showing: hit, in: transcript, from: start)
         }
         let end = transcript.index(start, offsetBy: Self.previewWindow, limitedBy: transcript.endIndex) ?? transcript.endIndex
         let window = SearchSnippet.collapsed(displayText(String(transcript[start..<end]))[...])
@@ -815,6 +839,7 @@ struct RecordingRow: View {
         if hasSpeakers {
             Button("Name Speakers…") {
                 speakerNameDrafts = entry.speakerNames ?? [:]
+                speakerQuotes = SpeakerRelabeler.quotes(in: entry.transcript)
                 presentAfterMenu { showRenameSpeakers = true }
             }
         }
@@ -1011,11 +1036,34 @@ struct RecordingRow: View {
     }
 
     private func regenerateDetail(_ status: String) -> some View {
-        Text(status)
-            .typo(.caption)
-            .monospacedDigit()
-            .foregroundStyle(Palette.inkMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: Space.s4) {
+            Text(status)
+                .typo(.caption)
+                .monospacedDigit()
+                .foregroundStyle(Palette.inkMuted)
+            stopButton
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Stops this row's transcription from the line that says how far it is:
+    /// while it waits, and once it has something to say. A short one is over
+    /// before anyone could press it.
+    @ViewBuilder
+    private var stopButton: some View {
+        let isShown = switch transcriptPhase {
+        case .waiting: true
+        case .running: regenerator.progress.detail != nil && !paneStopsTranscription
+        case .stopping, nil: false
+        }
+        if isShown {
+            Button("Stop") { regenerator.stop(entry.id) }
+                .buttonTier(.secondary)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Stop transcribing this recording")
+                .accessibilityLabel("Stop transcribing")
+        }
     }
 
     // MARK: - Detail (under the closed row)
@@ -1046,11 +1094,7 @@ struct RecordingRow: View {
                 }
                 insightFailures
                 if let regenFailure {
-                    WarningNote(message: regenFailure) {
-                        Button("Dismiss") { regenerator.dismissFailure(of: entry.id) }
-                            .buttonTier(.secondary)
-                            .controlSize(.small)
-                    }
+                    regenerationFailureNote(regenFailure, showsRecovery: showsRecovery)
                 }
             }
             .padding(.leading, Self.textColumnInset)
@@ -1093,6 +1137,38 @@ struct RecordingRow: View {
             }
         }
         .animation(motion.layout, value: shownTab(in: tabs))
+    }
+
+    /// What went wrong, the way out of it, and a ✕.
+    private func regenerationFailureNote(_ failure: RegenerationFailure, showsRecovery: Bool) -> some View {
+        WarningNote(message: failure.message) {
+            regenerationRemedy(failure, showsRecovery: showsRecovery)
+                .buttonTier(.secondary)
+                .controlSize(.small)
+            IconButton("xmark", label: "Dismiss") { regenerator.dismissFailure(of: entry.id) }
+        }
+    }
+
+    @ViewBuilder
+    private func regenerationRemedy(_ failure: RegenerationFailure, showsRecovery: Bool) -> some View {
+        switch failure.remedy {
+        case .addKey(let provider) where !provider.hasAPIKey:
+            Button("Add API Key…") { SettingsRouter.shared.showAPIKey(of: provider) }
+                .help("Open Models to add \(provider.apiKeyPhrase)")
+        case .checkKey(let provider):
+            Button("Check API Key") { SettingsRouter.shared.showAPIKey(of: provider) }
+                .help("Open Models to check your \(provider.displayName) API key")
+        case .tryAgain, .addKey:
+            // The buttons above may offer this very model already.
+            let plan = showsRecovery ? recoveryPlan : RecoveryPlan()
+            if ![plan.lead?.modelId, plan.secondary?.modelId].contains(failure.modelID) {
+                Button("Try Again") { regenerate(with: failure.modelID) }
+                    .disabled(!hasAudio)
+                    .help(ModelCatalog.model(for: failure.modelID).map { "Try \($0.displayName) again" } ?? "Try again")
+            }
+        case nil:
+            EmptyView()
+        }
     }
 
     private var noAudioNote: some View {
@@ -1253,12 +1329,14 @@ struct RecordingRow: View {
                 ForEach(entry.transcriptVariants) { variant in
                     TranscriptBlockView(
                         text: displayText(variant.text),
+                        shown: SpeakerRelabeler.layout(of: variant.text, names: entry.speakerNames ?? [:]),
                         highlight: highlight,
                         steppedRecordingID: variant.id == steppedID ? entry.id : nil,
                         collapsedLineLimit: lineLimit,
                         header: TranscriptBlockView.Header(
                             label: TranscriptEditor.title(of: variant, in: entry),
                             isActive: variant.id == entry.id,
+                            onUse: { withAnimation(motion.layout) { onUseTranscript(variant.id) } },
                             onRemove: { onRemoveTranscript(variant.id) }
                         )
                     )
@@ -1267,6 +1345,7 @@ struct RecordingRow: View {
         } else {
             TranscriptBlockView(
                 text: entry.displayTranscript,
+                shown: SpeakerRelabeler.layout(of: entry.transcript, names: entry.speakerNames ?? [:]),
                 highlight: highlight,
                 steppedRecordingID: steppedID == nil ? nil : entry.id,
                 collapsedLineLimit: lineLimit,
@@ -1286,19 +1365,22 @@ struct RecordingRow: View {
     private var transcribingNotice: some View {
         let phase = transcriptPhase ?? .running
         let detail = transcriptPhase == .running ? regenerator.progress.detail : nil
-        return HStack(spacing: Space.s3) {
-            if phase != .waiting {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.6)
-                    .frame(width: Space.s5, height: Space.s5)
+        return HStack(spacing: Space.s4) {
+            HStack(spacing: Space.s3) {
+                if phase != .waiting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.6)
+                        .frame(width: Space.s5, height: Space.s5)
+                }
+                Text([TranscriptQueue.title(for: phase), detail].compactMap { $0 }.joined(separator: " · "))
+                    .typo(.body)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.inkMuted)
             }
-            Text([TranscriptQueue.title(for: phase), detail].compactMap { $0 }.joined(separator: " · "))
-                .typo(.body)
-                .monospacedDigit()
-                .foregroundStyle(Palette.inkMuted)
+            .accessibilityElement(children: .combine)
+            stopButton
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// "Downloading Parakeet TDT v3 · 42%" while this row's re-transcription
@@ -1380,7 +1462,7 @@ struct RecordingRow: View {
                 DropdownPopup(
                     sections: regenerateModelSections,
                     selected: nil,
-                    width: 280
+                    width: Self.modelListWidth
                 ) { modelId in
                     showOtherModelMenu = false
                     regenerate(with: modelId)
@@ -1552,7 +1634,7 @@ struct RecordingRow: View {
             sections: regenerateModelSections,
             selected: entry.transcriptIsPlaceholder || entry.transcriptIsEdited
                 ? nil : entry.modelId.map(MergedModels.currentID),
-            width: 280
+            width: Self.modelListWidth
         ) { modelId in
             showRegenerateMenu = false
             regenerate(with: modelId)
@@ -1561,8 +1643,9 @@ struct RecordingRow: View {
 
     /// The models on this Mac come first, downloaded ones ahead of the rest;
     /// what picking one will take first (a download, an API key) is said on
-    /// its row. Downloaded is asked of the disk (`ModelStorage.isDownloaded`),
-    /// not of readiness, which reads `.preparing` while a model on disk loads.
+    /// its row, and at the row's end what this recording would cost.
+    /// Downloaded is asked of the disk (`ModelStorage.isDownloaded`), not of
+    /// readiness, which reads `.preparing` while a model on disk loads.
     private var regenerateModelSections: [DropdownSection<String>] {
         let registry = ModelRegistry.shared
         let today = ModelRetirement.today
@@ -1573,11 +1656,7 @@ struct RecordingRow: View {
                 return DropdownSection(
                     header: section.group.title,
                     items: section.models.map {
-                        DropdownItem(
-                            value: $0.id,
-                            title: $0.sectionedDisplayName,
-                            detail: detail ?? $0.retirement.map { ClosingModelCopy.ends($0) }
-                        )
+                        regenerateItem($0, detail: detail ?? $0.retirement.map { ClosingModelCopy.ends($0) })
                     }
                 )
             }
@@ -1588,13 +1667,25 @@ struct RecordingRow: View {
             let notInstalled = section.models.filter { !onDisk.contains($0.id) }
             return DropdownSection(
                 header: section.group.title,
-                items: installed.map { DropdownItem(value: $0.id, title: $0.sectionedDisplayName) }
-                    + notInstalled.map {
-                        DropdownItem(value: $0.id, title: $0.sectionedDisplayName, detail: Self.downloadDetail($0))
-                    }
+                items: installed.map { regenerateItem($0, detail: nil) }
+                    + notInstalled.map { regenerateItem($0, detail: Self.downloadDetail($0)) }
             )
         }
     }
+
+    /// Speaker labels are said only of a conversation: a dictation has one
+    /// speaker, and is sent without asking for them.
+    private func regenerateItem(_ model: ModelDescriptor, detail: String?) -> DropdownItem<String> {
+        let labels = isConversation && model.labelsSpeakers ? "Labels speakers" : nil
+        return DropdownItem(
+            value: model.id,
+            title: model.sectionedDisplayName,
+            detail: [labels, detail].compactMap { $0 }.joined(separator: " · "),
+            caption: model.price(forSeconds: entry.durationSeconds)
+        )
+    }
+
+    private static let modelListWidth: CGFloat = 380
 
     /// "Download · ~470 MB" for a local model that isn't on disk yet.
     private static func downloadDetail(_ model: ModelDescriptor) -> String {
@@ -1602,27 +1693,23 @@ struct RecordingRow: View {
         return "Download · ~\(model.approxSizeBytes.formattedDiskSize)"
     }
 
-    /// One field per canonical speaker. Clearing a field reverts that speaker
-    /// to "Speaker N"; giving two the same name merges them. Names commit when
-    /// the popover closes.
+    /// One field per canonical speaker, under something they said. Clearing a
+    /// field reverts that speaker to "Speaker N"; giving two the same name
+    /// merges them. Names commit when the popover closes.
     private var speakerNamePopover: some View {
         VStack(alignment: .leading, spacing: Space.s5) {
             Text("Name Speakers")
                 .typo(.headline)
                 .foregroundStyle(Palette.ink)
-            VStack(alignment: .leading, spacing: Space.s4) {
-                ForEach(speakerLabels, id: \.self) { label in
-                    VStack(alignment: .leading, spacing: Space.s2) {
-                        Text(label)
-                            .typo(.caption)
-                            .foregroundStyle(Palette.inkMuted)
-                        TextField(label, text: speakerNameBinding(for: label), prompt: Text("Name"))
-                            .textFieldStyle(.roundedBorder)
-                            .labelsHidden()
-                            .accessibilityLabel("Name for \(label)")
-                    }
-                }
+            ScrollView {
+                speakerNameFields
+                    // The field's focus ring, which the scroll view would clip.
+                    .padding(Space.s2)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { speakerFieldsHeight = $0 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(max(speakerFieldsHeight, 1), 360))
+            .padding(-Space.s2)
             HStack {
                 Spacer()
                 Button("Done") { showRenameSpeakers = false }
@@ -1631,8 +1718,32 @@ struct RecordingRow: View {
             }
         }
         .padding(Space.s6)
-        .frame(width: 240)
+        .frame(width: 320)
         .glassSurface(in: Rectangle())
+    }
+
+    private var speakerNameFields: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            ForEach(speakerLabels, id: \.self) { label in
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Text(label)
+                        .typo(.caption)
+                        .foregroundStyle(Palette.inkMuted)
+                    if let quote = speakerQuotes[label] {
+                        Text("“\(quote)”")
+                            .typo(.caption)
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    TextField(label, text: speakerNameBinding(for: label), prompt: Text("Name"))
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .accessibilityLabel("Name for \(label)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func speakerNameBinding(for label: String) -> Binding<String> {
@@ -1657,9 +1768,12 @@ private struct PastedIntoBounds: PreferenceKey {
 
 /// One transcript: selectable text, clamped to `collapsedLineLimit` lines with
 /// Show More (nil shows it all). With a `header` (a recording with more than
-/// one version) it is a labeled well with per-version copy and remove.
+/// one version) it is a labeled well with per-version use, copy and remove.
 struct TranscriptBlockView: View {
+    /// What Copy puts on the clipboard.
     let text: String
+    /// The same words as they are drawn, measured and searched.
+    let shown: SpeakerRelabeler.Layout
     /// History's live search query; matches are washed in the accent.
     var highlight: String = ""
     /// The recording whose matches are stepped through in this transcript; nil
@@ -1671,6 +1785,7 @@ struct TranscriptBlockView: View {
     struct Header {
         let label: String
         let isActive: Bool
+        let onUse: () -> Void
         let onRemove: () -> Void
     }
 
@@ -1723,6 +1838,13 @@ struct TranscriptBlockView: View {
                 BadgeLabel("Current")
             }
             Spacer(minLength: Space.s4)
+            if !header.isActive {
+                Button("Use This Version", action: header.onUse)
+                    .buttonTier(.secondary)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("Make this the current version, which Copy, Export and new summaries use")
+            }
             IconButton(
                 copied ? "checkmark" : "doc.on.doc",
                 label: copied ? "Copied" : "Copy this version",
@@ -1735,11 +1857,17 @@ struct TranscriptBlockView: View {
     }
 
     private var attributedText: AttributedString {
-        HistorySearch.highlighted(text, query: highlight)
+        var attributed = HistorySearch.highlighted(shown.text, query: highlight)
+        for name in shown.names {
+            guard let range = Range(name, in: attributed) else { continue }
+            attributed[range].font = Typo.headline
+        }
+        return attributed
     }
 
     @ViewBuilder
     private var transcriptBody: some View {
+        let attributedText = attributedText
         Text(attributedText)
             .typo(Self.transcriptStyle)
             .foregroundStyle(Palette.ink)
@@ -1751,11 +1879,11 @@ struct TranscriptBlockView: View {
             // layout reserves only the clamp — clip it to its laid-out bounds.
             .clipped()
             .background {
-                if let collapsedLineLimit { truncationProbe(collapsedLineLimit) }
+                if let collapsedLineLimit { truncationProbe(attributedText, limit: collapsedLineLimit) }
             }
             .steppedMatches(
                 recordingID: steppedRecordingID,
-                text: text,
+                text: shown.text,
                 query: highlight,
                 isClamped: collapsedLineLimit != nil && !expanded,
                 onHiddenMatch: { expanded = true }
@@ -1771,10 +1899,10 @@ struct TranscriptBlockView: View {
     /// Two hidden copies clamped to N+1 and N lines: the extra line only adds
     /// height when the transcript overflows, so truncation is detected without
     /// laying out a whole hour-long transcript.
-    private func truncationProbe(_ limit: Int) -> some View {
+    private func truncationProbe(_ text: AttributedString, limit: Int) -> some View {
         ZStack {
-            measuringText(lineLimit: limit + 1) { overflowHeight = $0 }
-            measuringText(lineLimit: limit) { clampedHeight = $0 }
+            measuringText(text, lineLimit: limit + 1) { overflowHeight = $0 }
+            measuringText(text, lineLimit: limit) { clampedHeight = $0 }
         }
         // `steppedMatches` finds matches in the layout of the text above, and
         // must not be handed these copies' instead.
@@ -1783,7 +1911,7 @@ struct TranscriptBlockView: View {
         .accessibilityHidden(true)
     }
 
-    private func measuringText(lineLimit: Int?, onHeight: @escaping (CGFloat) -> Void) -> some View {
+    private func measuringText(_ text: AttributedString, lineLimit: Int?, onHeight: @escaping (CGFloat) -> Void) -> some View {
         Text(text)
             .typo(Self.transcriptStyle)
             .lineLimit(lineLimit)

@@ -21,6 +21,9 @@ struct SpeakerRelabelerHarness {
         try unmappedLabelsUntouched()
         try emptyAndWhitespaceNamesIgnored()
         try unlabeledTranscriptReturnedIdentical()
+        try anEmptyLineSetsTurnsApartOnScreen()
+        try theLayoutAddsNothingButEmptyLines()
+        try eachSpeakerIsQuotedOnce()
         print("Speaker relabeler harness passed")
     }
 
@@ -90,5 +93,62 @@ struct SpeakerRelabelerHarness {
         let transcript = "just some plain dictation text"
         let out = SpeakerRelabeler.apply(names: ["Speaker 1": "Kara"], to: transcript)
         try expect(out == transcript, "an unlabeled transcript is returned identical")
+    }
+
+    private static func layout(_ transcript: String, _ names: [String: String] = [:]) -> (text: String, names: [String]) {
+        let layout = SpeakerRelabeler.layout(of: transcript, names: names)
+        return (layout.text, layout.names.map { String(layout.text[$0]) })
+    }
+
+    private static func anEmptyLineSetsTurnsApartOnScreen() throws {
+        let transcript = "Speaker 1: Hi, Speaker 2: is that you?\nSpeaker 2: Yes.\nSpeaker 1: Good."
+        let plain = layout(transcript)
+        try expect(
+            plain.text == "Speaker 1: Hi, Speaker 2: is that you?\n\nSpeaker 2: Yes.\n\nSpeaker 1: Good.",
+            "one empty line between turns: \(plain.text)"
+        )
+        try expect(plain.names == ["Speaker 1:", "Speaker 2:", "Speaker 1:"], "each turn's label is marked, a mention isn't")
+
+        let named = layout(transcript, ["Speaker 1": "Zoë 🎧", "Speaker 2": "Tomás"])
+        try expect(named.names == ["Zoë 🎧:", "Tomás:", "Zoë 🎧:"], "so are names, whatever they are written in: \(named.names)")
+
+        let merged = layout(transcript, ["Speaker 1": "Kara", "Speaker 2": "Kara"])
+        try expect(merged.text == "Kara: Hi, Speaker 2: is that you? Yes. Good.", "speakers given one name are still one turn")
+        try expect(merged.names == ["Kara:"], "with one name")
+    }
+
+    private static func theLayoutAddsNothingButEmptyLines() throws {
+        let unlabeled = "First paragraph.\n\nSecond one.\nIts next line."
+        try expect(layout(unlabeled, ["Speaker 1": "Kara"]) == (unlabeled, []), "without labels it is the transcript")
+
+        let spaced = "Speaker 1: One.\n\nSpeaker 2: Two."
+        try expect(layout(spaced).text == spaced, "turns already apart aren't moved further")
+        try expect(layout("Speaker 1: One.\nmore of it\nSpeaker 2: Two.").text == "Speaker 1: One.\nmore of it\n\nSpeaker 2: Two.",
+                   "a turn's own lines stay together")
+        try expect(layout("").text.isEmpty, "nothing stays nothing")
+
+        for names in [[:], ["Speaker 1": "Kara"], ["Speaker 1": "Kara", "Speaker 2": "Kara"]] {
+            let transcript = "Speaker 1: a b\nSpeaker 2: c\nSpeaker 3: d\nSpeaker 1: e"
+            let copied = SpeakerRelabeler.apply(names: names, to: transcript)
+            try expect(layout(transcript, names).text.replacingOccurrences(of: "\n\n", with: "\n") == copied,
+                       "the words are the ones copied")
+        }
+    }
+
+    private static func eachSpeakerIsQuotedOnce() throws {
+        let quotes = SpeakerRelabeler.quotes(in: [
+            "Speaker 1: Morning. Are we still on the fourteenth? I hope so.",
+            "Speaker 2: Yes. Yes, sure.",
+            "Speaker 1: The printer needs the files a week before that.",
+            "Speaker 3: 我们下周四下午三点再开会讨论这个问题。",
+            "Speaker 2: Right.",
+            "Speaker 4: ",
+            "and a line nobody is credited with for the record",
+        ].joined(separator: "\n"))
+        try expect(quotes["Speaker 1"] == "Are we still on the fourteenth?", "the first sentence of six words: \(quotes)")
+        try expect(quotes["Speaker 2"] == "Yes, sure.", "the longest from one who never says as many")
+        try expect(quotes["Speaker 3"] == "我们下周四下午三点再开会讨论这个问题。", "a language without spaces has words too")
+        try expect(quotes["Speaker 4"] == nil && quotes.count == 3, "none from one who says nothing")
+        try expect(SpeakerRelabeler.quotes(in: "Are we still on the fourteenth?").isEmpty, "nor without labels")
     }
 }

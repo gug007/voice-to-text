@@ -1,11 +1,12 @@
 import Foundation
 
-/// Every string the out-of-credit, offline and rate-limit rescue puts on
-/// screen: the dictation failure card, the review banner of a refused Resume
-/// take, the History row's menu and the Models pane's banner. In one place so
-/// the same action is called the same thing wherever it appears, and so a
-/// harness can hold each string to the space it gets — the failure card is
-/// 600pt wide, its banner gets two lines and its detail line one.
+/// Every string the out-of-credit, offline, rate-limit and server-trouble
+/// rescue puts on screen: the dictation failure card, the review banner of a
+/// refused Resume take, the History row's menu and the Models pane's banner.
+/// In one place so the same action is called the same thing wherever it
+/// appears, and so a harness can hold each string to the space it gets — the
+/// failure card is 600pt wide, its banner gets two lines and its detail line
+/// one.
 ///
 /// Sentence case for prose; Title Case for HUD buttons, as the card's other
 /// buttons are ("Transcribe Anyway", "Check API Key"). Model names come in as
@@ -104,9 +105,10 @@ nonisolated enum FailureCardCopy {
 
     // MARK: - Banner
 
-    /// The card's banner. Out of credit, offline or rate-limited it says what
-    /// the buttons below it do, in the order they matter; a refusal seen
-    /// before this take moves on from "top up" to the lasting switch.
+    /// The card's banner. Out of credit, offline, rate-limited or with the
+    /// provider in trouble it says what the buttons below it do, in the order
+    /// they matter; a refusal seen before this take moves on from "top up" to
+    /// the lasting switch.
     /// `autoRetryIn` is when a rate-limited card retries by itself, if it
     /// will. Every other failure keeps `TranscriptionFailure.message`.
     static func banner(
@@ -142,7 +144,11 @@ nonisolated enum FailureCardCopy {
             return runsLocally(primary)
                 ? "\(limited) Transcribe this take on your Mac, or retry in a moment."
                 : failure.message(provider: provider, fallback: engineMessage)
-        case .unauthorized, .server, .modelUnavailable, .other:
+        case .server:
+            return runsLocally(primary)
+                ? "\(service) is having trouble right now. Transcribe this take on your Mac, or retry in a moment."
+                : failure.message(provider: provider, fallback: engineMessage)
+        case .unauthorized, .modelUnavailable, .other:
             return failure.message(provider: provider, fallback: engineMessage)
         }
     }
@@ -150,7 +156,8 @@ nonisolated enum FailureCardCopy {
     /// The review banner's message for a Resume take that failed, which the
     /// controller prefixes with "Recording saved to History." when it is.
     /// The banner has one line's worth of room beside its buttons, and the
-    /// button already says what to do, so out of credit it only says why.
+    /// button already says what to do, so out of credit or with the provider
+    /// in trouble it only says why.
     static func reviewBanner(
         failure: TranscriptionFailure,
         primary: CardAction,
@@ -159,6 +166,9 @@ nonisolated enum FailureCardCopy {
     ) -> String {
         if failure == .quotaExhausted {
             return "\(provider ?? "The transcription service") is out of credit."
+        }
+        if failure == .server {
+            return failure.message(provider: provider, fallback: engineMessage)
         }
         return banner(failure: failure, primary: primary, provider: provider, isRepeatRefusal: false, engineMessage: engineMessage)
     }
@@ -184,8 +194,8 @@ nonisolated enum FailureCardCopy {
         let rescued: Bool
         switch failure {
         case .quotaExhausted, .offline: rescued = true
-        case .rateLimited: rescued = runsLocally(primary)
-        case .unauthorized, .server, .modelUnavailable, .other: rescued = false
+        case .rateLimited, .server: rescued = runsLocally(primary)
+        case .unauthorized, .modelUnavailable, .other: rescued = false
         }
         guard rescued else { return nil }
         let kept = keptPrefix(capturedSeconds: capturedSeconds, savedToHistory: savedToHistory)

@@ -97,7 +97,9 @@ struct ModelsPane: View {
                     group: group,
                     models: models(in: group),
                     registry: registry,
-                    explainsAccuracy: group == visibleGroups.first,
+                    accuracyLegend: group == visibleGroups.first
+                        ? ModelFacts.accuracyLegend(for: visibleGroups.flatMap(models(in:)))
+                        : nil,
                     onKeyRemoved: { pendingUndo = $0 }
                 )
                 #if arch(x86_64)
@@ -229,8 +231,9 @@ private struct ModelGroupSection: View {
     let group: ModelGroup
     let models: [ModelDescriptor]
     @Bindable var registry: ModelRegistry
-    /// The first group on screen carries the one-line accuracy legend.
-    let explainsAccuracy: Bool
+    /// The first group on screen carries the one-line accuracy legend, for
+    /// every model in the list.
+    let accuracyLegend: String?
     let onKeyRemoved: (PendingUndo) -> Void
     @State private var width: CGFloat = 640
 
@@ -238,7 +241,7 @@ private struct ModelGroupSection: View {
     private var isCompact: Bool { width < 560 }
 
     private var footer: String {
-        explainsAccuracy ? "\(group.subtitle) \(ModelFacts.accuracyScale)" : group.subtitle
+        accuracyLegend.map { "\(group.subtitle) \($0)" } ?? group.subtitle
     }
 
     var body: some View {
@@ -261,7 +264,11 @@ private struct ModelGroupSection: View {
 
     @ViewBuilder
     private var table: some View {
-        StatColumnTitles(costTitle: group.provider == nil ? "Size" : "Price", isCompact: isCompact)
+        StatColumnTitles(
+            costTitle: group.provider == nil ? "Size" : "Price",
+            accuracyHelp: ModelFacts.accuracyLegend(for: models),
+            isCompact: isCompact
+        )
         ForEach(models) { model in
             ModelRow(
                 model: model,
@@ -342,6 +349,7 @@ private struct StatCells: View {
 /// The column titles under a group header, as the plate's first row.
 private struct StatColumnTitles: View {
     let costTitle: String
+    let accuracyHelp: String
     let isCompact: Bool
 
     var body: some View {
@@ -357,7 +365,7 @@ private struct StatColumnTitles: View {
                 style: .caption,
                 color: Palette.inkMuted
             )
-            .help(ModelFacts.accuracyScale)
+            .help(accuracyHelp)
             Color.clear.frame(width: StatColumn.status, height: 1)
             Color.clear.frame(width: FormMetrics.iconButton, height: 1)
         }
@@ -381,6 +389,9 @@ enum ModelAvailability: Equatable {
     case outOfCredit
     case notDownloaded
     case downloading(Double)
+    /// Just downloaded, and being loaded or compiled for the first time: the
+    /// end of getting it. Not usable yet, and Cancel still stops it.
+    case firstLoad
     /// Installed, and being loaded into memory or compiled: usable, not a download.
     case loading
     case failed
@@ -394,29 +405,47 @@ enum ModelAvailability: Equatable {
         }
         // A preparation that began as a download stays one — progress and
         // Cancel — through its first compile, even once its files are on disk.
-        if case .preparing(let fraction, _) = registry.readiness(for: model.id),
+        if case .preparing(let fraction, let message) = registry.readiness(for: model.id),
            registry.canCancelDownload(id: model.id) {
-            return .downloading(fraction)
+            return getting(fraction, message)
         }
         if ModelSwitchPolicy.isLoading(model, registry: registry) { return .loading }
         switch registry.readiness(for: model.id) {
         case .installed: return .ready
         case .notInstalled:
             return registry.downloadedLocalModelIDs.contains(model.id) ? .ready : .notDownloaded
-        case .preparing(let fraction, _): return .downloading(fraction)
+        case .preparing(let fraction, let message): return getting(fraction, message)
         case .failed: return .failed
         }
     }
 
-    /// The problem, in the words a caption uses; nil when ready.
+    /// The engines stay near 95% for as long as a model loads or compiles: as a
+    /// download it would look stuck.
+    private static func getting(_ fraction: Double, _ message: String) -> ModelAvailability {
+        switch DictationRescue.modelWait(message: message, wasOnDisk: false) {
+        case .downloading: return .downloading(fraction)
+        case .loading: return .firstLoad
+        }
+    }
+
+    /// The problem, in the words a caption uses; nil when there is none for
+    /// the user to solve. A model on its way is `progress`.
     var problem: String? {
         switch self {
-        case .ready, .loading: return nil
+        case .ready, .loading, .downloading, .firstLoad: return nil
         case .needsKey(let provider): return "No \(provider.displayName) API key"
         case .outOfCredit: return FailureCardCopy.outOfCreditLabel
         case .notDownloaded: return "Not downloaded"
-        case .downloading(let fraction): return "Downloading… \(Int(fraction * 100))%"
         case .failed: return "Download failed"
+        }
+    }
+
+    /// "Downloading, 25%" while a download runs, then "Loading…".
+    var progress: String? {
+        switch self {
+        case .downloading(let fraction): return DownloadProgressCopy.text(fraction: fraction)
+        case .firstLoad: return DownloadProgressCopy.loading
+        case .ready, .needsKey, .outOfCredit, .notDownloaded, .loading, .failed: return nil
         }
     }
 }
@@ -485,8 +514,8 @@ private struct SwitchedFromCloudBanner: View {
 
 /// Where models get assigned: one picker per way of transcribing, the same
 /// dropdown General and Conversations use. Each lists the models that can run
-/// now, grouped by source; the caption says where the audio goes, or what's
-/// missing.
+/// now, grouped by source; the caption says what's missing, or which model
+/// "Same as dictation" comes down to.
 private struct InUseGroup: View {
     @Bindable var registry: ModelRegistry
     @Bindable private var hotkeys = HotkeyStore.shared
@@ -523,7 +552,7 @@ private struct InUseGroup: View {
                     registry: registry,
                     role: .conversations,
                     followsDictation: followsDictation,
-                    canSwitch: !conversationIsBusy
+                    canSwitch: !conversationModelIsHeld
                 ) {
                     MinimalDropdown(
                         selection: Binding(
@@ -532,12 +561,13 @@ private struct InUseGroup: View {
                         ),
                         sections: conversationSections(current: model),
                         title: "Conversation model",
-                        tooltip: conversationIsBusy
+                        tooltip: conversationModelIsHeld
                             ? "Finish the current conversation first" : "Choose the conversation model"
                     )
-                    // A conversation in flight reads this model when its
-                    // transcription starts, so it holds still until it's done.
-                    .disabled(conversationIsBusy)
+                    // A recording reads this model when it stops, so it can
+                    // change until then. An import reads it at the start, and
+                    // holds it still until it's done, as saving one does.
+                    .disabled(conversationModelIsHeld)
                 }
             }
 
@@ -572,7 +602,7 @@ private struct InUseGroup: View {
         registry.conversationModelId.flatMap { ModelCatalog.model(for: $0) } == nil
     }
 
-    private var conversationIsBusy: Bool { MeetingController.shared.isRecorderBusy }
+    private var conversationModelIsHeld: Bool { MeetingController.shared.holdsConversationModel }
 
     /// Models that can run now and aren't closing, plus `currentId` so the
     /// selection always has an item.
@@ -597,8 +627,13 @@ private struct InUseGroup: View {
         return [follow] + DropdownSection<String?>.models(models(including: explicit, excludingLive: true), value: { Optional($0.id) })
     }
 
+    /// The model "Same as dictation" comes down to, and why it isn't the
+    /// dictation model when that one is live.
     private func followCaption(for model: ModelDescriptor) -> String {
-        model.id == registry.activeModelId ? "Same as dictation." : "Stands in for the live dictation model."
+        ConversationModelResolver.followCaption(
+            modelName: model.sectionedDisplayName,
+            standsInForLive: registry.activeModel?.isRealtime == true && model.id != registry.activeModelId
+        )
     }
 }
 
@@ -671,12 +706,18 @@ private struct InUseRow<Control: View>: View {
         .settingsAnchor(SettingsIndex.Anchor.inUse(title))
     }
 
-    /// Only what the picker doesn't already say: the problem, or that the
-    /// model follows dictation.
+    /// Only what the picker doesn't already say: the problem, how far a
+    /// download is, or which model it is that follows dictation.
     @ViewBuilder
     private var caption: some View {
         if let problem = availability.problem {
             StatusLabel(level: availability == .failed ? .error : .warning, text: problem)
+        } else if let progress = availability.progress {
+            Text(progress)
+                .typo(.caption)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(Palette.inkMuted)
         } else if let lead {
             Text(lead)
                 .typo(.caption)
@@ -723,7 +764,12 @@ private struct InUseRow<Control: View>: View {
                 .help("\(verb) \(model.sectionedDisplayName) (\(ModelFacts.approximateSize(model)))")
                 .accessibilityLabel("\(verb == "Retry" ? "Retry the download of" : "Download") the \(title.lowercased()) model")
             }
-        case .ready, .outOfCredit, .downloading, .loading:
+        case .outOfCredit:
+            if let provider = model?.backend.cloudProvider {
+                AddCreditButton(provider: provider, role: title.lowercased())
+                    .controlSize(.small)
+            }
+        case .ready, .downloading, .firstLoad, .loading:
             EmptyView()
         }
     }
@@ -731,9 +777,9 @@ private struct InUseRow<Control: View>: View {
 
 // MARK: - Row
 
-/// One catalog row: name (with a lock when its provider has no key, and the
-/// Recommended badge), the stat columns, and ⋯. A second line appears only
-/// when there is something to say: the roles it fills, or its download.
+/// One catalog row: name (with a lock when its provider has no key), the stat
+/// columns, and ⋯. Further lines appear only when there is something to say:
+/// Recommended and the roles it fills, then its download, then its last day.
 /// Clicking the row opens its details; it never downloads.
 private struct ModelRow: View {
     let model: ModelDescriptor
@@ -757,18 +803,18 @@ private struct ModelRow: View {
     private var isConversationModel: Bool { registry.conversationModel?.id == model.id }
     private var canUseForConversations: Bool {
         !model.isRealtime && ModelSwitchPolicy.isUsable(model, registry: registry) && !isConversationModel
-            && !MeetingController.shared.isRecorderBusy
+            && !MeetingController.shared.holdsConversationModel
     }
     private var needsKey: Bool {
         if case .needsKey = availability { return true }
         return false
     }
-    /// The roles it fills, a missing key, or a download in progress or failed
-    /// go on a second line; most rows are one line.
-    private var hasSecondLine: Bool {
-        if !roles.isEmpty || needsKey || isRecommended { return true }
+    /// Most rows are one line. A missing key adds none: the group's first row
+    /// asks for it, once for all of its models.
+    private var hasTags: Bool { isRecommended || !roles.isEmpty }
+    private var showsDownload: Bool {
         switch availability {
-        case .downloading, .failed: return true
+        case .downloading, .firstLoad, .failed: return true
         default: return false
         }
     }
@@ -814,8 +860,12 @@ private struct ModelRow: View {
                 moreMenu
             }
 
-            if hasSecondLine {
-                secondLine
+            if hasTags {
+                tags
+                    .padding(.trailing, FormMetrics.iconButton + Space.s5)
+            }
+            if showsDownload {
+                LocalDownloadControl(model: model, registry: registry)
                     .padding(.trailing, FormMetrics.iconButton + Space.s5)
             }
             if let ends {
@@ -852,11 +902,20 @@ private struct ModelRow: View {
 
     /// Regular weight; semibold only for a model in use, so those stand out.
     private var nameCell: some View {
-        Text(name)
-            .typo(roles.isEmpty ? .body : .headline)
-            .foregroundStyle(needsKey ? Palette.inkMuted : Palette.ink)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+            Text(name)
+                .typo(roles.isEmpty ? .body : .headline)
+                .foregroundStyle(needsKey ? Palette.inkMuted : Palette.ink)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if needsKey, let provider = model.backend.cloudProvider {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.inkMuted)
+                    .help("Add \(provider.apiKeyPhrase) to use")
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private var isRecommended: Bool { model.id == ModelBadges.recommendedId }
@@ -883,23 +942,13 @@ private struct ModelRow: View {
         }
     }
 
-    @ViewBuilder
-    private var secondLine: some View {
+    private var tags: some View {
         HStack(spacing: Space.s5) {
             if isRecommended {
                 BadgeLabel("Recommended")
             }
             if !roles.isEmpty {
                 StatusTag("In use for " + ListFormatter.localizedString(byJoining: roles.map { $0.rawValue.lowercased() }))
-            }
-            if needsKey, let provider = model.backend.cloudProvider {
-                StatusTag("Add \(provider.apiKeyPhrase) to use", systemImage: "lock.fill")
-            }
-            switch availability {
-            case .downloading, .failed:
-                LocalDownloadControl(model: model, registry: registry)
-            default:
-                EmptyView()
             }
         }
     }
@@ -994,8 +1043,8 @@ private struct ModelRow: View {
             parts.append("Used for " + ListFormatter.localizedString(byJoining: roles.map(\.rawValue)))
         }
         if let ends { parts.append(ends) }
-        if let problem = availability.problem {
-            parts.append(problem)
+        if let state = availability.problem ?? availability.progress {
+            parts.append(state)
         } else if !model.isCloud {
             parts.append("Installed")
         }
@@ -1005,20 +1054,28 @@ private struct ModelRow: View {
 
 // MARK: - Local download
 
-/// A local model's download on the row's second line: the progress with
-/// Cancel, or the failure with Retry.
+/// A local model's download, on a line of its own under the row's tags: the
+/// progress with Cancel, or the failure with Retry.
 private struct LocalDownloadControl: View {
     let model: ModelDescriptor
     @Bindable var registry: ModelRegistry
 
     var body: some View {
         switch registry.readiness(for: model.id) {
-        case .preparing(let fraction, let message):
+        case .preparing(let fraction, _):
+            let isLoading = ModelAvailability.of(model, registry: registry) == .firstLoad
             HStack(spacing: Space.s3) {
-                ProgressView(value: fraction)
-                    .progressViewStyle(.linear)
-                    .frame(width: 160)
-                Text("\(message) \(Int(fraction * 100))%")
+                // Two views: one that had a value keeps its measured look.
+                Group {
+                    if isLoading {
+                        ProgressView()
+                    } else {
+                        ProgressView(value: fraction)
+                    }
+                }
+                .progressViewStyle(.linear)
+                .frame(width: 160)
+                Text(isLoading ? DownloadProgressCopy.loading : DownloadProgressCopy.text(fraction: fraction))
                     .typo(.caption)
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -1219,8 +1276,8 @@ private struct ModelDetailsPopover: View {
         case .failed:
             Button("Retry Download", action: onDownload)
                 .buttonTier(.primary)
-        case .downloading(let fraction):
-            Text("Downloading… \(Int(fraction * 100))%")
+        case .downloading, .firstLoad:
+            Text(availability.progress ?? "")
                 .typo(.body)
                 .monospacedDigit()
                 .foregroundStyle(Palette.inkMuted)
@@ -1233,7 +1290,7 @@ private struct ModelDetailsPopover: View {
                     .typo(.body)
                     .foregroundStyle(Palette.inkMuted)
                 if offersConversations {
-                    let busy = MeetingController.shared.isRecorderBusy
+                    let busy = MeetingController.shared.holdsConversationModel
                     Button("Conversations", action: onUseForConversations)
                         .buttonTier(isActive ? .primary : .secondary)
                         .disabled(busy)
@@ -1259,10 +1316,10 @@ private struct ModelDetailsPopover: View {
 /// rows, the In Use group and the details popover can't disagree.
 private enum ModelFacts {
 
-    /// The accuracy column: "8.9", or "—" for an unmeasured model.
+    /// The accuracy column: "8.9", "≈7.4" for an estimate, or "—" for an
+    /// unmeasured model.
     static func accuracyValue(_ model: ModelDescriptor) -> String {
-        guard let quality = model.quality else { return "—" }
-        return String(format: "%.1f", quality)
+        ModelQualityScore.text(for: model.benchmarks) ?? "—"
     }
 
     /// The catalog's relative speed (1–10) in words.
@@ -1302,7 +1359,8 @@ private enum ModelFacts {
     /// The columns as VoiceOver reads them: "Accuracy 8.9 out of 10, Fast,
     /// 1.62 GB, 99 languages".
     static func spokenStats(_ model: ModelDescriptor, readiness: ModelReadiness) -> String {
-        let accuracy = model.quality.map { String(format: "Accuracy %.1f out of 10", $0) } ?? "Accuracy not measured"
+        let accuracy = ModelQualityScore.spokenText(for: model.benchmarks).map { "Accuracy \($0) out of 10" }
+            ?? "Accuracy not measured"
         return [accuracy, speed(model), costValue(model, readiness: readiness), ModelBadges.languagesLabel(model.languages)]
             .joined(separator: ", ")
     }
@@ -1320,10 +1378,10 @@ private enum ModelFacts {
         let readiness = registry.readiness(for: model.id)
         var facts: [Fact] = []
 
-        if let quality = model.quality {
+        if let score = ModelQualityScore.text(for: model.benchmarks) {
             facts.append(Fact(
                 label: "Accuracy",
-                value: String(format: "%.1f/10", quality),
+                value: "\(score)/10",
                 detail: accuracyComparison(model)
             ))
         } else {
@@ -1409,7 +1467,12 @@ private enum ModelFacts {
         return lines
     }
 
-    static let accuracyScale = "Accuracy is out of 10; higher means fewer word errors."
+    /// What the accuracy column's numbers mean, and the sign on the estimates
+    /// when `models` have any.
+    static func accuracyLegend(for models: [ModelDescriptor]) -> String {
+        let scale = "Accuracy is out of 10; higher means fewer word errors."
+        return models.contains(where: \.isQualityApproximate) ? "\(scale) ≈ is an estimate." : scale
+    }
 
     private static func benchmarkName(_ benchmark: WERMeasurement.Benchmark) -> String {
         switch benchmark {

@@ -83,24 +83,42 @@ final class MeetingController {
     /// True while "Remove silence" cuts the recording, before it is filed or,
     /// for an import, transcribed.
     private(set) var isRemovingSilence = false
-    /// Set after a successful save so the pane can confirm where it went. Says
-    /// "Not transcribed yet." for as long as the recording waits for the user
-    /// to transcribe it, and goes once History deletes it.
+    /// Set after a successful save so the pane can confirm where it went, until
+    /// it is closed there or the next recording or file starts. Goes once
+    /// History deletes the recording.
+    var savedNotice: ConversationSavedNotice? {
+        guard let lastSaved, !lastSaved.isDismissed else { return nil }
+        if let id = lastSaved.conversationID, RecordingHistoryStore.shared.entry(id) == nil { return nil }
+        return lastSaved.notice
+    }
+
+    /// The same for the iPhone, in one sentence, whatever the pane has closed.
+    /// Says "Not transcribed yet." for as long as the recording waits for the
+    /// user to transcribe it, which on the pane its row says.
     var lastSavedSummary: String? {
         guard let lastSaved else { return nil }
-        guard let id = lastSaved.conversationID else { return lastSaved.summary }
+        let sentence = lastSaved.notice.sentence
+        guard let id = lastSaved.conversationID else { return sentence }
         guard let entry = RecordingHistoryStore.shared.entry(id) else { return nil }
         let isWaiting = entry.isSavedForLater && TranscriptRegenerator.shared.queue.phase(of: id) == nil
-        return isWaiting ? "\(lastSaved.summary) Not transcribed yet." : lastSaved.summary
+        return isWaiting ? "\(sentence) Not transcribed yet." : sentence
     }
 
     private struct SavedNotice {
-        let summary: String
+        let notice: ConversationSavedNotice
         /// The History row of a recorded conversation; nil for an import.
         let conversationID: UUID?
+        /// Closed on the pane.
+        var isDismissed = false
     }
 
     private var lastSaved: SavedNotice?
+
+    /// Closes the pane's confirmation: its ×, and leaving the page.
+    func dismissSavedNotice() {
+        guard lastSaved?.isDismissed == false else { return }
+        lastSaved?.isDismissed = true
+    }
 
     /// A recording that reached History although the run ended in `.error`,
     /// so the card can offer to show it — and the quit guard can say, before
@@ -144,6 +162,10 @@ final class MeetingController {
     private var screenVideo: ScreenVideoRecorder?
     private var elapsedTask: Task<Void, Never>?
     private var workingURL: URL?
+    /// The model picked when the recording was stopped, until it is filed and
+    /// its transcript queued. Removing silence takes a while, and a pick made
+    /// meanwhile is for the next one.
+    private var modelAtStop: ModelDescriptor?
     /// Held true while a start, stop or discard is mid-flight across its
     /// awaits, so they are mutually exclusive even though `state` only flips
     /// at specific points. Mutated only on the main actor.
@@ -207,10 +229,15 @@ final class MeetingController {
     /// off: the recorder's own work, or a transcript queued or running.
     var hasPendingWork: Bool { work.isPending }
 
+    /// Whether the conversation model has to hold still. Not while one
+    /// records: `beginStopping` reads the pick, and it can change until then.
+    var holdsConversationModel: Bool { work.holdsModel }
+
     /// Whether deleting the model `id` would take it from work under way: a
     /// queued transcript, or the conversation still to be handed to it.
     func isUsing(modelID id: String) -> Bool {
         TranscriptRegenerator.shared.queue.uses(modelID: id)
+            || modelAtStop?.id == id
             || (isRecorderBusy && ModelRegistry.shared.conversationModel?.id == id)
     }
 
@@ -413,6 +440,8 @@ final class MeetingController {
         transitioning = true
         stopElapsedTicker()
         resetLevels()
+        ModelRegistry.shared.moveOffClosedModels()
+        modelAtStop = ModelRegistry.shared.conversationModel
         state = .saving
         return true
     }
@@ -422,7 +451,10 @@ final class MeetingController {
     /// didn't; the card then says why it stopped and that the audio up to that
     /// point was kept. `transcribe` false (Stop & Save) leaves it untranscribed.
     private func finishStopping(interruption: Error?, transcribe: Bool = true) async {
-        defer { transitioning = false }
+        defer {
+            transitioning = false
+            modelAtStop = nil
+        }
         let result = await recorder.stop()
         // After the audio, whose last words are its soundtrack's too.
         let videoURL = await screenVideo?.stop()
@@ -452,6 +484,7 @@ final class MeetingController {
             duration: result.duration,
             video: videoURL,
             videoOutcome: ScreenVideoOutcome(capture: capture, hasVideo: videoURL != nil),
+            model: modelAtStop,
             transcribe: transcribe
         )
         guard id != nil, let interruption else { return }
@@ -559,7 +592,7 @@ final class MeetingController {
             state = .error("“\(name)” couldn't be saved to History.")
         } else {
             lastSaved = SavedNotice(
-                summary: "Transcribed “\(name)” (\(audio.duration.formattedClock)\(audio.trimNote.map { ", \($0)" } ?? "")) — saved to History.",
+                notice: .file(named: name, length: audio.duration.formattedClock, trimNote: audio.trimNote),
                 conversationID: nil
             )
             state = .idle
@@ -575,6 +608,7 @@ final class MeetingController {
         guard let model, let engine = await ModelRegistry.shared.prepareBackgroundEngine(id: model.id) else {
             return (RecordingHistoryEntry.placeholderTranscript, Self.unavailableModelIssue(model))
         }
+        let keySuffix = model.backend.cloudProvider?.apiKeySuffix
         do {
             let text = try await MeetingTranscriber.transcribe(
                 url: url,
@@ -584,6 +618,7 @@ final class MeetingController {
                 onProgress: { [progress] done, total in progress.note(completed: done, total: total) },
                 onFixes: { TermCorrectionStore.shared.noteFixes($0) }
             )
+            CloudKeyChecks.shared.noteSuccess(provider: model.backend.cloudProvider, keySuffix: keySuffix)
             let stored = RecordingHistoryEntry.storedTranscript(text)
             return (stored.text, stored.isSilent ? .noSpeech : nil)
         } catch {
@@ -681,19 +716,18 @@ final class MeetingController {
     /// Returns the row, or nil with the state saying it couldn't be filed.
     ///
     /// `video` is the conversation's screen video, filed with the row as it
-    /// was recorded: "Remove silence" cuts only the audio.
+    /// was recorded: "Remove silence" cuts only the audio. `model` is recorded
+    /// on the row whether or not it can be used, so the row names the model
+    /// the conversation was meant for.
     private func fileConversation(
         url: URL,
         duration: Double,
         video: URL?,
         videoOutcome: ScreenVideoOutcome,
+        model: ModelDescriptor?,
         transcribe: Bool
     ) async -> UUID? {
         let audio = await removingSilence(from: url, duration: duration)
-        ModelRegistry.shared.moveOffClosedModels()
-        // Recorded on the row whether or not it can be used, so the row names
-        // the model the conversation was meant for.
-        let model = ModelRegistry.shared.conversationModel
         let id = file(
             audio,
             transcript: RecordingHistoryEntry.placeholderTranscript,
@@ -707,9 +741,12 @@ final class MeetingController {
             return nil
         }
         if transcribe { TranscriptRegenerator.shared.transcribeConversation(id: id, modelID: model?.id) }
-        let summary = "Saved a \(audio.duration.formattedClock) recording to History\(audio.trimNote.map { " (\($0))" } ?? "")."
         lastSaved = SavedNotice(
-            summary: [summary, videoOutcome.note].compactMap { $0 }.joined(separator: " "),
+            notice: .recording(
+                length: audio.duration.formattedClock,
+                trimNote: audio.trimNote,
+                videoNote: videoOutcome.note
+            ),
             conversationID: id
         )
         state = .idle
@@ -818,11 +855,13 @@ final class MeetingController {
         let audio = Self.move(held.audio, to: Self.meetingsTempDirectory) ?? held.audio
         let video = held.video.map { Self.move($0, to: Self.meetingsTempDirectory) ?? $0 }
         workingURL = audio
+        ModelRegistry.shared.moveOffClosedModels()
         _ = await fileConversation(
             url: audio,
             duration: held.duration,
             video: video,
             videoOutcome: held.videoOutcome,
+            model: ModelRegistry.shared.conversationModel,
             transcribe: false
         )
     }
@@ -935,10 +974,11 @@ final class MeetingController {
     /// Brings the conversation work in flight to a saved end so the app can
     /// quit: a recording goes through the normal stop, and an import and every
     /// queued transcript, the recording's own included, are waited out.
-    func finishForQuit() async {
+    /// `transcribe` false (Stop & Save) files the recording without one.
+    func finishForQuit(transcribe: Bool = true) async {
         while hasPendingWork, !Task.isCancelled {
             if case .recording = state, !transitioning {
-                await stop()
+                if transcribe { await stop() } else { await stopAndSave() }
             } else {
                 // A start, stop, discard, import or transcript is mid-flight and
                 // settles itself; wait for it rather than race it.

@@ -72,8 +72,8 @@ final class ConversationHUDState {
     /// out, after the controller has already let it go. While a conversation
     /// records, the end prompt asking whether to stop it.
     var prompt: CallPrompt?
-    /// The end prompt's minute, for the ring in its Stop & Transcribe; nil
-    /// for the call prompt, which has none to show.
+    /// The end prompt's minute, for its sentence and the ring in its Stop &
+    /// Transcribe; nil for the call prompt, which has none to show.
     var promptCountdown: UndoCountdown?
 
     let presence = HUDCardPresence()

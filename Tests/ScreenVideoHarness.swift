@@ -118,7 +118,12 @@ struct ScreenVideoHarness {
             failed.warning == "Screen video isn't recording: your Mac is low on disk space. The audio still is.",
             "a video that stopped says why"
         )
+        try expect(failed.failureTitle == "No video", "and in two words that it did")
         try expect(ConversationCapture.audioOnly.warning == nil, "and nothing else warns")
+        try expect(
+            ConversationCapture.audioOnly.failureTitle == nil && ConversationCapture.screenAndAudio.failureTitle == nil,
+            "in words either"
+        )
         try expect(
             ScreenVideoError.reason(for: CocoaError(.fileWriteUnknown)) == "the video couldn't be written to disk",
             "any other error reads as a failed write"

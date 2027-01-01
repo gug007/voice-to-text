@@ -87,6 +87,7 @@ struct ConversationModelResolverHarness {
         try preferredMustBeABatchModelInTheCatalog()
         try aModelThatMustBePickedNeverStandsIn()
         try languageCountsParseTheCatalogField()
+        try theCaptionNamesTheModel()
         print("Conversation model resolver harness passed")
     }
 
@@ -177,5 +178,12 @@ struct ConversationModelResolverHarness {
         try expect(R.languageCount(from: "99+") == 99 && R.languageCount(from: "90+") == 90, "plus suffix")
         try expect(R.languageCount(from: "25 European languages") == 25, "count with words")
         try expect(R.languageCount(from: "many") == 0, "no number")
+    }
+
+    private static func theCaptionNamesTheModel() throws {
+        let live = ConversationModelResolver.followCaption(modelName: "GPT Transcribe", standsInForLive: true)
+        try expect(live == "Uses GPT Transcribe. Live models work for dictation only.", live)
+        let same = ConversationModelResolver.followCaption(modelName: "Parakeet TDT v3", standsInForLive: false)
+        try expect(same == "Uses Parakeet TDT v3.", same)
     }
 }

@@ -16,9 +16,10 @@ import SwiftUI
 
 struct HUDCompactRow: View {
     enum Phase: Equatable {
-        /// The model is being fetched or loaded. `percent` is "42%", or empty
-        /// until the registry reports a fraction.
-        case preparing(percent: String)
+        /// The model is being fetched or loaded, and the microphone is still
+        /// off. `title` is "Downloading" or "Loading"; `percent` is "42%", or
+        /// empty while there is no fraction to show.
+        case preparing(title: String, percent: String)
         case recording
         /// The meter freezes where it stopped and the finish slot spins.
         case transcribing
@@ -33,7 +34,8 @@ struct HUDCompactRow: View {
         case counter(String)
     }
 
-    /// A small symbol beside the readout, named where there is room.
+    /// A small symbol beside the readout, named where there is room. A warning
+    /// is named everywhere: a triangle alone doesn't say what went wrong.
     struct Badge: Equatable, Identifiable {
         enum Tone { case live, neutral, warning }
 
@@ -114,8 +116,8 @@ struct HUDCompactRow: View {
                     .fixedSize()
             }
             switch phase {
-            case .preparing(let percent):
-                preparingLabel(percent: percent)
+            case .preparing(let title, let percent):
+                preparingLabel(title: title, percent: percent)
                     .accessibilitySortPriority(1)
             case .recording, .transcribing:
                 HStack(spacing: Space.s4) {
@@ -127,16 +129,7 @@ struct HUDCompactRow: View {
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        LevelBars(
-                            samples: samples,
-                            isFrozen: phase == .transcribing,
-                            isOverloaded: isOverloaded,
-                            barCount: metrics.meterBars / meterDivisor,
-                            barSpacing: metrics.meterSpacing,
-                            window: metrics.meterWindow / meterDivisor
-                        )
-                        .frame(height: metrics.meterHeight)
-                        .frame(maxWidth: .infinity)
+                        meter
                     }
                     Group {
                         if let warningTitle = shownWarningTitle {
@@ -185,6 +178,28 @@ struct HUDCompactRow: View {
         }
     }
 
+    private var meter: some View {
+        GeometryReader { geo in
+            let bars = namesBadge ? metrics.meterBars(fitting: geo.size.width) : metrics.meterBars / meterDivisor
+            LevelBars(
+                samples: samples,
+                isFrozen: phase == .transcribing,
+                isOverloaded: isOverloaded,
+                barCount: bars,
+                barSpacing: metrics.meterSpacing,
+                window: metrics.meterWindow * bars / metrics.meterBars
+            )
+        }
+        .frame(height: metrics.meterHeight)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// A badge that spells out its warning leaves the meter what is left of
+    /// the row, which past the hour is a few bars.
+    private var namesBadge: Bool {
+        phase == .recording && readoutBadges.contains { $0.tone == .warning }
+    }
+
     /// A second badge takes half the meter's room, past the hour, and so does a
     /// warning beside two controls. It then draws half the bars, over half the
     /// time, rather than bars too thin to see.
@@ -226,11 +241,16 @@ struct HUDCompactRow: View {
         }
     }
 
-    /// Neutral verb plus progress, as the Large card's control row says it;
-    /// which model and which phase are in the tooltip.
-    private func preparingLabel(percent: String) -> some View {
+    /// What the model is doing and how far along it is, behind a crossed-out
+    /// microphone where recording puts its dot: nothing said yet is heard.
+    /// Which model it is, is in the tooltip.
+    private func preparingLabel(title: String, percent: String) -> some View {
         HStack(spacing: Space.s4) {
-            ShimmerText("Preparing")
+            Image(systemName: "mic.slash.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.inkMuted)
+                .accessibilityLabel("Microphone off")
+            ShimmerText(title)
                 .typo(.headline)
             Text(percent)
                 .typo(.mono)
@@ -240,6 +260,7 @@ struct HUDCompactRow: View {
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(status)
+        .accessibilityElement(children: .combine)
     }
 
     /// The finish control while recording; before and after, its exact
@@ -253,8 +274,8 @@ struct HUDCompactRow: View {
         } else {
             HUDBusySlot(
                 status: status,
-                accessibilityLabel: isPreparing ? "Preparing" : (busyAccessibilityLabel ?? "Transcribing"),
-                fraction: isPreparing ? nil : transcribingFraction
+                accessibilityLabel: preparingTitle ?? busyAccessibilityLabel ?? "Transcribing",
+                fraction: preparingTitle == nil ? transcribingFraction : nil
             ) {
                 control(finishControl, action: {})
             }
@@ -280,9 +301,9 @@ struct HUDCompactRow: View {
         }
     }
 
-    private var isPreparing: Bool {
-        if case .preparing = phase { return true }
-        return false
+    private var preparingTitle: String? {
+        if case .preparing(let title, _) = phase { return title }
+        return nil
     }
 }
 
@@ -322,10 +343,10 @@ struct HUDReadoutBadge: View {
             Image(systemName: badge.systemImage)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
-            if showsTitle {
+            if showsTitle || badge.tone == .warning {
                 Text(badge.title)
                     .typo(.captionMedium)
-                    .foregroundStyle(Palette.inkMuted)
+                    .foregroundStyle(badge.tone == .warning ? tint : Palette.inkMuted)
                     .lineLimit(1)
             }
         }
@@ -366,7 +387,7 @@ extension HUDCompactRow.Badge {
         case .screenFailed: tone = .warning
         }
         return Self(
-            title: capture.title,
+            title: capture.failureTitle ?? capture.title,
             systemImage: capture.symbolName,
             tone: tone,
             detail: capture.warning ?? "Recording \(capture.phrase)"

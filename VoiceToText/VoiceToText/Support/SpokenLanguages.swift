@@ -105,6 +105,78 @@ nonisolated enum SpokenLanguages {
         )
     }
 
+    // MARK: - A language the model doesn't know
+
+    /// A language the user dictates in that a model doesn't know, and what
+    /// says they do.
+    struct Unheard: Equatable, Sendable {
+        enum Source: Equatable, Sendable {
+            /// General → Language.
+            case setting
+            case dictations
+            /// The first of the Mac's languages.
+            case mac
+        }
+
+        let code: String
+        let source: Source
+
+        /// "Parakeet TDT v3 doesn’t know Japanese, this Mac’s language."
+        func sentence(modelName: String, locale: Locale = .current) -> String {
+            let language = SpokenLanguages.localizedName(code, locale: locale)
+            let reason = switch source {
+            case .setting: "the language you set"
+            case .dictations: "a language you dictate in"
+            case .mac: "this Mac’s language"
+            }
+            return "\(modelName) doesn’t know \(language), \(reason)."
+        }
+    }
+
+    /// The user's language that a model doesn't know, or nil when it knows
+    /// them; `modelKnows` is asked with a primary subtag.
+    ///
+    /// `dictatedLanguages` must come only from dictations written by a model
+    /// that knows `macLanguage`. One that doesn't writes something in a
+    /// language it does know whatever is said to it, so Japanese dictated to
+    /// Parakeet reads as European text, and would pass for proof that nothing
+    /// is wrong. Without that proof the Mac's own first language decides; its
+    /// other languages and its keyboards say too little to warn over.
+    static func unheard(
+        override: String?,
+        dictatedLanguages: Set<String>,
+        macLanguage: String?,
+        modelKnows: (String) -> Bool
+    ) -> Unheard? {
+        let mac = macLanguage.flatMap(primarySubtag)
+        if let forced = override.flatMap(primarySubtag) {
+            return modelKnows(forced) ? nil : Unheard(code: forced, source: .setting)
+        }
+        if !dictatedLanguages.isEmpty {
+            let missing = dictatedLanguages.filter { !modelKnows($0) }
+            if let mac, missing.contains(mac) { return Unheard(code: mac, source: .mac) }
+            return missing.min().map { Unheard(code: $0, source: .dictations) }
+        }
+        return mac.flatMap { modelKnows($0) ? nil : Unheard(code: $0, source: .mac) }
+    }
+
+    /// The codes `code`'s language goes by: macOS has its own for the two
+    /// written forms of Norwegian and for Filipino.
+    static func codes(sameLanguageAs code: String) -> Set<String> {
+        switch code {
+        case "nb", "nn", "no": ["nb", "nn", "no"]
+        case "fil", "tl": ["fil", "tl"]
+        default: [code]
+        }
+    }
+
+    /// `dominantLanguages` of these dictations, each read once and kept, like
+    /// `current(recentDictations:)`'s.
+    @MainActor
+    static func dictatedLanguages(in dictations: [Dictation]) -> Set<String> {
+        dominantLanguages(detectedLanguages(in: dictations))
+    }
+
     /// The languages a user dictates in, from the language detected in each
     /// of their recent dictations: every one seen in at least `minimumShare`
     /// of them, and at least `minimumDetectionsPerLanguage` times. Empty —

@@ -75,7 +75,8 @@ struct CallPrompt: Equatable, Identifiable {
                 "Record this call? \($0.prefix(1).uppercased() + $0.dropFirst()), your mic and the call's audio. No bot joins."
             } ?? "Record this call? Your mic and the call's audio. No bot joins."
         case .callEnded:
-            return "The call seems to be over. The recording stops and is transcribed in a minute unless you keep it going."
+            // As the card comes up; from then on it counts down.
+            return CallEndCaption(secondsLeft: CallPromptController.endLifetime).text
         }
     }
 }
@@ -107,7 +108,8 @@ final class CallPromptController {
     /// What the conversation card asks while one records, once its call
     /// seems to have ended.
     private(set) var endPrompt: CallPrompt?
-    /// `endPrompt`'s minute, drawn in its Stop & Transcribe. Set with it.
+    /// `endPrompt`'s minute, counted in its sentence and drawn in its Stop &
+    /// Transcribe. Set with it.
     @ObservationIgnored private(set) var endCountdown: UndoCountdown?
 
     /// The apps never to offer a recording for, by `CallApp.id`. Changed only

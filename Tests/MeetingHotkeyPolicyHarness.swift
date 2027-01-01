@@ -33,6 +33,7 @@ struct MeetingHotkeyPolicyHarness {
             "press is swallowed while saving, importing or mid-transition"
         )
         try recorderIsFreeWhileATranscriptRuns()
+        try aRecordingLeavesItsModelOpen()
         print("Meeting hotkey policy harness passed")
     }
 
@@ -55,5 +56,19 @@ struct MeetingHotkeyPolicyHarness {
         try check(.init(recorder: .importing), busy: true, pending: true, press: .none, "a file is imported")
         try check(.init(recorder: .free, isTransitioning: true), busy: true, pending: true, press: .none, "a recording starts")
         try check(.init(recorder: .recording, isTransitioning: true), busy: true, pending: true, press: .none, "a recording stops")
+    }
+
+    /// A recording takes its model as it stops, an import as it starts.
+    static func aRecordingLeavesItsModelOpen() throws {
+        for (work, holds) in [
+            (ConversationWork(recorder: .free), false),
+            (ConversationWork(recorder: .free, isTransitioning: true), false),
+            (ConversationWork(recorder: .free, hasTranscripts: true), false),
+            (ConversationWork(recorder: .recording), false),
+            (ConversationWork(recorder: .saving, isTransitioning: true), true),
+            (ConversationWork(recorder: .importing, isTransitioning: true), true),
+        ] where work.holdsModel != holds {
+            throw MeetingPolicyHarnessFailure(description: "\(work): the model should be \(holds ? "held" : "free to change")")
+        }
     }
 }

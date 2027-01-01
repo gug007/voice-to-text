@@ -5,7 +5,8 @@ import NaturalLanguage
 /// languages. `TermCorrectionLearner.isTermFix(_:isKnownWord:)` asks before
 /// it bothers the user with an offer to remember a fix, and
 /// `VocabularySpelling` before it spells a word the way the vocabulary does.
-/// A yes leaves the word alone in both.
+/// A yes leaves the word alone in both. The correction editor warns about an
+/// ordinary word typed there (`OrdinaryWordNote`).
 enum KnownWords {
     /// `word` is lowercased. True when a spelling dictionary of one of the
     /// user's own languages, in the word's alphabet, has it — and when no
@@ -20,9 +21,15 @@ enum KnownWords {
     /// `language` is one more to ask, for a word from a text whose language is
     /// known: someone may dictate German on a Mac set to English.
     static func contains(_ word: String, alsoIn language: String? = nil) -> Bool {
-        guard let script = script(of: word) else { return true }
+        judgement(of: word, alsoIn: language) ?? true
+    }
+
+    /// The same, but nil when no dictionary can judge the word, for a caller
+    /// that would rather say nothing than call every such word ordinary.
+    static func judgement(of word: String, alsoIn language: String? = nil) -> Bool? {
+        guard let script = script(of: word) else { return nil }
         let judges = dictionaries(writtenIn: script, alsoIn: language)
-        guard !judges.isEmpty else { return true }
+        guard !judges.isEmpty else { return nil }
         let checker = NSSpellChecker.shared
         return judges.contains { language in
             checker.checkSpelling(
